@@ -2,22 +2,174 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ------------------------------------------------------------------
+   CloudUnify design tokens — spec §3.1
+   Dark-only theme: dark values are the defaults on :root, and the
+   .dark block repeats them so `darkMode: ["class"]` stays consistent.
+   shadcn tokens are stored as HSL triplets for `hsl(var(--x))` usage;
+   each custom token also ships its literal hex value from the spec.
+------------------------------------------------------------------- */
 
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    /* -- literal spec tokens ---------------------------------------- */
+    --bg-base: #0b1120;
+    --bg-surface: #131b2e;
+    --bg-surface-hover: #1b2540;
+    --accent-primary: #2dd4bf;
+    --accent-primary-hover: #5eead4;
+    --accent-cost: #f0b429;
+    --accent-success: #34d399;
+    --accent-error: #f87171;
+    --provider-aws: #ff9900;
+    --provider-gcp: #4285f4;
+    --provider-azure: #0078d4;
+
+    /* -- alpha-capable HSL-triplet twins ---------------------------- */
+    --bg-base-hsl: 223 49% 8%;
+    --bg-surface-hsl: 222 42% 13%;
+    --bg-surface-hover-hsl: 224 41% 18%;
+    --border-hsl: 221 39% 22%;
+    --text-primary-hsl: 220 35% 93%;
+    --text-secondary-hsl: 223 24% 63%;
+    --accent-primary-hsl: 173 66% 50%;
+    --accent-primary-hover-hsl: 172 76% 65%;
+    --accent-cost-hsl: 42 87% 55%;
+    --accent-success-hsl: 160 64% 52%;
+    --accent-error-hsl: 0 91% 71%;
+    --provider-aws-hsl: 36 100% 50%;
+    --provider-gcp-hsl: 223 89% 61%;
+    --provider-azure-hsl: 206 100% 42%;
+
+    /* -- shadcn token map (dark values as default) ------------------ */
+    --background: var(--bg-base-hsl);
+    --foreground: var(--text-primary-hsl);
+    --card: var(--bg-surface-hsl);
+    --card-foreground: var(--text-primary-hsl);
+    --popover: var(--bg-surface-hover-hsl);
+    --popover-foreground: var(--text-primary-hsl);
+    --primary: var(--accent-primary-hsl);
+    --primary-foreground: var(--bg-base-hsl);
+    --secondary: var(--bg-surface-hover-hsl);
+    --secondary-foreground: var(--text-primary-hsl);
+    --muted: var(--bg-surface-hover-hsl);
+    --muted-foreground: var(--text-secondary-hsl);
+    --accent: var(--bg-surface-hover-hsl);
+    --accent-foreground: var(--text-primary-hsl);
+    --destructive: var(--accent-error-hsl);
+    --destructive-foreground: var(--bg-base-hsl);
+    --border: var(--border-hsl);
+    --input: var(--border-hsl);
+    --ring: var(--accent-primary-hsl);
+    --chart-1: var(--accent-primary-hsl);
+    --chart-2: var(--accent-cost-hsl);
+    --chart-3: var(--provider-gcp-hsl);
+    --chart-4: var(--provider-azure-hsl);
+    --chart-5: var(--accent-error-hsl);
+    --radius: 0.625rem;
+    --sidebar: var(--bg-surface-hsl);
+    --sidebar-foreground: var(--text-primary-hsl);
+    --sidebar-primary: var(--accent-primary-hsl);
+    --sidebar-primary-foreground: var(--bg-base-hsl);
+    --sidebar-accent: var(--bg-surface-hover-hsl);
+    --sidebar-accent-foreground: var(--accent-primary-hover-hsl);
+    --sidebar-border: var(--border-hsl);
+    --sidebar-ring: var(--accent-primary-hsl);
+  }
+
+  .dark {
+    --background: var(--bg-base-hsl);
+    --foreground: var(--text-primary-hsl);
+    --card: var(--bg-surface-hsl);
+    --card-foreground: var(--text-primary-hsl);
+    --popover: var(--bg-surface-hover-hsl);
+    --popover-foreground: var(--text-primary-hsl);
+    --primary: var(--accent-primary-hsl);
+    --primary-foreground: var(--bg-base-hsl);
+    --secondary: var(--bg-surface-hover-hsl);
+    --secondary-foreground: var(--text-primary-hsl);
+    --muted: var(--bg-surface-hover-hsl);
+    --muted-foreground: var(--text-secondary-hsl);
+    --accent: var(--bg-surface-hover-hsl);
+    --accent-foreground: var(--text-primary-hsl);
+    --destructive: var(--accent-error-hsl);
+    --destructive-foreground: var(--bg-base-hsl);
+    --border: var(--border-hsl);
+    --input: var(--border-hsl);
+    --ring: var(--accent-primary-hsl);
+    --chart-1: var(--accent-primary-hsl);
+    --chart-2: var(--accent-cost-hsl);
+    --chart-3: var(--provider-gcp-hsl);
+    --chart-4: var(--provider-azure-hsl);
+    --chart-5: var(--accent-error-hsl);
+    --sidebar: var(--bg-surface-hsl);
+    --sidebar-foreground: var(--text-primary-hsl);
+    --sidebar-primary: var(--accent-primary-hsl);
+    --sidebar-primary-foreground: var(--bg-base-hsl);
+    --sidebar-accent: var(--bg-surface-hover-hsl);
+    --sidebar-accent-foreground: var(--accent-primary-hover-hsl);
+    --sidebar-border: var(--border-hsl);
+    --sidebar-ring: var(--accent-primary-hsl);
   }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    /* faint atmospheric glow so the base never reads as flat black */
+    background-image:
+      radial-gradient(1100px 500px at 85% -10%, hsl(var(--accent-primary-hsl) / 0.05), transparent 60%),
+      radial-gradient(900px 480px at -10% 110%, hsl(var(--provider-gcp-hsl) / 0.04), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  /* visible focus everywhere — spec §3.3 (8) */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection {
+    background: hsl(var(--accent-primary-hsl) / 0.28);
+    color: hsl(var(--text-primary-hsl));
+  }
+
+  /* thin, theme-matched scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border-hsl)) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: hsl(var(--border-hsl));
+    border-radius: 9999px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }
 
 @layer utilities {

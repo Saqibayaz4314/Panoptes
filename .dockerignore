@@ -1,0 +1,37 @@
+# Dependencies / build output — rebuilt inside the image
+node_modules
+.next
+out
+
+# Local secrets & environment — never ship into images
+.env
+.env.*
+.env.local
+.env.development
+.env.production
+
+# Version control / CI / tooling cruft
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.idea
+.qoder
+
+# Tests & dev-only scripts
+coverage
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+vitest.config.mts
+
+# Logs & OS noise
+npm-debug.log*
+*.log
+.DS_Store
+
+# Docker assets themselves
+Dockerfile
+docker-compose.yml
+.dockerignore
+nginx.conf.example

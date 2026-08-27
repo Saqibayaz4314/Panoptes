@@ -1,0 +1,208 @@
+import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
+import { z } from "zod";
+import { connectDB } from "@/lib/db";
+import {
+  requireSession,
+  requireWriteAccess,
+  toAuthErrorResponse,
+} from "@/lib/session";
+import { logAudit } from "@/lib/audit";
+import { encryptJSON } from "@/lib/crypto";
+import CloudAccount from "@/models/CloudAccount";
+import CostRecord from "@/models/CostRecord";
+import Resource from "@/models/Resource";
+import VmSchedule from "@/models/VmSchedule";
+import { buildProvider } from "@/lib/providers";
+import {
+  serializeAccount,
+  validateCredentialsShape,
+  type CredentialsShape,
+} from "../_lib/serializers";
+
+interface RouteContext {
+  params: { id: string };
+}
+
+/**
+ * Load an account scoped to the current user. Returns null for missing ids,
+ * malformed ids, or ids owned by someone else (ownership failures surface
+ * as 404 — never 403 — to avoid leaking existence of other users' data).
+ */
+async function findOwnedAccount(id: string, userId: string) {
+  if (!mongoose.isValidObjectId(id)) {
+    return null;
+  }
+  // +encryptedCredentials so PATCH can detect/reuse the vault blob.
+  return CloudAccount.findOne({ _id: id, userId }).select(
+    "+encryptedCredentials"
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PATCH /api/cloud-accounts/[id] — update label/region, or rotate credentials
+// ---------------------------------------------------------------------------
+
+const patchAccountSchema = z
+  .object({
+    label: z.string().trim().min(1).max(120).optional(),
+    region: z.string().trim().min(1).max(64).nullable().optional(),
+    credentials: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine(
+    (v) => v.label !== undefined || v.region !== undefined || v.credentials !== undefined,
+    { message: "Provide at least one of: label, region, credentials" }
+  );
+
+export async function PATCH(req: NextRequest, context: RouteContext) {
+  try {
+    const session = await requireSession();
+    requireWriteAccess(session, "PATCH");
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Request body must be valid JSON" },
+        { status: 400 }
+      );
+    }
+
+    const parsed = patchAccountSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Invalid request body",
+          details: parsed.error.issues.map((i) => i.message),
+        },
+        { status: 400 }
+      );
+    }
+
+    await connectDB();
+    const doc = await findOwnedAccount(context.params.id, session.userId);
+    if (!doc) {
+      return NextResponse.json({ error: "Account not found" }, { status: 404 });
+    }
+
+    const { label, region, credentials } = parsed.data;
+    const changed: string[] = [];
+
+    if (label !== undefined) {
+      doc.label = label;
+      changed.push("label");
+    }
+    if (region !== undefined) {
+      // `null` actually clears the field on save — assigning `undefined` to
+      // a Mongoose path is a no-op and the old value would survive.
+      doc.region = region ?? null;
+      changed.push("region");
+    }
+
+    if (credentials !== undefined) {
+      if (doc.isMock) {
+        return NextResponse.json(
+          { error: "Mock accounts do not accept credentials" },
+          { status: 400 }
+        );
+      }
+
+      const problems = validateCredentialsShape(doc.provider, credentials);
+      if (problems.length > 0) {
+        return NextResponse.json(
+          { error: "Invalid credentials for this provider", details: problems },
+          { status: 400 }
+        );
+      }
+
+      // Re-verify before re-encrypting, same as initial connect.
+      const providerClient = buildProvider({
+        accountId: String(doc._id),
+        provider: doc.provider,
+        label: doc.label ?? "",
+        region: doc.region ?? undefined,
+        isMock: false,
+        credentials: credentials as CredentialsShape,
+      });
+      try {
+        await providerClient.testConnection();
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Connection test failed";
+        return NextResponse.json(
+          { error: `Could not reconnect to ${doc.provider}: ${message}` },
+          { status: 502 }
+        );
+      }
+
+      doc.encryptedCredentials = encryptJSON(credentials);
+      doc.status = "connected"; // rotating creds resets any error state
+      changed.push("credentials");
+    }
+
+    await doc.save();
+
+    await logAudit(
+      session.userId,
+      "account_updated",
+      { changedFields: changed, provider: doc.provider, label: doc.label },
+      String(doc._id)
+    );
+
+    return NextResponse.json({ account: serializeAccount(doc.toObject()) });
+  } catch (err) {
+    return toAuthErrorResponse(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DELETE /api/cloud-accounts/[id] — remove account + cascade its data
+// ---------------------------------------------------------------------------
+
+export async function DELETE(_req: NextRequest, context: RouteContext) {
+  try {
+    const session = await requireSession();
+    requireWriteAccess(session, "DELETE");
+
+    await connectDB();
+    const doc = await findOwnedAccount(context.params.id, session.userId);
+    if (!doc) {
+      return NextResponse.json({ error: "Account not found" }, { status: 404 });
+    }
+
+    // Cascade: schedules reference resource ids, so collect those first.
+    const resourceIds = await Resource.find({
+      cloudAccountId: doc._id,
+    }).distinct("_id");
+
+    const [scheduleResult, resourceResult, costResult] = await Promise.all([
+      resourceIds.length > 0
+        ? VmSchedule.deleteMany({ resourceId: { $in: resourceIds } })
+        : Promise.resolve({ deletedCount: 0 }),
+      Resource.deleteMany({ cloudAccountId: doc._id }),
+      CostRecord.deleteMany({ cloudAccountId: doc._id }),
+    ]);
+
+    await doc.deleteOne();
+
+    await logAudit(
+      session.userId,
+      "account_deleted",
+      {
+        provider: doc.provider,
+        label: doc.label,
+        cascade: {
+          resources: resourceResult.deletedCount,
+          costRecords: costResult.deletedCount,
+          schedules: scheduleResult.deletedCount,
+        },
+      },
+      String(doc._id)
+    );
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return toAuthErrorResponse(err);
+  }
+}

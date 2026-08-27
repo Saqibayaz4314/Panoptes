@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# CloudUnify — one-command production-ish stack: MongoDB 7 + app.
+#
+#   docker compose up --build
+#
+# Works out of the box with documented (demo-only) defaults below.
+# For anything real, override via a .env file next to docker-compose.yml:
+#
+#   NEXTAUTH_SECRET=<node -e "console.log(require('crypto').randomBytes(32).toString('base64'))">
+#   CREDENTIAL_ENCRYPTION_KEY=<openssl rand -hex 32>
+# ---------------------------------------------------------------------------
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      # Point the app at the compose-managed MongoDB.
+      MONGODB_URI: mongodb://mongo:27017/cloudunify
+      # Public URL of the app (NextAuth callback URLs).
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      # Session signing secret. Default is a demo-only placeholder —
+      # OVERRIDE for real deployments:
+      #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-SET_ME}
+      # 32-byte hex key for the AES-256-GCM credential vault. Default is a
+      # demo-only placeholder — OVERRIDE for real deployments:
+      #   openssl rand -hex 32
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-SET_ME}
+      # Background sync cadence + demo-account toggle.
+      SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-10}
+      ALLOW_MOCK_ACCOUNTS: ${ALLOW_MOCK_ACCOUNTS:-true}
+      # Optional SMTP relay for alert e-mails (blank = disabled).
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      # Optional Google OAuth sign-in (blank = provider disabled).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+
+volumes:
+  mongo-data:

@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------
+# CloudUnify — nginx TLS-termination template.
+#
+# Copy to /etc/nginx/sites-available/cloudunify, symlink into sites-enabled,
+# replace the cert paths + server_name, then: nginx -t && systemctl reload nginx
+#
+# Certificates: use certbot (Let's Encrypt):
+#   certbot certonly --nginx -d dashboard.example.com
+# (or `certbot --nginx` to let certbot manage this server block directly).
+# ---------------------------------------------------------------------------
+
+# Redirect all plain HTTP to HTTPS.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name dashboard.example.com;
+
+    # certbot places a webroot here for ACME http-01 renewals.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name dashboard.example.com;
+
+    # --- TLS (paths created by certbot; adjust to your CA) -------------------
+    ssl_certificate     /etc/letsencrypt/live/dashboard.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/dashboard.example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    ssl_session_cache   shared:SSL:10m;
+
+    # --- Reverse proxy to the CloudUnify container ---------------------------
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+
+        # WebSocket / upgrade support (Next.js dev + streaming responses).
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        # Forward client identity.
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_read_timeout  60s;
+        proxy_send_timeout  60s;
+    }
+}

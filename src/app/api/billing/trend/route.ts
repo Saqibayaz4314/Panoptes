@@ -1,0 +1,87 @@
+/**
+ * GET /api/billing/trend — monthly spend totals for the last 6 months
+ * (including the current partial month), broken down per provider plus an
+ * overall series. Feeds the billing trend line chart.
+ */
+
+import { NextResponse } from "next/server";
+import { connectDB } from "@/lib/db";
+import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import CostRecord from "@/models/CostRecord";
+import { monthKey, monthLabel, monthStartAgo, round2 } from "../_lib/months";
+
+export const dynamic = "force-dynamic";
+
+/** Number of months (including the current one) in the trend window. */
+const TREND_MONTHS = 6;
+
+export async function GET() {
+  try {
+    const session = await requireSession();
+    await connectDB();
+
+    const accounts = await CloudAccount.find({ userId: session.userId })
+      .select("_id")
+      .lean();
+    const accountIds = accounts.map((a) => a._id);
+
+    const windowStart = monthStartAgo(TREND_MONTHS - 1);
+
+    const agg =
+      accountIds.length > 0
+        ? await CostRecord.aggregate([
+            {
+              $match: {
+                cloudAccountId: { $in: accountIds },
+                periodStart: { $gte: windowStart },
+              },
+            },
+            {
+              $group: {
+                _id: { provider: "$provider", periodStart: "$periodStart" },
+                amount: { $sum: "$amount" },
+              },
+            },
+          ])
+        : [];
+
+    // Index by YYYY-MM so we can fill gaps with zeroes.
+    const byMonthProvider = new Map<string, Map<string, number>>();
+    for (const row of agg as Array<{
+      _id: { provider: string; periodStart: Date };
+      amount: number;
+    }>) {
+      const key = monthKey(new Date(row._id.periodStart));
+      const perProvider = byMonthProvider.get(key) ?? new Map<string, number>();
+      perProvider.set(
+        row._id.provider,
+        (perProvider.get(row._id.provider) ?? 0) + row.amount
+      );
+      byMonthProvider.set(key, perProvider);
+    }
+
+    const series = Array.from({ length: TREND_MONTHS }, (_, i) => {
+      const monthDate = monthStartAgo(TREND_MONTHS - 1 - i);
+      const key = monthKey(monthDate);
+      const perProvider = byMonthProvider.get(key) ?? new Map<string, number>();
+
+      const row: Record<string, number | string | null> = {
+        month: key,
+        label: monthLabel(key),
+      };
+      let total = 0;
+      for (const provider of CLOUD_PROVIDERS) {
+        const amount = round2(perProvider.get(provider) ?? 0);
+        row[provider] = amount;
+        total += amount;
+      }
+      row.total = round2(total);
+      return row;
+    });
+
+    return NextResponse.json({ months: TREND_MONTHS, series });
+  } catch (err) {
+    return toAuthErrorResponse(err);
+  }
+}

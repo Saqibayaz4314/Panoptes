@@ -1,0 +1,833 @@
+"use client";
+
+/**
+ * ResourceTable — reusable client table for both VMs and storage (spec §3.3).
+ *
+ * Data-dense, sortable, filterable, searchable, paginated. All data comes
+ * from /api/resources (cached Mongo snapshots). VM rows get live
+ * start/stop/restart actions for users with write access; viewers see a
+ * read-only table.
+ */
+
+import * as React from "react";
+import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  HardDrive,
+  Loader2,
+  Play,
+  RotateCw,
+  Search,
+  Server,
+  Square,
+  X,
+} from "lucide-react";
+
+import { cn, formatBytes, formatRelativeTime } from "@/lib/utils";
+import {
+  apiGet,
+  apiPost,
+  type CloudProvider,
+  type ResourceItem,
+  type ResourceListResponse,
+  type ResourceStatus,
+  type ScheduleItem,
+} from "@/lib/api";
+import ProviderChip from "@/components/ProviderChip";
+import ScheduleVmDialog from "@/components/ScheduleVmDialog";
+import StatusBadge from "@/components/StatusBadge";
+import EmptyState from "@/components/EmptyState";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+type VmAction = "start" | "stop" | "restart";
+
+interface ResourceTableProps {
+  type: "vm" | "storage";
+  /** False for viewers — action buttons are hidden entirely. */
+  canWrite: boolean;
+  /** resourceId → schedule map (M8); drives indicators + the edit dialog. */
+  schedules?: Record<string, ScheduleItem | undefined>;
+  /** Show the CalendarClock auto-stop action on VM rows. */
+  showScheduleAction?: boolean;
+  /** Called after a schedule is created/edited/deleted from the dialog. */
+  onSchedulesChanged?: () => void;
+}
+
+interface SortState {
+  key: string;
+  dir: "asc" | "desc";
+}
+
+const PAGE_SIZE = 25;
+
+const SORTABLE_VM_COLUMNS: { key: string; label: string }[] = [
+  { key: "name", label: "Name" },
+  { key: "provider", label: "Provider" },
+  { key: "status", label: "Status" },
+  { key: "region", label: "Region" },
+  { key: "instanceType", label: "Type" },
+  { key: "lastSyncedAt", label: "Synced" },
+];
+
+const SORTABLE_STORAGE_COLUMNS: { key: string; label: string }[] = [
+  { key: "name", label: "Name" },
+  { key: "provider", label: "Provider" },
+  { key: "region", label: "Region" },
+  { key: "sizeBytes", label: "Size" },
+  { key: "lastSyncedAt", label: "Synced" },
+];
+
+const STATUS_OPTIONS: ResourceStatus[] = [
+  "running",
+  "stopped",
+  "error",
+  "unknown",
+];
+
+const PROVIDER_OPTIONS: CloudProvider[] = ["aws", "gcp", "azure"];
+
+/** Build the query string for /api/resources from current UI state. */
+function buildQuery(params: {
+  type: string;
+  provider: string;
+  status: string;
+  region: string;
+  tag: string;
+  q: string;
+  page: number;
+  sort: SortState;
+  includeRaw?: boolean;
+  limit?: number;
+}): string {
+  const sp = new URLSearchParams();
+  sp.set("type", params.type);
+  if (params.provider !== "all") sp.set("provider", params.provider);
+  if (params.status !== "all") sp.set("status", params.status);
+  if (params.region !== "all") sp.set("region", params.region);
+  if (params.tag !== "all") sp.set("tag", params.tag);
+  if (params.q.trim()) sp.set("q", params.q.trim());
+  sp.set("page", String(params.page));
+  sp.set("limit", String(params.limit ?? PAGE_SIZE));
+  sp.set("sort", params.sort.key);
+  sp.set("dir", params.sort.dir);
+  if (params.includeRaw) sp.set("includeRaw", "true");
+  return `/api/resources?${sp.toString()}`;
+}
+
+function SortIcon({ active, dir }: { active: boolean; dir: "asc" | "desc" }) {
+  if (!active) {
+    return <ArrowUpDown aria-hidden="true" className="h-3 w-3 opacity-40" />;
+  }
+  return dir === "asc" ? (
+    <ArrowUp aria-hidden="true" className="h-3 w-3 text-accent-primary" />
+  ) : (
+    <ArrowDown aria-hidden="true" className="h-3 w-3 text-accent-primary" />
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
+        aria-label={`Filter by ${label}`}
+        className="h-8 w-auto min-w-[7.5rem] gap-2 border-border bg-surface text-xs"
+      >
+        <span className="text-muted-foreground">{label}:</span>
+        <SelectValue placeholder="All" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">All</SelectItem>
+        {options.map((option) => (
+          <SelectItem key={option} value={option}>
+            {option}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function ActionButton({
+  icon,
+  label,
+  busy,
+  disabled,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  busy: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      title={label}
+      disabled={disabled || busy}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      className={cn(
+        "h-7 w-7 border border-transparent text-muted-foreground",
+        "hover:border-border hover:bg-surface-hover hover:text-foreground",
+        "disabled:opacity-35"
+      )}
+    >
+      {busy ? (
+        <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        icon
+      )}
+      <span className="sr-only">{label}</span>
+    </Button>
+  );
+}
+
+export default function ResourceTable({
+  type,
+  canWrite,
+  schedules,
+  showScheduleAction = false,
+  onSchedulesChanged,
+}: ResourceTableProps) {
+  const searchParams = useSearchParams();
+
+  // -- UI state -------------------------------------------------------------
+  const [provider, setProvider] = React.useState("all");
+  const [status, setStatus] = React.useState("all");
+  const [region, setRegion] = React.useState("all");
+  const [tag, setTag] = React.useState("all");
+  const [searchInput, setSearchInput] = React.useState(
+    () => searchParams.get("q") ?? ""
+  );
+  const [q, setQ] = React.useState(() => searchParams.get("q") ?? "");
+  const [page, setPage] = React.useState(1);
+  const [sort, setSort] = React.useState<SortState>({ key: "name", dir: "asc" });
+
+  // -- data state ------------------------------------------------------------
+  const [data, setData] = React.useState<ResourceListResponse | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [regions, setRegions] = React.useState<string[]>([]);
+  const [tags, setTags] = React.useState<string[]>([]);
+  const [busy, setBusy] = React.useState<Record<string, VmAction | undefined>>({});
+  const [selected, setSelected] = React.useState<ResourceItem | null>(null);
+  const [selectedRaw, setSelectedRaw] = React.useState<Record<string, unknown> | null>(null);
+  const [rawLoading, setRawLoading] = React.useState(false);
+
+  // -- M8 auto-stop schedule dialog -------------------------------------------
+  const [scheduleTarget, setScheduleTarget] = React.useState<ResourceItem | null>(null);
+  const [scheduleOpen, setScheduleOpen] = React.useState(false);
+
+  const openScheduleDialog = (item: ResourceItem) => {
+    setScheduleTarget(item);
+    setScheduleOpen(true);
+  };
+
+  // Debounce the search box into the applied query.
+  React.useEffect(() => {
+    const handle = setTimeout(() => {
+      setQ(searchInput);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [searchInput]);
+
+  const fetchData = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiGet<ResourceListResponse>(
+        buildQuery({ type, provider, status, region, tag, q, page, sort })
+      );
+      setData(res);
+      // Accumulate filter options as pages load (cheap distinct-values).
+      setRegions((prev) =>
+        Array.from(
+          new Set([
+            ...prev,
+            ...res.items.map((i) => i.region).filter((r): r is string => Boolean(r)),
+          ])
+        ).sort()
+      );
+      if (type === "vm") {
+        setTags((prev) =>
+          Array.from(new Set([...prev, ...res.items.flatMap((i) => i.tags)])).sort()
+        );
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to load resources"
+      );
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [type, provider, status, region, tag, q, page, sort]);
+
+  React.useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  // -- sorting ---------------------------------------------------------------
+  const toggleSort = (key: string) => {
+    setSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" }
+    );
+    setPage(1);
+  };
+
+  // -- VM actions --------------------------------------------------------------
+  const runAction = async (item: ResourceItem, action: VmAction) => {
+    setBusy((prev) => ({ ...prev, [item.id]: action }));
+    try {
+      await apiPost(`/api/resources/${item.id}/${action}`);
+      toast.success(`VM "${item.name}" ${action} initiated`, {
+        description: `${item.externalId} · ${item.provider}`,
+      });
+      await fetchData();
+    } catch (err) {
+      toast.error(`Could not ${action} VM`, {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setBusy((prev) => ({ ...prev, [item.id]: undefined }));
+    }
+  };
+
+  // -- detail drawer -----------------------------------------------------------
+  const openDetail = async (item: ResourceItem) => {
+    setSelected(item);
+    setSelectedRaw(null);
+    setRawLoading(true);
+    try {
+      // Pull rawMeta for just this resource (excluded from list responses).
+      const res = await apiGet<ResourceListResponse>(
+        `/api/resources?type=${type}&q=${encodeURIComponent(item.externalId)}&includeRaw=true&limit=5`
+      );
+      const match = res.items.find((i) => i.id === item.id);
+      setSelectedRaw(match?.rawMeta ?? null);
+    } catch {
+      setSelectedRaw(null);
+    } finally {
+      setRawLoading(false);
+    }
+  };
+
+  // -- derived -----------------------------------------------------------------
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = data?.totalPages ?? 1;
+  const columns = type === "vm" ? SORTABLE_VM_COLUMNS : SORTABLE_STORAGE_COLUMNS;
+  const hasActiveFilters =
+    provider !== "all" || status !== "all" || region !== "all" || tag !== "all" || q !== "";
+
+  const clearFilters = () => {
+    setProvider("all");
+    setStatus("all");
+    setRegion("all");
+    setTag("all");
+    setSearchInput("");
+    setPage(1);
+  };
+
+  // ----------------------------------------------------------------------------
+  return (
+    <div className="space-y-3">
+      {/* Filter bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-xs">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            aria-label={`Search ${type === "vm" ? "VMs" : "storage"} by name or ID`}
+            placeholder={type === "vm" ? "Search VMs…" : "Search buckets…"}
+            value={searchInput}
+            onChange={(event) => {
+              setSearchInput(event.target.value);
+            }}
+            className="h-8 border-border bg-surface pl-8 text-xs"
+          />
+        </div>
+
+        <FilterSelect
+          label="Provider"
+          value={provider}
+          options={PROVIDER_OPTIONS}
+          onChange={(value) => {
+            setProvider(value);
+            setPage(1);
+          }}
+        />
+        {type === "vm" ? (
+          <FilterSelect
+            label="Status"
+            value={status}
+            options={STATUS_OPTIONS}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(1);
+            }}
+          />
+        ) : null}
+        <FilterSelect
+          label="Region"
+          value={region}
+          options={regions}
+          onChange={(value) => {
+            setRegion(value);
+            setPage(1);
+          }}
+        />
+        {type === "vm" ? (
+          <FilterSelect
+            label="Tag"
+            value={tag}
+            options={tags}
+            onChange={(value) => {
+              setTag(value);
+              setPage(1);
+            }}
+          />
+        ) : null}
+
+        {hasActiveFilters ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              variant="secondary"
+              className="gap-1 border-border bg-surface-hover text-foreground"
+            >
+              {total} match{total === 1 ? "" : "es"}
+              <button
+                type="button"
+                aria-label="Clear all filters"
+                onClick={clearFilters}
+                className="ml-0.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X aria-hidden="true" className="h-3 w-3" />
+              </button>
+            </Badge>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Table */}
+      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+        <div className="max-h-[calc(100vh-21rem)] overflow-auto">
+          <Table>
+            <TableHeader className="sticky top-0 z-10">
+              <TableRow className="border-border bg-surface-hover/80 backdrop-blur hover:bg-surface-hover/80">
+                {columns.map((col) => (
+                  <TableHead key={col.key} className="h-9 px-3 py-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort(col.key)}
+                      aria-label={`Sort by ${col.label}`}
+                      className={cn(
+                        "inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em]",
+                        "text-muted-foreground transition-colors hover:text-foreground",
+                        "rounded-sm focus-visible:ring-2 focus-visible:ring-ring",
+                        sort.key === col.key && "text-foreground"
+                      )}
+                    >
+                      {col.label}
+                      <SortIcon active={sort.key === col.key} dir={sort.dir} />
+                    </button>
+                  </TableHead>
+                ))}
+                {type === "vm" && canWrite ? (
+                  <TableHead className="h-9 px-3 py-0 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                    Actions
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loading ? (
+                Array.from({ length: 8 }).map((_, index) => (
+                  <TableRow key={index} className="border-border/60">
+                    {Array.from({ length: columns.length + (type === "vm" && canWrite ? 1 : 0) }).map(
+                      (__, cellIndex) => (
+                        <TableCell key={cellIndex} className="px-3 py-3">
+                          <Skeleton className="h-4 w-full max-w-[9rem]" />
+                        </TableCell>
+                      )
+                    )}
+                  </TableRow>
+                ))
+              ) : items.length === 0 ? (
+                <TableRow className="border-border/60 hover:bg-transparent">
+                  <TableCell
+                    colSpan={columns.length + (type === "vm" && canWrite ? 1 : 0)}
+                    className="px-3 py-4"
+                  >
+                    <EmptyState
+                      variant="bare"
+                      icon={type === "vm" ? Server : HardDrive}
+                      title={
+                        hasActiveFilters
+                          ? "No resources match your filters"
+                          : type === "vm"
+                            ? "No virtual machines yet"
+                            : "No storage buckets yet"
+                      }
+                      description={
+                        hasActiveFilters
+                          ? "Try broadening or clearing the filters above."
+                          : "Connect a cloud account and sync it to see resources here."
+                      }
+                      action={
+                        hasActiveFilters ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={clearFilters}
+                            className="mt-5 border-border"
+                          >
+                            Clear filters
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  </TableCell>
+                </TableRow>
+              ) : (
+                items.map((item) => (
+                  <TableRow
+                    key={item.id}
+                    tabIndex={0}
+                    onClick={() => void openDetail(item)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        void openDetail(item);
+                      }
+                    }}
+                    aria-label={`Open details for ${item.name}`}
+                    className="cursor-pointer border-border/60 transition-colors hover:bg-surface-hover/60 focus-visible:bg-surface-hover/60"
+                  >
+                    <TableCell className="px-3 py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <div className="min-w-0">
+                          <p className="max-w-[16rem] truncate text-sm font-medium text-foreground">
+                            {item.name}
+                          </p>
+                          <p className="max-w-[16rem] truncate font-mono text-[11px] text-muted-foreground">
+                            {item.externalId}
+                          </p>
+                        </div>
+                        {(() => {
+                          const sched = schedules?.[item.id];
+                          if (!sched?.enabled) {
+                            return null;
+                          }
+                          return (
+                            <span
+                              title={`Auto-stops daily at ${sched.cronTime} (${sched.timezone})`}
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-accent-primary/30 bg-accent-primary/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-accent-primary"
+                            >
+                              <Clock aria-hidden="true" className="h-2.5 w-2.5" />
+                              {sched.cronTime}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-3 py-2.5">
+                      <ProviderChip provider={item.provider} />
+                    </TableCell>
+                    {type === "vm" ? (
+                      <TableCell className="px-3 py-2.5">
+                        <StatusBadge status={item.status} />
+                      </TableCell>
+                    ) : null}
+                    <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
+                      {item.region ?? "—"}
+                    </TableCell>
+                    {type === "vm" ? (
+                      <>
+                        <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
+                          {item.instanceType ?? "—"}
+                        </TableCell>
+                        <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
+                          {formatRelativeTime(item.lastSyncedAt)}
+                        </TableCell>
+                      </>
+                    ) : (
+                      <>
+                        <TableCell className="px-3 py-2.5 text-sm tabular-nums text-foreground">
+                          {formatBytes(item.sizeBytes)}
+                        </TableCell>
+                        <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
+                          {formatRelativeTime(item.lastSyncedAt)}
+                        </TableCell>
+                      </>
+                    )}
+                    {type === "vm" && canWrite ? (
+                      <TableCell className="px-3 py-2.5">
+                        <div className="flex items-center justify-end gap-1">
+                          <ActionButton
+                            icon={<Play aria-hidden="true" className="h-3.5 w-3.5" />}
+                            label={`Start ${item.name}`}
+                            busy={busy[item.id] === "start"}
+                            disabled={item.status === "running"}
+                            onClick={() => void runAction(item, "start")}
+                          />
+                          <ActionButton
+                            icon={<Square aria-hidden="true" className="h-3.5 w-3.5" />}
+                            label={`Stop ${item.name}`}
+                            busy={busy[item.id] === "stop"}
+                            disabled={item.status === "stopped"}
+                            onClick={() => void runAction(item, "stop")}
+                          />
+                          <ActionButton
+                            icon={<RotateCw aria-hidden="true" className="h-3.5 w-3.5" />}
+                            label={`Restart ${item.name}`}
+                            busy={busy[item.id] === "restart"}
+                            onClick={() => void runAction(item, "restart")}
+                          />
+                          {showScheduleAction ? (
+                            <ActionButton
+                              icon={
+                                <CalendarClock aria-hidden="true" className="h-3.5 w-3.5" />
+                              }
+                              label={
+                                schedules?.[item.id]
+                                  ? `Edit auto-stop schedule for ${item.name}`
+                                  : `Schedule auto-stop for ${item.name}`
+                              }
+                              busy={false}
+                              onClick={() => openScheduleDialog(item)}
+                            />
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+
+        {/* Pagination */}
+        <div className="flex items-center justify-between border-t border-border bg-surface-hover/30 px-3 py-2">
+          <p className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+            {loading
+              ? "Loading…"
+              : total === 0
+                ? "0 resources"
+                : `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, total)} of ${total}`}
+          </p>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Previous page"
+              disabled={loading || page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="h-7 w-7 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            >
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            <span className="min-w-[4.5rem] text-center text-xs tabular-nums text-muted-foreground">
+              Page {page} / {totalPages}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Next page"
+              disabled={loading || page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="h-7 w-7 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            >
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Detail drawer */}
+      <Sheet open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
+        <SheetContent side="right" className="w-full overflow-y-auto border-l border-border bg-surface sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle className="font-display text-foreground">
+              {selected?.name}
+            </SheetTitle>
+            <SheetDescription className="font-mono text-xs text-muted-foreground">
+              {selected?.externalId}
+            </SheetDescription>
+          </SheetHeader>
+
+          {selected ? (
+            <div className="mt-6 space-y-5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <ProviderChip provider={selected.provider} />
+                {type === "vm" ? <StatusBadge status={selected.status} /> : null}
+                <Badge variant="outline" className="border-border font-mono text-xs">
+                  {type === "vm" ? "VM" : "Storage"}
+                </Badge>
+              </div>
+
+              <dl className="grid grid-cols-[8rem_1fr] gap-y-2.5 rounded-lg border border-border bg-surface-hover/30 p-4">
+                <DetailRow label="Region" value={selected.region ?? "—"} mono />
+                {type === "vm" ? (
+                  <>
+                    <DetailRow label="Instance type" value={selected.instanceType ?? "—"} mono />
+                    <DetailRow label="Private IP" value={selected.ipAddress ?? "—"} mono />
+                  </>
+                ) : (
+                  <DetailRow label="Size" value={formatBytes(selected.sizeBytes)} />
+                )}
+                <DetailRow
+                  label="Last synced"
+                  value={
+                    selected.lastSyncedAt
+                      ? new Date(selected.lastSyncedAt).toLocaleString()
+                      : "—"
+                  }
+                />
+                {type === "vm" ? (
+                  <DetailRow
+                    label="Auto-stop"
+                    value={(() => {
+                      const sched = schedules?.[selected.id];
+                      if (!sched) {
+                        return "Not scheduled";
+                      }
+                      return `${sched.cronTime} ${sched.timezone}${sched.enabled ? "" : " (paused)"}`;
+                    })()}
+                    mono
+                  />
+                ) : null}
+              </dl>
+
+              {type === "vm" && selected.tags.length > 0 ? (
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                    Tags
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selected.tags.map((t) => (
+                      <Badge key={t} variant="secondary" className="border-border bg-surface-hover font-mono text-xs">
+                        {t}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  Raw provider metadata
+                </p>
+                {rawLoading ? (
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-3 w-full" />
+                    <Skeleton className="h-3 w-4/5" />
+                    <Skeleton className="h-3 w-3/5" />
+                  </div>
+                ) : selectedRaw ? (
+                  <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-[11px] leading-relaxed text-muted-foreground">
+                    {JSON.stringify(selectedRaw, null, 2)}
+                  </pre>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No raw metadata available for this resource.
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+
+      {/* M8 auto-stop schedule dialog */}
+      {type === "vm" && scheduleTarget ? (
+        <ScheduleVmDialog
+          resource={scheduleTarget}
+          schedule={schedules?.[scheduleTarget.id] ?? null}
+          open={scheduleOpen}
+          onOpenChange={(open) => {
+            setScheduleOpen(open);
+            if (!open) {
+              // Clear the target after the close animation settles.
+              setTimeout(() => setScheduleTarget(null), 200);
+            }
+          }}
+          onSaved={() => {
+            onSchedulesChanged?.();
+            void fetchData();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+  mono,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("text-sm text-foreground", mono && "font-mono text-xs")}>{value}</dd>
+    </>
+  );
+}

@@ -1,0 +1,799 @@
+"use client";
+
+/**
+ * Interactive sections for /settings:
+ *  1. Connected cloud accounts — sync / re-authenticate / remove, or connect new.
+ *  2. Profile — identity display + self-service password change.
+ *  3. Team (admin only) — role management.
+ *
+ * RBAC: viewers get a strictly read-only render — every mutating control is
+ * hidden, and the API independently enforces the same rules (403s), so the
+ * server stays the source of truth.
+ */
+
+import * as React from "react";
+import { toast } from "sonner";
+import { formatDistanceToNow } from "date-fns";
+import {
+  AlertTriangle,
+  CircleCheck,
+  Cloud,
+  KeyRound,
+  Loader2,
+  Lock,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Users,
+} from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { apiGet, ApiClientError, type CloudProvider } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import ProviderChip from "@/components/ProviderChip";
+import SkeletonLoader from "@/components/SkeletonLoader";
+import EmptyState from "@/components/EmptyState";
+import ConnectCloudAccountModal from "@/components/ConnectCloudAccountModal";
+
+/* ---------------------------------------------------------------------------
+ * Shared types
+ * ------------------------------------------------------------------------- */
+
+type Role = "admin" | "viewer";
+
+interface AccountItem {
+  id: string;
+  provider: CloudProvider;
+  label: string;
+  region: string | null;
+  isMock: boolean;
+  status: "connected" | "error" | "reauth_required";
+  lastSyncedAt: string | null;
+  createdAt: string | null;
+  hasCredentials: boolean;
+}
+
+interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  createdAt: string;
+}
+
+interface SettingsClientProps {
+  role: Role;
+  userName: string;
+  userEmail: string;
+  allowMock: boolean;
+}
+
+function SectionHeading({
+  icon: Icon,
+  title,
+  description,
+  right,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description: string;
+  right?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-foreground">
+          <Icon aria-hidden="true" className="h-[18px] w-[18px] text-accent-primary" />
+          {title}
+        </h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function relativeTime(iso: string | null): string {
+  if (!iso) return "Never";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Never";
+  return formatDistanceToNow(d, { addSuffix: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Section 1 — Connected cloud accounts
+ * ------------------------------------------------------------------------- */
+
+const ACCOUNT_STATUS_META: Record<
+  AccountItem["status"],
+  { label: string; Icon: React.ComponentType<{ className?: string }>; classes: string }
+> = {
+  connected: {
+    label: "Connected",
+    Icon: CircleCheck,
+    classes: "text-accent-success bg-accent-success/10 border-accent-success/25",
+  },
+  error: {
+    label: "Error",
+    Icon: AlertTriangle,
+    classes: "text-accent-error bg-accent-error/10 border-accent-error/25",
+  },
+  reauth_required: {
+    label: "Re-auth needed",
+    Icon: KeyRound,
+    classes: "text-accent-cost bg-accent-cost/10 border-accent-cost/25",
+  },
+};
+
+function AccountStatusBadge({ status }: { status: AccountItem["status"] }) {
+  const meta = ACCOUNT_STATUS_META[status];
+  const { Icon } = meta;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium",
+        meta.classes
+      )}
+    >
+      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      {meta.label}
+    </span>
+  );
+}
+
+function AccountsSection({
+  canWrite,
+  allowMock,
+}: {
+  canWrite: boolean;
+  allowMock: boolean;
+}) {
+  const [accounts, setAccounts] = React.useState<AccountItem[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [syncingIds, setSyncingIds] = React.useState<Set<string>>(new Set());
+  const [connectOpen, setConnectOpen] = React.useState(false);
+  const [reauthTarget, setReauthTarget] = React.useState<AccountItem | null>(null);
+  const [removeTarget, setRemoveTarget] = React.useState<AccountItem | null>(null);
+  const [removing, setRemoving] = React.useState(false);
+
+  const loadAccounts = React.useCallback(async () => {
+    try {
+      setError(null);
+      const res = await apiGet<{ accounts: AccountItem[] }>("/api/cloud-accounts");
+      setAccounts(res.accounts);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load accounts");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
+
+  async function handleSync(account: AccountItem) {
+    setSyncingIds((prev) => new Set(prev).add(account.id));
+    try {
+      const res = await fetch(`/api/cloud-accounts/${account.id}/sync`, {
+        method: "POST",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        const message =
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Sync failed (${res.status})`;
+        toast.error(`Sync failed for ${account.label}`, {
+          description: message,
+          action:
+            body && typeof body === "object" && (body as { reauthRequired?: boolean }).reauthRequired && !account.isMock
+              ? { label: "Re-authenticate", onClick: () => setReauthTarget(account) }
+              : undefined,
+        });
+        await loadAccounts();
+        return;
+      }
+      toast.success(`${account.label} synced`, {
+        description: `${body?.resources ?? 0} resources, ${body?.costs ?? 0} cost records, ${body?.removed ?? 0} removed.`,
+      });
+      await loadAccounts();
+    } finally {
+      setSyncingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(account.id);
+        return next;
+      });
+    }
+  }
+
+  async function handleRemove() {
+    if (!removeTarget) return;
+    setRemoving(true);
+    try {
+      const res = await fetch(`/api/cloud-accounts/${removeTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const message =
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Remove failed (${res.status})`;
+        toast.error(`Could not remove ${removeTarget.label}`, { description: message });
+        return;
+      }
+      toast.success(`${removeTarget.label} removed`, {
+        description: "Its resources, costs and schedules were removed too.",
+      });
+      setRemoveTarget(null);
+      await loadAccounts();
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="settings-accounts" className="space-y-4">
+      <SectionHeading
+        icon={Cloud}
+        title="Connected cloud accounts"
+        description="Credentials are encrypted at rest; read-only access is all CloudUnify uses."
+        right={
+          canWrite ? (
+            <Button
+              onClick={() => setConnectOpen(true)}
+              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              Connect account
+            </Button>
+          ) : (
+            <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
+              Read-only access
+            </p>
+          )
+        }
+      />
+
+      {accounts === null && !error ? (
+        <SkeletonLoader variant="table" count={3} />
+      ) : error ? (
+        <EmptyState icon={AlertTriangle} title="Couldn't load accounts" description={error} />
+      ) : accounts !== null && accounts.length === 0 ? (
+        <EmptyState
+          icon={Cloud}
+          title="No cloud accounts connected"
+          description={
+            canWrite
+              ? "Connect AWS, GCP or Azure to unify resources, costs and storage in one place."
+              : "An administrator hasn't connected any cloud accounts yet."
+          }
+          action={
+            canWrite ? (
+              <Button
+                onClick={() => setConnectOpen(true)}
+                className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              >
+                Connect your first account
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : accounts !== null ? (
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[760px] text-left">
+            <thead>
+              <tr className="border-b border-border bg-surface-hover/50">
+                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Account
+                </th>
+                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Status
+                </th>
+                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Last synced
+                </th>
+                {canWrite ? (
+                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Actions
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.map((account) => {
+                const syncing = syncingIds.has(account.id);
+                return (
+                  <tr
+                    key={account.id}
+                    className="border-b border-border transition-colors last:border-b-0 hover:bg-surface-hover/30"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <ProviderChip provider={account.provider} />
+                        <div className="leading-tight">
+                          <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+                            {account.label}
+                            {account.isMock ? (
+                              <span className="rounded-full border border-accent-primary/30 bg-accent-primary/10 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent-primary">
+                                Demo
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {account.region ?? "No default region"}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <AccountStatusBadge status={account.status} />
+                    </td>
+                    <td className="px-4 py-3 text-sm text-muted-foreground">
+                      {relativeTime(account.lastSyncedAt)}
+                    </td>
+                    {canWrite ? (
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleSync(account)}
+                            disabled={syncing}
+                          >
+                            {syncing ? (
+                              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                            )}
+                            Sync now
+                          </Button>
+                          {!account.isMock ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setReauthTarget(account)}
+                              disabled={syncing}
+                            >
+                              <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
+                              Re-auth
+                            </Button>
+                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setRemoveTarget(account)}
+                            disabled={syncing}
+                            className="text-accent-error hover:bg-accent-error/10 hover:text-accent-error"
+                            aria-label={`Remove ${account.label}`}
+                          >
+                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {/* Connect / re-auth modals */}
+      <ConnectCloudAccountModal
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        allowMock={allowMock}
+        onSuccess={() => void loadAccounts()}
+      />
+      <ConnectCloudAccountModal
+        key={reauthTarget?.id ?? "reauth"}
+        open={reauthTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setReauthTarget(null);
+        }}
+        mode="reauth"
+        account={
+          reauthTarget
+            ? {
+                id: reauthTarget.id,
+                provider: reauthTarget.provider,
+                label: reauthTarget.label,
+              }
+            : undefined
+        }
+        onSuccess={() => void loadAccounts()}
+      />
+
+      {/* Remove confirmation */}
+      <Dialog
+        open={removeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display">
+              Remove {removeTarget?.label}?
+            </DialogTitle>
+            <DialogDescription>
+              This permanently removes the account and every synced resource, cost
+              record and schedule that belongs to it. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRemoveTarget(null)} disabled={removing}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void handleRemove()}
+              disabled={removing}
+            >
+              {removing ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+              )}
+              Remove account
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Section 2 — Profile + password change
+ * ------------------------------------------------------------------------- */
+
+function ProfileSection({
+  userName,
+  userEmail,
+}: {
+  userName: string;
+  userEmail: string;
+}) {
+  const [currentPassword, setCurrentPassword] = React.useState("");
+  const [newPassword, setNewPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [formError, setFormError] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+
+    if (newPassword.length < 8) {
+      setFormError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFormError("New password and confirmation don't match.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setFormError(
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Password change failed (${res.status})`
+        );
+        return;
+      }
+      toast.success("Password updated", {
+        description: "Use your new password the next time you sign in.",
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="settings-profile" className="space-y-4">
+      <SectionHeading
+        icon={Lock}
+        title="Profile"
+        description="Your identity and sign-in credentials."
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Identity card */}
+        <div className="rounded-lg border border-border bg-surface p-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-accent-primary/30 bg-accent-primary/10 font-display text-sm font-semibold uppercase text-accent-primary">
+              {userName.slice(0, 2) || "?"}
+            </span>
+            <div className="leading-tight">
+              <p className="font-display text-sm font-semibold text-foreground">
+                {userName || "—"}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{userEmail || "—"}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Password change form */}
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-3 rounded-lg border border-border bg-surface p-4"
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="current-password">Current password</Label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              disabled={submitting}
+              required
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="new-password">New password</Label>
+              <Input
+                id="new-password"
+                type="password"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                disabled={submitting}
+                required
+                minLength={8}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm-password">Confirm new password</Label>
+              <Input
+                id="confirm-password"
+                type="password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                disabled={submitting}
+                required
+                minLength={8}
+              />
+            </div>
+          </div>
+
+          {formError ? (
+            <p role="alert" className="text-sm text-accent-error">
+              {formError}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              disabled={submitting || !currentPassword || !newPassword || !confirmPassword}
+              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+            >
+              {submitting ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : null}
+              Change password
+            </Button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Section 3 — Team (admin only)
+ * ------------------------------------------------------------------------- */
+
+function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
+  const [members, setMembers] = React.useState<TeamMember[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [pendingId, setPendingId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    apiGet<{ users: TeamMember[] }>("/api/users")
+      .then((res) => {
+        if (!cancelled) setMembers(res.users);
+      })
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof ApiClientError ? err.message : "Failed to load team");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleRoleChange(member: TeamMember, nextRole: Role) {
+    if (nextRole === member.role) return;
+    const previousRole = member.role;
+    // Optimistic update; rolled back if the server rejects it.
+    setMembers((prev) =>
+      prev?.map((m) => (m.id === member.id ? { ...m, role: nextRole } : m)) ?? prev
+    );
+    setPendingId(member.id);
+    try {
+      const res = await fetch(`/api/users/${member.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: nextRole }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const message =
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Update failed (${res.status})`;
+        setMembers((prev) =>
+          prev?.map((m) => (m.id === member.id ? { ...m, role: previousRole } : m)) ?? prev
+        );
+        toast.error(`Couldn't update ${member.name}`, { description: message });
+        return;
+      }
+      toast.success(`${member.name} is now ${nextRole === "admin" ? "an admin" : "a viewer"}`);
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby="settings-team" className="space-y-4">
+      <SectionHeading
+        icon={Users}
+        title="Team"
+        description="Admins can manage everything; viewers get read-only access."
+      />
+
+      {members === null && !error ? (
+        <SkeletonLoader variant="table" count={3} />
+      ) : error ? (
+        <EmptyState icon={AlertTriangle} title="Couldn't load the team" description={error} />
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[560px] text-left">
+            <thead>
+              <tr className="border-b border-border bg-surface-hover/50">
+                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Member
+                </th>
+                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Joined
+                </th>
+                <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Role
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(members ?? []).map((member) => {
+                const isSelf =
+                  currentUserEmail.length > 0 &&
+                  member.email.toLowerCase() === currentUserEmail.toLowerCase();
+                return (
+                  <tr
+                    key={member.id}
+                    className="border-b border-border last:border-b-0"
+                  >
+                    <td className="px-4 py-3">
+                      <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        {member.name}
+                        {isSelf ? (
+                          <span className="rounded-full border border-border bg-surface-hover/60 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            You
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{member.email}</p>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-muted-foreground">
+                      {relativeTime(member.createdAt).replace(" ago", "")}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end">
+                        {isSelf ? (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-hover/60 px-2.5 py-1 text-xs font-medium text-foreground"
+                            title="You can't change your own role"
+                          >
+                            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-accent-primary" />
+                            {member.role === "admin" ? "Admin" : "Viewer"}
+                          </span>
+                        ) : (
+                          <Select
+                            value={member.role}
+                            onValueChange={(v) => void handleRoleChange(member, v as Role)}
+                            disabled={pendingId === member.id}
+                          >
+                            <SelectTrigger
+                              className="h-8 w-28 text-xs"
+                              aria-label={`Role for ${member.name}`}
+                            >
+                              {pendingId === member.id ? (
+                                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <SelectValue />
+                              )}
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="admin">Admin</SelectItem>
+                              <SelectItem value="viewer">Viewer</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Page shell
+ * ------------------------------------------------------------------------- */
+
+export default function SettingsClient({
+  role,
+  userName,
+  userEmail,
+  allowMock,
+}: SettingsClientProps) {
+  const canWrite = role === "admin";
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-10">
+      <div>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+          Settings
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Cloud connections, your profile{canWrite ? " and team roles" : ""} — all in
+          one place.
+        </p>
+      </div>
+
+      <AccountsSection canWrite={canWrite} allowMock={allowMock} />
+      <ProfileSection userName={userName} userEmail={userEmail} />
+      {canWrite ? <TeamSection currentUserEmail={userEmail} /> : null}
+    </div>
+  );
+}
