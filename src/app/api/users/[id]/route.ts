@@ -17,6 +17,12 @@ import {
   toAuthErrorResponse,
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import User, { ROLES } from "@/models/User";
 
 interface RouteContext {
@@ -28,20 +34,22 @@ const patchUserSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     if (session.role !== "admin") {
       throw new AuthApiError("Admin access required", 403);
     }
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = patchUserSchema.safeParse(body);

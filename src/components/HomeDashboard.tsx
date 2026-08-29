@@ -36,6 +36,10 @@ import StatCard from "@/components/StatCard";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import ProviderChip from "@/components/ProviderChip";
+import ProviderIcon from "@/components/ProviderIcon";
+import AnomalyBanner from "@/components/AnomalyBanner";
+import SecuritySummaryCard from "@/components/SecuritySummaryCard";
+import K8sSummaryCard from "@/components/K8sSummaryCard";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const ACTIVITY_ICONS: Record<
@@ -158,15 +162,15 @@ export default function HomeDashboard() {
             <div className="mt-6 flex flex-col items-center gap-4">
               <div className="flex items-center gap-4">
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-provider-aws shadow-[0_0_10px] shadow-provider-aws/40" />
+                  <ProviderIcon provider="aws" size={24} />
                   AWS
                 </span>
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-provider-gcp shadow-[0_0_10px] shadow-provider-gcp/40" />
+                  <ProviderIcon provider="gcp" size={24} />
                   GCP
                 </span>
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-provider-azure shadow-[0_0_10px] shadow-provider-azure/40" />
+                  <ProviderIcon provider="azure" size={24} />
                   Azure
                 </span>
               </div>
@@ -270,8 +274,11 @@ export default function HomeDashboard() {
         </Link>
       ) : null}
 
+      {/* Cost anomaly banner — amber "heads up" below the budget banner */}
+      <AnomalyBanner count={data.anomaliesNewCount ?? 0} />
+
       {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <StatCard
           label="Spend this month"
           value={formatCurrency(totals.spendCurrentMonth)}
@@ -300,6 +307,18 @@ export default function HomeDashboard() {
             health.accountsError + health.accountsReauthRequired > 0
               ? `${health.accountsError + health.accountsReauthRequired} need attention`
               : "all healthy"
+          }
+        />
+        {/* Security posture snapshot (Module D) — links to /security */}
+        <SecuritySummaryCard
+          summary={
+            data.securitySummary ?? { critical: 0, high: 0, medium: 0, low: 0 }
+          }
+        />
+        {/* Kubernetes fleet snapshot (Module B) — links to /kubernetes */}
+        <K8sSummaryCard
+          summary={
+            data.k8s ?? { clusters: 0, nodes: 0, pods: 0, podsNotRunning: 0 }
           }
         />
       </div>

@@ -31,6 +31,12 @@ export function buildProvider(ctx: CloudAccountContext): CloudProvider {
       return new GcpProvider(ctx);
     case "azure":
       return new AzureProvider(ctx);
+    case "k8s":
+      // Kubernetes workloads use their own registry (src/lib/k8s/provider.ts)
+      // — they are owned by k8sClusters, never by cloudAccounts.
+      throw new Error(
+        'k8s is not a cloud-account provider — use getK8sProvider() from "@/lib/k8s/provider"'
+      );
     default: {
       const exhaustive: never = ctx.provider;
       throw new Error(`Unknown cloud provider: ${String(exhaustive)}`);

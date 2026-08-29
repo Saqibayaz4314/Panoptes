@@ -7,11 +7,14 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { getSyncIntervalMinutes } from "@/lib/sync/scheduler";
-import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
+import K8sCluster from "@/models/K8sCluster";
 import Resource from "@/models/Resource";
 import CostRecord from "@/models/CostRecord";
 import AuditLog from "@/models/AuditLog";
 import Alert from "@/models/Alert";
+import CostAnomaly from "@/models/CostAnomaly";
+import SecurityFinding from "@/models/SecurityFinding";
 
 export const dynamic = "force-dynamic";
 
@@ -20,20 +23,59 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
-    // The user's cloud accounts drive every ownership filter below.
+    // The user's cloud accounts + k8s clusters drive every ownership
+    // filter below.
     const accounts = await CloudAccount.find({ userId: session.userId })
       .select("_id status lastSyncedAt")
       .lean();
     const accountIds = accounts.map((a) => a._id);
 
-    const [resourceAgg, spendAgg, recentActivity, triggeredAlerts] =
+    const k8sClusters = await K8sCluster.find({ userId: session.userId })
+      .select("_id")
+      .lean();
+    const clusterIds = k8sClusters.map((c) => c._id);
+
+    // Ownership scopes for the resource aggregation. Cloud (vm/storage)
+    // rows are owned by cloudAccountId; k8s rows by k8sClusterId. Keeping
+    // the type lists EXPLICIT is the regression guard: pod volume can never
+    // skew the vm/storage totals or the per-provider counts.
+    const ownershipScopes: Record<string, unknown>[] = [];
+    if (accountIds.length > 0) {
+      ownershipScopes.push({
+        cloudAccountId: { $in: accountIds },
+        type: { $in: ["vm", "storage"] },
+      });
+    }
+    if (clusterIds.length > 0) {
+      ownershipScopes.push({
+        k8sClusterId: { $in: clusterIds },
+        type: { $in: ["k8s-cluster", "k8s-node", "k8s-pod"] },
+      });
+    }
+
+    const [
+      resourceAgg,
+      spendAgg,
+      recentActivity,
+      triggeredAlerts,
+      anomaliesNewCount,
+      securitySeverityAgg,
+    ] =
       await Promise.all([
-        // One aggregation pass for counts, per-provider split and VM statuses.
+        // One aggregation pass for counts, per-provider split, VM statuses
+        // and the k8s facet.
         Resource.aggregate([
-          { $match: { cloudAccountId: { $in: accountIds } } },
+          {
+            $match:
+              ownershipScopes.length > 0
+                ? { $or: ownershipScopes }
+                : { _id: null },
+          },
           {
             $facet: {
               byProvider: [
+                // REGRESSION GUARD: vm/storage only — pods never count here.
+                { $match: { type: { $in: ["vm", "storage"] } } },
                 {
                   $group: {
                     _id: "$provider",
@@ -51,6 +93,8 @@ export async function GET() {
                 },
               ],
               totals: [
+                // REGRESSION GUARD: vm/storage only.
+                { $match: { type: { $in: ["vm", "storage"] } } },
                 {
                   $group: {
                     _id: null,
@@ -60,6 +104,37 @@ export async function GET() {
                     },
                     storage: {
                       $sum: { $cond: [{ $eq: ["$type", "storage"] }, 1, 0] },
+                    },
+                  },
+                },
+              ],
+              // Kubernetes facet (Module B): node/pod volume + pods that
+              // need attention. Cluster count comes from the K8sCluster
+              // collection (clusters exist before their first sync).
+              k8s: [
+                { $match: { type: { $in: ["k8s-node", "k8s-pod"] } } },
+                {
+                  $group: {
+                    _id: null,
+                    nodes: {
+                      $sum: { $cond: [{ $eq: ["$type", "k8s-node"] }, 1, 0] },
+                    },
+                    pods: {
+                      $sum: { $cond: [{ $eq: ["$type", "k8s-pod"] }, 1, 0] },
+                    },
+                    podsNotRunning: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ["$type", "k8s-pod"] },
+                              { $ne: ["$status", "running"] },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
                     },
                   },
                 },
@@ -91,9 +166,30 @@ export async function GET() {
         Alert.find({ userId: session.userId, triggered: true })
           .sort({ triggeredAt: -1 })
           .lean(),
+        // Count of unreviewed cost anomalies across the user's accounts
+        // (drives the amber banner on the dashboard home).
+        CostAnomaly.countDocuments({
+          cloudAccountId: { $in: accountIds },
+          status: "new",
+        }),
+        // Open security findings grouped by severity (Module D summary card).
+        SecurityFinding.aggregate([
+          {
+            $match: {
+              cloudAccountId: { $in: accountIds },
+              status: "open",
+            },
+          },
+          { $group: { _id: "$severity", count: { $sum: 1 } } },
+        ]),
       ]);
 
-    const facet = resourceAgg[0] ?? { byProvider: [], vmStatus: [], totals: [] };
+    const facet = resourceAgg[0] ?? {
+      byProvider: [],
+      vmStatus: [],
+      totals: [],
+      k8s: [],
+    };
     const countsByProvider = new Map<string, number>(
       facet.byProvider.map((row: { _id: string; count: number }) => [
         row._id,
@@ -110,6 +206,17 @@ export async function GET() {
       | { resources: number; vms: number; storage: number }
       | undefined;
 
+    // Kubernetes facet row (single $group → at most one row).
+    const k8sRow = (facet as { k8s?: unknown[] }).k8s?.[0] as
+      | { nodes: number; pods: number; podsNotRunning: number }
+      | undefined;
+    const k8sSummary = {
+      clusters: clusterIds.length,
+      nodes: k8sRow?.nodes ?? 0,
+      pods: k8sRow?.pods ?? 0,
+      podsNotRunning: k8sRow?.podsNotRunning ?? 0,
+    };
+
     const spendByProvider = new Map<string, number>(
       spendAgg.map((row: { _id: string; amount: number }) => [
         row._id,
@@ -117,7 +224,7 @@ export async function GET() {
       ])
     );
 
-    const resourceMap = CLOUD_PROVIDERS.map((provider) => ({
+    const resourceMap = BILLABLE_PROVIDERS.map((provider) => ({
       provider,
       count: countsByProvider.get(provider) ?? 0,
       spend: Math.round((spendByProvider.get(provider) ?? 0) * 100) / 100,
@@ -138,6 +245,14 @@ export async function GET() {
           ).toISOString()
         : null;
 
+    // Open security findings by severity (Module D summary card).
+    const securitySummary = { critical: 0, high: 0, medium: 0, low: 0 };
+    for (const row of securitySeverityAgg as { _id: string; count: number }[]) {
+      if (row._id in securitySummary) {
+        securitySummary[row._id as keyof typeof securitySummary] = row.count;
+      }
+    }
+
     return NextResponse.json({
       resourceMap,
       totals: {
@@ -148,7 +263,7 @@ export async function GET() {
         storageCount: totalsRow?.storage ?? 0,
         spendCurrentMonth: Math.round(spendCurrentMonth * 100) / 100,
       },
-      currentMonthSpendByProvider: CLOUD_PROVIDERS.map((provider) => ({
+      currentMonthSpendByProvider: BILLABLE_PROVIDERS.map((provider) => ({
         provider,
         amount: Math.round((spendByProvider.get(provider) ?? 0) * 100) / 100,
       })),
@@ -181,6 +296,11 @@ export async function GET() {
       // So the UI can warn when the cached snapshot looks stale.
       syncIntervalMinutes: getSyncIntervalMinutes(),
       connectedAccounts: accounts.length,
+      anomaliesNewCount,
+      // Open security posture findings by severity (Module D).
+      securitySummary,
+      // Kubernetes fleet summary (Module B).
+      k8s: k8sSummary,
     });
   } catch (err) {
     return toAuthErrorResponse(err);

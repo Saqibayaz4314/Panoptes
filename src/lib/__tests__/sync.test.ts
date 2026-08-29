@@ -16,6 +16,7 @@ import {
 import {
   buildCostUpserts,
   buildResourceUpserts,
+  fetchCostsBestEffort,
   isAuthError,
   pLimit,
   type UpsertOp,
@@ -264,5 +265,56 @@ describe("pLimit", () => {
 
     await Promise.all(Array.from({ length: 8 }, task));
     expect(maxActive).toBeLessThanOrEqual(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Best-effort cost fetching — a billing-API failure must degrade to zero
+// cost records, never fail the account sync.
+// ---------------------------------------------------------------------------
+
+describe("fetchCostsBestEffort", () => {
+  const ENTRY: CostEntry = {
+    service: "EC2",
+    amount: 12,
+    currency: "USD",
+    periodStart: new Date("2026-08-01T00:00:00Z"),
+    periodEnd: new Date("2026-09-01T00:00:00Z"),
+  };
+
+  it("returns the provider's cost entries on success", async () => {
+    const listCosts = vi.fn(async () => [ENTRY]);
+    await expect(fetchCostsBestEffort(listCosts, "AWS Prod")).resolves.toEqual([
+      ENTRY,
+    ]);
+    expect(listCosts).toHaveBeenCalledTimes(1);
+  });
+
+  it("degrades to [] (never throws) when listCosts fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const listCosts = vi.fn(async (): Promise<CostEntry[]> => {
+      throw Object.assign(new Error("User is not authorized to perform ce:GetCostAndUsage"), {
+        name: "AccessDeniedException",
+      });
+    });
+
+    await expect(fetchCostsBestEffort(listCosts, "AWS Prod")).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("redacts credential-shaped details from the warning message", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // redact() scrubs AKIA + 16 uppercase-alphanumeric chars (a full AWS
+    // access key id) and key=... assignment secrets.
+    const listCosts = vi.fn(async (): Promise<CostEntry[]> => {
+      throw new Error("AccessKeyId=TEST_AWS_ID denied");
+    });
+
+    await fetchCostsBestEffort(listCosts, "AWS Prod");
+
+    const message = warn.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(message).not.toContain("TEST_AWS_ID");
+    warn.mockRestore();
   });
 });

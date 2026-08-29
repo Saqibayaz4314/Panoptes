@@ -16,10 +16,15 @@ import type {
   CloudAccountContext,
   CloudProvider,
   CostEntry,
+  NormalizedSecurityFinding,
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
 } from "./types";
+import {
+  buildOpenPortFinding,
+  buildPublicBucketFinding,
+} from "@/lib/security/rules";
 
 // ---------------------------------------------------------------------------
 // Seeded PRNG (xmur3 string hash -> mulberry32)
@@ -394,6 +399,63 @@ export class MockProvider implements CloudProvider {
     }
 
     return entries;
+  }
+
+  /**
+   * Canned security findings (Module D) so the scanner demos credential-free.
+   *
+   * Deterministic by construction (no PRNG jitter): the same account always
+   * reports the same findings, which keeps the convergence sweep stable.
+   * The public-bucket finding references the account's first generated
+   * bucket so the UI ties back to the mock fleet. IAM no-MFA check:
+   * intentionally SKIPPED in v1 (documented deviation from spec §4).
+   *
+   * Severities are curated to cover the full ladder (critical/high/medium/
+   * low) — the hand-crafted low finding is mock-only storytelling, not a
+   * rule-engine output.
+   */
+  async scanSecurity(): Promise<NormalizedSecurityFinding[]> {
+    await this.simulateLatency();
+
+    const profile = this.profile();
+    const { buckets } = generateFleet(this.seedInput, this.ctx.provider);
+    const publicBucket = buckets[0]?.name ?? `${this.accountKey}-backups${profile.bucketSuffix}`;
+
+    return [
+      // critical — remote admin exposed to the world
+      buildOpenPortFinding("sg-mock-default", 22, {
+        resourceName: "default",
+        ruleName: "allow-ssh-anywhere",
+        source: "0.0.0.0/0",
+      }),
+      // high — publicly readable storage
+      buildPublicBucketFinding(
+        publicBucket,
+        "its bucket policy currently grants public access"
+      ),
+      // medium — database port exposed to the world
+      buildOpenPortFinding("sg-mock-database", 3306, {
+        resourceName: "database-tier",
+        ruleName: "allow-mysql-anywhere",
+        source: "0.0.0.0/0",
+      }),
+      // low (curated mock-only) — risky port open to a very broad internal range
+      {
+        externalId: "sg-mock-internal:1433",
+        findingType: "open_port",
+        severity: "low",
+        description:
+          'SQL Server (1433) is reachable from the broad range 10.0.0.0/8 via "internal-shared".',
+        recommendation:
+          "Narrow the source range to the specific subnets that run queries against this database.",
+        details: {
+          port: 1433,
+          source: "10.0.0.0/8",
+          ruleName: "internal-shared",
+          resourceName: "internal-shared",
+        },
+      },
+    ];
   }
 
   async startVM(externalId: string): Promise<void> {

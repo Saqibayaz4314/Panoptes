@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
 import {
   deltaPercent,
@@ -76,7 +76,10 @@ export async function GET() {
       totalCurrent,
       totalPrevious,
       deltaPercent: deltaPercent(totalCurrent, totalPrevious),
-      byProvider: CLOUD_PROVIDERS.map((provider) => {
+      // BILLABLE_PROVIDERS only (aws/gcp/azure) — "k8s" has no spend and
+      // would render a bogus $0 card/bar/CSV row (same as the sibling
+      // billing routes).
+      byProvider: BILLABLE_PROVIDERS.map((provider) => {
         const cur = round2(current.get(provider) ?? 0);
         const prev = round2(previous.get(provider) ?? 0);
         return {

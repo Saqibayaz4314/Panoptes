@@ -24,14 +24,18 @@
 import {
   DescribeInstancesCommand,
   DescribeRegionsCommand,
+  DescribeSecurityGroupsCommand,
   EC2Client,
   RebootInstancesCommand,
   StartInstancesCommand,
   StopInstancesCommand,
   type Instance,
+  type SecurityGroup,
 } from "@aws-sdk/client-ec2";
 import {
   GetBucketLocationCommand,
+  GetBucketPolicyStatusCommand,
+  GetPublicAccessBlockCommand,
   ListBucketsCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -40,10 +44,18 @@ import {
   GetCostAndUsageCommand,
 } from "@aws-sdk/client-cost-explorer";
 
+import {
+  awsProtocolExposesPorts,
+  buildOpenPortFinding,
+  buildPublicBucketFinding,
+  isWorldCidr,
+  riskyPortsInSpec,
+} from "@/lib/security/rules";
 import type {
   CloudAccountContext,
   CloudProvider,
   CostEntry,
+  NormalizedSecurityFinding,
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
@@ -419,6 +431,166 @@ export class AwsProvider implements CloudProvider {
         return [];
       }
       throw new Error(`AWS cost lookup failed: ${errorMessage(err)}`);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Security posture scan (Module D) — read-only checks only.
+  // IAM no-MFA check: intentionally SKIPPED in v1 (documented deviation).
+  //
+  // ONE S3 client and ONE EC2 client per region are constructed for the
+  // whole scan and reused across every check — never per finding.
+  // -------------------------------------------------------------------------
+
+  async scanSecurity(): Promise<NormalizedSecurityFinding[]> {
+    const findings: NormalizedSecurityFinding[] = [];
+
+    // Both halves are independent; a failure in one half is tolerated
+    // per-resource below and must never fail the account scan wholesale.
+    await Promise.all([
+      this.scanPublicS3Buckets(findings),
+      this.scanOpenSecurityGroupPorts(findings),
+    ]);
+
+    return findings;
+  }
+
+  /** S3: flag buckets whose policy status reports them public (or whose
+   * public-access block is entirely disabled). */
+  private async scanPublicS3Buckets(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    // ListBuckets must be issued against us-east-1 (same as listStorage).
+    const client = new S3Client({
+      region: FALLBACK_REGION,
+      credentials: {
+        accessKeyId: this.creds.accessKeyId,
+        secretAccessKey: this.creds.secretAccessKey,
+      },
+    });
+
+    let bucketNames: string[];
+    try {
+      const res = await client.send(new ListBucketsCommand({}));
+      bucketNames = (res.Buckets ?? [])
+        .map((b) => b.Name ?? "")
+        .filter((n) => n.length > 0);
+    } catch (err) {
+      console.warn(
+        `[aws][security] ListBuckets failed for account ${this.ctx.accountId} (skipping bucket checks): ${errorMessage(err)}`
+      );
+      return;
+    }
+
+    await mapWithConcurrencyLimit(bucketNames, REGION_CONCURRENCY, async (name) => {
+      try {
+        const status = await client.send(
+          new GetBucketPolicyStatusCommand({ Bucket: name })
+        );
+        if (status.PolicyStatus?.IsPublic) {
+          findings.push(
+            buildPublicBucketFinding(name, "its bucket policy currently grants public access")
+          );
+        }
+        return;
+      } catch {
+        // AccessDenied on policy status — fall back to the block config.
+      }
+
+      try {
+        const block = await client.send(
+          new GetPublicAccessBlockCommand({ Bucket: name })
+        );
+        const cfg = block.PublicAccessBlockConfiguration ?? {};
+        const fullyDisabled =
+          cfg.BlockPublicAcls === false &&
+          cfg.IgnorePublicAcls === false &&
+          cfg.BlockPublicPolicy === false &&
+          cfg.RestrictPublicBuckets === false;
+        if (fullyDisabled) {
+          findings.push(
+            buildPublicBucketFinding(
+              name,
+              "all public-access block settings are disabled, leaving it exposed"
+            )
+          );
+        }
+      } catch {
+        // Insufficient permissions on this bucket — skip it quietly.
+      }
+    });
+  }
+
+  /** EC2: flag security-group ingress rules exposing risky ports to
+   * 0.0.0.0/0 or ::/0. */
+  private async scanOpenSecurityGroupPorts(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    const regions = await this.getRegions();
+
+    await mapWithConcurrencyLimit(regions, REGION_CONCURRENCY, async (region) => {
+      // ONE EC2 client per region, reused for every page of this scan.
+      const client = this.ec2(region);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REGION_TIMEOUT_MS);
+
+      try {
+        let nextToken: string | undefined;
+        do {
+          const res = await client.send(
+            new DescribeSecurityGroupsCommand({ NextToken: nextToken }),
+            { abortSignal: controller.signal }
+          );
+          for (const sg of res.SecurityGroups ?? []) {
+            this.collectSgFindings(sg, findings);
+          }
+          nextToken = res.NextToken;
+        } while (nextToken);
+      } catch (err) {
+        // Partial-failure tolerance: one bad region never kills the scan.
+        console.warn(
+          `[aws][security] skipping region ${region} during security scan: ${errorMessage(err)}`
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+  }
+
+  /** Evaluate one security group's ingress permissions against the rules. */
+  private collectSgFindings(
+    sg: SecurityGroup,
+    findings: NormalizedSecurityFinding[]
+  ): void {
+    const groupId = sg.GroupId ?? "";
+    if (!groupId) return;
+    const sgName = sg.GroupName ?? groupId;
+
+    for (const perm of sg.IpPermissions ?? []) {
+      // Port-less protocols (icmp/icmpv6/esp/ah/...) never expose TCP/UDP
+      // ports — skip instead of fabricating findings. "-1" (all protocols)
+      // INCLUDES tcp/udp and is kept.
+      if (!awsProtocolExposesPorts(perm.IpProtocol)) continue;
+
+      // World-open source? (IPv4 or IPv6)
+      const v4World = (perm.IpRanges ?? []).some((r) => isWorldCidr(r.CidrIp));
+      const v6World = (perm.Ipv6Ranges ?? []).some((r) => isWorldCidr(r.CidrIpv6));
+      if (!v4World && !v6World) continue;
+
+      // Port spec: "-1"/all protocols or missing bounds means every port.
+      const spec =
+        perm.FromPort == null && perm.ToPort == null
+          ? "*"
+          : `${perm.FromPort ?? 0}-${perm.ToPort ?? 65535}`;
+
+      for (const port of riskyPortsInSpec(spec)) {
+        findings.push(
+          buildOpenPortFinding(groupId, port, {
+            resourceName: sgName,
+            source: v4World ? "0.0.0.0/0" : "::/0",
+          })
+        );
+      }
     }
   }
 

@@ -9,6 +9,14 @@ import {
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { encryptJSON } from "@/lib/crypto";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
+import { redact } from "@/lib/redact";
+import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
 import CloudAccount from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
 import Resource from "@/models/Resource";
@@ -55,18 +63,20 @@ const patchAccountSchema = z
   );
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "PATCH");
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = patchAccountSchema.safeParse(body);
@@ -128,10 +138,16 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       try {
         await providerClient.testConnection();
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Connection test failed";
+        // Generic client-facing message — raw SDK detail stays server-side
+        // only (redacted before logging).
+        console.error(
+          `[cloud-accounts] credential rotation test failed for account ${String(doc._id)}:`,
+          redact(err)
+        );
         return NextResponse.json(
-          { error: `Could not reconnect to ${doc.provider}: ${message}` },
+          {
+            error: `Cloud provider rejected the provided credentials (${doc.provider}). Double-check them and try again.`,
+          },
           { status: 502 }
         );
       }
@@ -160,10 +176,23 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 // DELETE /api/cloud-accounts/[id] — remove account + cascade its data
 // ---------------------------------------------------------------------------
 
-export async function DELETE(_req: NextRequest, context: RouteContext) {
+export async function DELETE(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "DELETE");
+
+    // S1: removing an account cascades deletes — a valid TOTP code is
+    // required when the acting user has 2FA enabled (pass-through when off).
+    const twoFactorBlock = await requireTwoFactorForDestructive(
+      req,
+      session,
+      "cloud_account_delete"
+    );
+    if (twoFactorBlock) return twoFactorBlock;
 
     await connectDB();
     const doc = await findOwnedAccount(context.params.id, session.userId);

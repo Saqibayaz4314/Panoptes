@@ -1,5 +1,6 @@
 import DashboardShell from "@/components/layout/DashboardShell";
 import AppTopbar from "@/components/AppTopbar";
+import AiChatPanel from "@/components/AiChatPanel";
 import { requireDashboardContext } from "@/lib/dashboardContext";
 
 /**
@@ -24,6 +25,9 @@ export default async function DashboardGroupLayout({
       }
     >
       {children}
+      {/* AI Cost Assistant — launcher always visible; panel shows a setup
+          notice when GROQ_API_KEY is unset. */}
+      <AiChatPanel />
     </DashboardShell>
   );
 }

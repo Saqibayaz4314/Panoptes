@@ -13,8 +13,14 @@ import {
   toAuthErrorResponse,
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import Alert from "@/models/Alert";
-import { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import { serializeAlert } from "./_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -44,23 +50,28 @@ export async function GET() {
 
 const createAlertSchema = z.object({
   thresholdAmount: z.number().positive().finite().max(1_000_000_000),
-  /** null = overall spend across all providers. */
-  provider: z.enum(CLOUD_PROVIDERS).nullable().default(null),
+  /**
+   * null = overall spend across all providers. BILLABLE_PROVIDERS only:
+   * "k8s" has no cost data, so a k8s budget alert could never fire.
+   */
+  provider: z.enum(BILLABLE_PROVIDERS).nullable().default(null),
 });
 
 export async function POST(req: NextRequest) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = createAlertSchema.safeParse(body);

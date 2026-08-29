@@ -16,10 +16,13 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Boxes,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
   Clock,
+  FileText,
+  GitCompareArrows,
   HardDrive,
   Loader2,
   Play,
@@ -32,9 +35,12 @@ import {
 
 import { cn, formatBytes, formatRelativeTime } from "@/lib/utils";
 import {
+  ApiClientError,
   apiGet,
   apiPost,
+  getTwoFactorStatus,
   type CloudProvider,
+  type DriftSummaryResponse,
   type ResourceItem,
   type ResourceListResponse,
   type ResourceStatus,
@@ -43,6 +49,7 @@ import {
 import ProviderChip from "@/components/ProviderChip";
 import ScheduleVmDialog from "@/components/ScheduleVmDialog";
 import StatusBadge from "@/components/StatusBadge";
+import TwoFactorPrompt from "@/components/TwoFactorPrompt";
 import EmptyState from "@/components/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,8 +80,11 @@ import {
 
 type VmAction = "start" | "stop" | "restart";
 
+/** Every row-action flavor the table can trigger (VM ops + pod restart). */
+type RowAction = VmAction | "pod-restart";
+
 interface ResourceTableProps {
-  type: "vm" | "storage";
+  type: "vm" | "storage" | "k8s-node" | "k8s-pod";
   /** False for viewers — action buttons are hidden entirely. */
   canWrite: boolean;
   /** resourceId → schedule map (M8); drives indicators + the edit dialog. */
@@ -83,6 +93,8 @@ interface ResourceTableProps {
   showScheduleAction?: boolean;
   /** Called after a schedule is created/edited/deleted from the dialog. */
   onSchedulesChanged?: () => void;
+  /** Opens the live pod-logs sheet (k8s-pod rows only). */
+  onOpenPodLogs?: (item: ResourceItem) => void;
 }
 
 interface SortState {
@@ -109,6 +121,21 @@ const SORTABLE_STORAGE_COLUMNS: { key: string; label: string }[] = [
   { key: "lastSyncedAt", label: "Synced" },
 ];
 
+// Kubernetes tables (Module B): pods carry their namespace in `region`.
+const SORTABLE_K8S_NODE_COLUMNS: { key: string; label: string }[] = [
+  { key: "name", label: "Name" },
+  { key: "status", label: "Status" },
+  { key: "region", label: "Addresses" },
+  { key: "lastSyncedAt", label: "Synced" },
+];
+
+const SORTABLE_K8S_POD_COLUMNS: { key: string; label: string }[] = [
+  { key: "name", label: "Name" },
+  { key: "status", label: "Status" },
+  { key: "region", label: "Namespace" },
+  { key: "lastSyncedAt", label: "Synced" },
+];
+
 const STATUS_OPTIONS: ResourceStatus[] = [
   "running",
   "stopped",
@@ -117,6 +144,7 @@ const STATUS_OPTIONS: ResourceStatus[] = [
 ];
 
 const PROVIDER_OPTIONS: CloudProvider[] = ["aws", "gcp", "azure"];
+const K8S_PROVIDER_OPTIONS: CloudProvider[] = ["k8s"];
 
 /** Build the query string for /api/resources from current UI state. */
 function buildQuery(params: {
@@ -236,8 +264,15 @@ export default function ResourceTable({
   schedules,
   showScheduleAction = false,
   onSchedulesChanged,
+  onOpenPodLogs,
 }: ResourceTableProps) {
   const searchParams = useSearchParams();
+
+  // Type family flags (Module B widened the table beyond vm/storage).
+  const isK8s = type === "k8s-node" || type === "k8s-pod";
+  const isPod = type === "k8s-pod";
+  /** Rows with a trailing actions column. */
+  const hasActionsColumn = canWrite && (type === "vm" || isPod);
 
   // -- UI state -------------------------------------------------------------
   const [provider, setProvider] = React.useState("all");
@@ -256,14 +291,65 @@ export default function ResourceTable({
   const [loading, setLoading] = React.useState(true);
   const [regions, setRegions] = React.useState<string[]>([]);
   const [tags, setTags] = React.useState<string[]>([]);
-  const [busy, setBusy] = React.useState<Record<string, VmAction | undefined>>({});
+  const [busy, setBusy] = React.useState<Record<string, RowAction | undefined>>({});
   const [selected, setSelected] = React.useState<ResourceItem | null>(null);
   const [selectedRaw, setSelectedRaw] = React.useState<Record<string, unknown> | null>(null);
   const [rawLoading, setRawLoading] = React.useState(false);
 
+  // -- M-C drift badge overlay (client-side, no API change) --------------------
+  // externalId → open drift-finding count, fetched once on mount. Failure is
+  // silent: the overlay is an enhancement, never a blocker. Rows simply match
+  // their externalId against the map.
+  const [driftCounts, setDriftCounts] = React.useState<Record<string, number>>({});
+  React.useEffect(() => {
+    let cancelled = false;
+    apiGet<DriftSummaryResponse>("/api/drift/summary")
+      .then((res) => {
+        if (!cancelled) setDriftCounts(res.summary ?? {});
+      })
+      .catch(() => {
+        /* silent — badges are optional context */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // -- M8 auto-stop schedule dialog -------------------------------------------
   const [scheduleTarget, setScheduleTarget] = React.useState<ResourceItem | null>(null);
   const [scheduleOpen, setScheduleOpen] = React.useState(false);
+
+  // -- S1: TOTP 2FA gate for destructive row actions --------------------------
+  // When the acting user has 2FA enabled, every destructive action opens a
+  // code prompt first; otherwise flows are completely unchanged. The server
+  // gate is the source of truth — a 403 "2FA" response always re-opens the
+  // prompt even if the cached status was stale.
+  const [twoFactorEnabled, setTwoFactorEnabled] = React.useState(false);
+  const [pendingAction, setPendingAction] = React.useState<{
+    item: ResourceItem;
+    action: RowAction;
+  } | null>(null);
+  const [promptError, setPromptError] = React.useState<string | null>(null);
+  const [promptLoading, setPromptLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!canWrite || !(type === "vm" || isPod)) return;
+    let cancelled = false;
+    getTwoFactorStatus().then((status) => {
+      if (!cancelled && status) setTwoFactorEnabled(status.enabled);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canWrite, type, isPod]);
+
+  function isTwoFactorRejection(err: unknown): err is ApiClientError {
+    return (
+      err instanceof ApiClientError &&
+      err.status === 403 &&
+      /2fa/i.test(err.message)
+    );
+  }
 
   const openScheduleDialog = (item: ResourceItem) => {
     setScheduleTarget(item);
@@ -324,21 +410,66 @@ export default function ResourceTable({
     setPage(1);
   };
 
-  // -- VM actions --------------------------------------------------------------
-  const runAction = async (item: ResourceItem, action: VmAction) => {
+  // -- live actions (VM start/stop/restart + pod restart) ---------------------
+  const executeAction = async (
+    item: ResourceItem,
+    action: RowAction,
+    twoFactorCode?: string
+  ): Promise<boolean> => {
     setBusy((prev) => ({ ...prev, [item.id]: action }));
+    const verb = action === "pod-restart" ? "restart" : action;
     try {
-      await apiPost(`/api/resources/${item.id}/${action}`);
-      toast.success(`VM "${item.name}" ${action} initiated`, {
-        description: `${item.externalId} · ${item.provider}`,
-      });
+      await apiPost(`/api/resources/${item.id}/${action}`, twoFactorCode);
+      toast.success(
+        action === "pod-restart"
+          ? `Pod "${item.name}" restart initiated`
+          : `VM "${item.name}" ${action} initiated`,
+        {
+          description: `${item.externalId} · ${item.provider}`,
+        }
+      );
       await fetchData();
+      return true;
     } catch (err) {
-      toast.error(`Could not ${action} VM`, {
-        description: err instanceof Error ? err.message : undefined,
-      });
+      if (isTwoFactorRejection(err)) {
+        // Missing/wrong/required code — surface gracefully in the prompt.
+        setTwoFactorEnabled(true);
+        setPendingAction({ item, action });
+        setPromptError(
+          err instanceof ApiClientError ? err.message : "2FA code required"
+        );
+        return false;
+      }
+      toast.error(
+        action === "pod-restart" ? "Could not restart pod" : `Could not ${verb} VM`,
+        {
+          description: err instanceof Error ? err.message : undefined,
+        }
+      );
+      return false;
     } finally {
       setBusy((prev) => ({ ...prev, [item.id]: undefined }));
+    }
+  };
+
+  const runAction = (item: ResourceItem, action: RowAction) => {
+    if (twoFactorEnabled) {
+      setPromptError(null);
+      setPendingAction({ item, action });
+      return;
+    }
+    void executeAction(item, action);
+  };
+
+  const confirmPendingAction = async (code: string) => {
+    if (!pendingAction) return;
+    setPromptLoading(true);
+    const { item, action } = pendingAction;
+    const ok = await executeAction(item, action, code);
+    setPromptLoading(false);
+    if (ok) {
+      setPendingAction(null);
+      setPromptError(null);
     }
   };
 
@@ -365,7 +496,14 @@ export default function ResourceTable({
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const totalPages = data?.totalPages ?? 1;
-  const columns = type === "vm" ? SORTABLE_VM_COLUMNS : SORTABLE_STORAGE_COLUMNS;
+  const columns =
+    type === "vm"
+      ? SORTABLE_VM_COLUMNS
+      : type === "storage"
+        ? SORTABLE_STORAGE_COLUMNS
+        : type === "k8s-node"
+          ? SORTABLE_K8S_NODE_COLUMNS
+          : SORTABLE_K8S_POD_COLUMNS;
   const hasActiveFilters =
     provider !== "all" || status !== "all" || region !== "all" || tag !== "all" || q !== "";
 
@@ -390,8 +528,24 @@ export default function ResourceTable({
           />
           <Input
             type="search"
-            aria-label={`Search ${type === "vm" ? "VMs" : "storage"} by name or ID`}
-            placeholder={type === "vm" ? "Search VMs…" : "Search buckets…"}
+            aria-label={`Search ${
+              type === "vm"
+                ? "VMs"
+                : type === "storage"
+                  ? "storage"
+                  : type === "k8s-node"
+                    ? "nodes"
+                    : "pods"
+            } by name or ID`}
+            placeholder={
+              type === "vm"
+                ? "Search VMs…"
+                : type === "storage"
+                  ? "Search buckets…"
+                  : type === "k8s-node"
+                    ? "Search nodes…"
+                    : "Search pods…"
+            }
             value={searchInput}
             onChange={(event) => {
               setSearchInput(event.target.value);
@@ -403,13 +557,13 @@ export default function ResourceTable({
         <FilterSelect
           label="Provider"
           value={provider}
-          options={PROVIDER_OPTIONS}
+          options={isK8s ? K8S_PROVIDER_OPTIONS : PROVIDER_OPTIONS}
           onChange={(value) => {
             setProvider(value);
             setPage(1);
           }}
         />
-        {type === "vm" ? (
+        {type === "vm" || isK8s ? (
           <FilterSelect
             label="Status"
             value={status}
@@ -421,7 +575,7 @@ export default function ResourceTable({
           />
         ) : null}
         <FilterSelect
-          label="Region"
+          label={isPod ? "Namespace" : "Region"}
           value={region}
           options={regions}
           onChange={(value) => {
@@ -485,7 +639,7 @@ export default function ResourceTable({
                     </button>
                   </TableHead>
                 ))}
-                {type === "vm" && canWrite ? (
+                {hasActionsColumn ? (
                   <TableHead className="h-9 px-3 py-0 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                     Actions
                   </TableHead>
@@ -496,7 +650,7 @@ export default function ResourceTable({
               {loading ? (
                 Array.from({ length: 8 }).map((_, index) => (
                   <TableRow key={index} className="border-border/60">
-                    {Array.from({ length: columns.length + (type === "vm" && canWrite ? 1 : 0) }).map(
+                    {Array.from({ length: columns.length + (hasActionsColumn ? 1 : 0) }).map(
                       (__, cellIndex) => (
                         <TableCell key={cellIndex} className="px-3 py-3">
                           <Skeleton className="h-4 w-full max-w-[9rem]" />
@@ -508,23 +662,35 @@ export default function ResourceTable({
               ) : items.length === 0 ? (
                 <TableRow className="border-border/60 hover:bg-transparent">
                   <TableCell
-                    colSpan={columns.length + (type === "vm" && canWrite ? 1 : 0)}
+                    colSpan={columns.length + (hasActionsColumn ? 1 : 0)}
                     className="px-3 py-4"
                   >
                     <EmptyState
                       variant="bare"
-                      icon={type === "vm" ? Server : HardDrive}
+                      icon={
+                        type === "vm"
+                          ? Server
+                          : type === "storage"
+                            ? HardDrive
+                            : Boxes
+                      }
                       title={
                         hasActiveFilters
                           ? "No resources match your filters"
                           : type === "vm"
                             ? "No virtual machines yet"
-                            : "No storage buckets yet"
+                            : type === "storage"
+                              ? "No storage buckets yet"
+                              : type === "k8s-node"
+                                ? "No cluster nodes yet"
+                                : "No pods yet"
                       }
                       description={
                         hasActiveFilters
                           ? "Try broadening or clearing the filters above."
-                          : "Connect a cloud account and sync it to see resources here."
+                          : isK8s
+                            ? "Connect a Kubernetes cluster and sync it to see resources here."
+                            : "Connect a cloud account and sync it to see resources here."
                       }
                       action={
                         hasActiveFilters ? (
@@ -581,78 +747,129 @@ export default function ResourceTable({
                             </span>
                           );
                         })()}
+                        {(() => {
+                          // Amber IaC-drift tag (Module C): open drift findings
+                          // matched by externalId against the summary map.
+                          const drift = driftCounts[item.externalId];
+                          if (!drift) {
+                            return null;
+                          }
+                          return (
+                            <span
+                              title={`${drift} open drift finding${drift === 1 ? "" : "s"} — see the IaC Drift page`}
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-accent-cost/40 bg-accent-cost/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent-cost"
+                            >
+                              <GitCompareArrows aria-hidden="true" className="h-2.5 w-2.5" />
+                              drift{drift > 1 ? ` ×${drift}` : ""}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </TableCell>
-                    <TableCell className="px-3 py-2.5">
-                      <ProviderChip provider={item.provider} />
-                    </TableCell>
-                    {type === "vm" ? (
-                      <TableCell className="px-3 py-2.5">
-                        <StatusBadge status={item.status} />
-                      </TableCell>
-                    ) : null}
-                    <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
-                      {item.region ?? "—"}
-                    </TableCell>
-                    {type === "vm" ? (
+                    {isK8s ? (
                       <>
+                        <TableCell className="px-3 py-2.5">
+                          <StatusBadge status={item.status} />
+                        </TableCell>
                         <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
-                          {item.instanceType ?? "—"}
+                          {item.region ?? "—"}
                         </TableCell>
                         <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
                           {formatRelativeTime(item.lastSyncedAt)}
                         </TableCell>
+                        {isPod && canWrite ? (
+                          <TableCell className="px-3 py-2.5">
+                            <div className="flex items-center justify-end gap-1">
+                              <ActionButton
+                                icon={<RotateCw aria-hidden="true" className="h-3.5 w-3.5" />}
+                                label={`Restart pod ${item.name}`}
+                                busy={busy[item.id] === "pod-restart"}
+                                onClick={() => runAction(item, "pod-restart")}
+                              />
+                              <ActionButton
+                                icon={<FileText aria-hidden="true" className="h-3.5 w-3.5" />}
+                                label={`View logs for pod ${item.name}`}
+                                busy={false}
+                                onClick={() => onOpenPodLogs?.(item)}
+                              />
+                            </div>
+                          </TableCell>
+                        ) : null}
                       </>
                     ) : (
                       <>
-                        <TableCell className="px-3 py-2.5 text-sm tabular-nums text-foreground">
-                          {formatBytes(item.sizeBytes)}
+                        <TableCell className="px-3 py-2.5">
+                          <ProviderChip provider={item.provider} />
                         </TableCell>
-                        <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
-                          {formatRelativeTime(item.lastSyncedAt)}
+                        {type === "vm" ? (
+                          <TableCell className="px-3 py-2.5">
+                            <StatusBadge status={item.status} />
+                          </TableCell>
+                        ) : null}
+                        <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
+                          {item.region ?? "—"}
                         </TableCell>
+                        {type === "vm" ? (
+                          <>
+                            <TableCell className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
+                              {item.instanceType ?? "—"}
+                            </TableCell>
+                            <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
+                              {formatRelativeTime(item.lastSyncedAt)}
+                            </TableCell>
+                          </>
+                        ) : (
+                          <>
+                            <TableCell className="px-3 py-2.5 text-sm tabular-nums text-foreground">
+                              {formatBytes(item.sizeBytes)}
+                            </TableCell>
+                            <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
+                              {formatRelativeTime(item.lastSyncedAt)}
+                            </TableCell>
+                          </>
+                        )}
+                        {type === "vm" && canWrite ? (
+                          <TableCell className="px-3 py-2.5">
+                            <div className="flex items-center justify-end gap-1">
+                              <ActionButton
+                                icon={<Play aria-hidden="true" className="h-3.5 w-3.5" />}
+                                label={`Start ${item.name}`}
+                                busy={busy[item.id] === "start"}
+                                disabled={item.status === "running"}
+                                onClick={() => runAction(item, "start")}
+                              />
+                              <ActionButton
+                                icon={<Square aria-hidden="true" className="h-3.5 w-3.5" />}
+                                label={`Stop ${item.name}`}
+                                busy={busy[item.id] === "stop"}
+                                disabled={item.status === "stopped"}
+                                onClick={() => runAction(item, "stop")}
+                              />
+                              <ActionButton
+                                icon={<RotateCw aria-hidden="true" className="h-3.5 w-3.5" />}
+                                label={`Restart ${item.name}`}
+                                busy={busy[item.id] === "restart"}
+                                onClick={() => runAction(item, "restart")}
+                              />
+                              {showScheduleAction ? (
+                                <ActionButton
+                                  icon={
+                                    <CalendarClock aria-hidden="true" className="h-3.5 w-3.5" />
+                                  }
+                                  label={
+                                    schedules?.[item.id]
+                                      ? `Edit auto-stop schedule for ${item.name}`
+                                      : `Schedule auto-stop for ${item.name}`
+                                  }
+                                  busy={false}
+                                  onClick={() => openScheduleDialog(item)}
+                                />
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        ) : null}
                       </>
                     )}
-                    {type === "vm" && canWrite ? (
-                      <TableCell className="px-3 py-2.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <ActionButton
-                            icon={<Play aria-hidden="true" className="h-3.5 w-3.5" />}
-                            label={`Start ${item.name}`}
-                            busy={busy[item.id] === "start"}
-                            disabled={item.status === "running"}
-                            onClick={() => void runAction(item, "start")}
-                          />
-                          <ActionButton
-                            icon={<Square aria-hidden="true" className="h-3.5 w-3.5" />}
-                            label={`Stop ${item.name}`}
-                            busy={busy[item.id] === "stop"}
-                            disabled={item.status === "stopped"}
-                            onClick={() => void runAction(item, "stop")}
-                          />
-                          <ActionButton
-                            icon={<RotateCw aria-hidden="true" className="h-3.5 w-3.5" />}
-                            label={`Restart ${item.name}`}
-                            busy={busy[item.id] === "restart"}
-                            onClick={() => void runAction(item, "restart")}
-                          />
-                          {showScheduleAction ? (
-                            <ActionButton
-                              icon={
-                                <CalendarClock aria-hidden="true" className="h-3.5 w-3.5" />
-                              }
-                              label={
-                                schedules?.[item.id]
-                                  ? `Edit auto-stop schedule for ${item.name}`
-                                  : `Schedule auto-stop for ${item.name}`
-                              }
-                              busy={false}
-                              onClick={() => openScheduleDialog(item)}
-                            />
-                          ) : null}
-                        </div>
-                      </TableCell>
-                    ) : null}
                   </TableRow>
                 ))
               )}
@@ -791,6 +1008,33 @@ export default function ResourceTable({
           ) : null}
         </SheetContent>
       </Sheet>
+
+      {/* S1 destructive-action 2FA prompt (only when 2FA is enabled) */}
+      {pendingAction ? (
+        <TwoFactorPrompt
+          open={pendingAction !== null}
+          title={
+            pendingAction.action === "pod-restart"
+              ? `Restart pod "${pendingAction.item.name}"?`
+              : `${pendingAction.action.charAt(0).toUpperCase()}${pendingAction.action.slice(1)} VM "${pendingAction.item.name}"?`
+          }
+          description={`${pendingAction.item.externalId} · ${pendingAction.item.provider} — this runs live against the provider.`}
+          confirmLabel={
+            pendingAction.action === "pod-restart"
+              ? "Restart pod"
+              : `${pendingAction.action.charAt(0).toUpperCase()}${pendingAction.action.slice(1)} VM`
+          }
+          loading={promptLoading}
+          error={promptError}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPendingAction(null);
+              setPromptError(null);
+            }
+          }}
+          onConfirm={(code) => void confirmPendingAction(code)}
+        />
+      ) : null}
 
       {/* M8 auto-stop schedule dialog */}
       {type === "vm" && scheduleTarget ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { signOut } from "next-auth/react";
 import { ChevronDown, LogOut, RefreshCw, Search, Settings, User } from "lucide-react";
 
@@ -51,6 +52,13 @@ function relativeSyncLabel(value: Date | string): string {
   return `Synced ${date.toLocaleDateString()}`;
 }
 
+/** Deterministic (locale-free) absolute label — safe for server rendering. */
+function absoluteSyncLabel(value: Date | string): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "Synced recently";
+  return `Synced ${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
+}
+
 export default function Topbar({
   searchValue,
   onSearchChange,
@@ -60,8 +68,27 @@ export default function Topbar({
   userEmail,
   className,
 }: TopbarProps) {
-  const syncLabel =
-    lastSyncedAt == null ? "Not synced yet" : relativeSyncLabel(lastSyncedAt);
+  // Hydration-safe relative time (BUG 5): the relative label depends on
+  // Date.now() and would mismatch between server and client renders
+  // (minute boundaries, dev-server clock skew). Server + first client
+  // render therefore show a deterministic ABSOLUTE label; after mount we
+  // swap to the relative one and re-tick it every 30s.
+  const [now, setNow] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  let syncLabel: string;
+  let syncTitle: string | undefined;
+  if (lastSyncedAt == null) {
+    syncLabel = "Not synced yet";
+    syncTitle = undefined;
+  } else {
+    syncTitle = absoluteSyncLabel(lastSyncedAt);
+    syncLabel = now === null ? syncTitle : relativeSyncLabel(lastSyncedAt);
+  }
 
   return (
     <header
@@ -100,10 +127,9 @@ export default function Topbar({
       <div className="ml-auto flex items-center gap-2 sm:gap-4">
         {/* Last-synced indicator */}
         <span
+          suppressHydrationWarning
           className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex"
-          title={
-            lastSyncedAt instanceof Date ? lastSyncedAt.toLocaleString() : undefined
-          }
+          title={syncTitle}
         >
           <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-accent-primary" />
           {syncLabel}
@@ -153,7 +179,16 @@ export default function Topbar({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="cursor-pointer text-accent-error focus:text-accent-error"
-              onSelect={() => signOut({ callbackUrl: "/login" })}
+              onSelect={() =>
+                // Absolute same-origin target: NextAuth resolves a relative
+                // callbackUrl against NEXTAUTH_URL, which can differ from the
+                // port the user is actually browsing (dev/preview proxy) and
+                // bounce the logout to the wrong port. Pin it to the current
+                // origin so sign-out always lands back on this app.
+                signOut({
+                  callbackUrl: `${window.location.origin}/login`,
+                })
+              }
             >
               <LogOut aria-hidden="true" className="mr-2 h-4 w-4" />
               Sign out

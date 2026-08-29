@@ -37,14 +37,26 @@ import {
 } from "@azure/arm-compute";
 import { StorageManagementClient } from "@azure/arm-storage";
 import {
+  NetworkManagementClient,
+  type SecurityRule,
+} from "@azure/arm-network";
+import {
   ConsumptionManagementClient,
   type UsageDetailUnion,
 } from "@azure/arm-consumption";
 
+import {
+  azureProtocolExposesPorts,
+  buildOpenPortFinding,
+  buildPublicBucketFinding,
+  isAzureWorldSource,
+  riskyPortsInSpec,
+} from "@/lib/security/rules";
 import type {
   CloudAccountContext,
   CloudProvider,
   CostEntry,
+  NormalizedSecurityFinding,
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
@@ -272,6 +284,13 @@ export class AzureProvider implements CloudProvider {
     );
   }
 
+  private networkClient(): NetworkManagementClient {
+    return new NetworkManagementClient(
+      this.credential(),
+      this.creds.subscriptionId
+    );
+  }
+
   async testConnection(): Promise<void> {
     try {
       const iterator = this.computeClient().virtualMachines.listAll();
@@ -460,6 +479,116 @@ export class AzureProvider implements CloudProvider {
     }
 
     return entries;
+  }
+
+  // -------------------------------------------------------------------------
+  // Security posture scan (Module D) — read-only checks only.
+  // IAM no-MFA check: intentionally SKIPPED in v1 (documented deviation).
+  //
+  // ONE storage client and ONE network client are constructed for the whole
+  // scan and reused across every check — never per finding.
+  // -------------------------------------------------------------------------
+
+  async scanSecurity(): Promise<NormalizedSecurityFinding[]> {
+    const findings: NormalizedSecurityFinding[] = [];
+
+    await Promise.all([
+      this.scanPublicStorageAccounts(findings),
+      this.scanOpenNsgPorts(findings),
+    ]);
+
+    return findings;
+  }
+
+  /** Storage: flag accounts with anonymous blob access enabled. */
+  private async scanPublicStorageAccounts(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    // ONE client for the whole scan.
+    const client = this.storageClient();
+
+    try {
+      for await (const account of client.storageAccounts.list()) {
+        if (account.allowBlobPublicAccess === true) {
+          findings.push(
+            buildPublicBucketFinding(
+              account.name ?? account.id ?? "unknown",
+              "allowBlobPublicAccess is enabled, so containers can be made anonymously readable"
+            )
+          );
+        }
+      }
+    } catch (err) {
+      console.warn(
+        `[azure][security] storage account scan failed for account ${this.ctx.accountId} (skipping storage checks): ${errorMessage(err)}`
+      );
+    }
+  }
+
+  /** NSGs: flag ingress Allow rules exposing risky ports to the internet. */
+  private async scanOpenNsgPorts(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    // ONE client for the whole scan.
+    const client = this.networkClient();
+
+    try {
+      for await (const nsg of client.networkSecurityGroups.listAll()) {
+        const nsgId = nsg.id ?? "";
+        const nsgName = nsg.name ?? nsgId;
+        for (const rule of nsg.securityRules ?? []) {
+          this.collectNsgFindings(nsgId, nsgName, rule, findings);
+        }
+      }
+    } catch (err) {
+      console.warn(
+        `[azure][security] NSG scan failed for account ${this.ctx.accountId} (skipping NSG checks): ${errorMessage(err)}`
+      );
+    }
+  }
+
+  /** Evaluate one NSG security rule against the risky-port rules. */
+  private collectNsgFindings(
+    nsgId: string,
+    nsgName: string,
+    rule: SecurityRule,
+    findings: NormalizedSecurityFinding[]
+  ): void {
+    if (rule.direction !== "Ingress") return;
+    if (rule.access !== "Allow") return;
+
+    // Port-less protocols (Icmp/Ah/Esp) never expose TCP/UDP ports — skip
+    // instead of fabricating findings. "*" covers every protocol INCLUDING
+    // Tcp/Udp and is kept.
+    if (!azureProtocolExposesPorts(rule.protocol)) return;
+
+    // World-open source? Check the single prefix and the prefix list.
+    const sources = [
+      ...(rule.sourceAddressPrefix ? [rule.sourceAddressPrefix] : []),
+      ...(rule.sourceAddressPrefixes ?? []),
+    ];
+    const worldSource = sources.find((s) => isAzureWorldSource(s));
+    if (!worldSource) return;
+
+    // Destination port coverage: single range, list of ranges, or "*" (all).
+    const specs = [
+      ...(rule.destinationPortRange ? [rule.destinationPortRange] : []),
+      ...(rule.destinationPortRanges ?? []),
+    ];
+    const effectiveSpecs = specs.length > 0 ? specs : ["*"];
+
+    const ruleName = rule.name ?? "(unnamed rule)";
+    for (const spec of effectiveSpecs) {
+      for (const port of riskyPortsInSpec(spec)) {
+        findings.push(
+          buildOpenPortFinding(nsgId || nsgName, port, {
+            resourceName: nsgName,
+            ruleName,
+            source: worldSource,
+          })
+        );
+      }
+    }
   }
 
   /** rg + name for a VM ARM id, or a readable error. */

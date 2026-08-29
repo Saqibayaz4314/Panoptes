@@ -24,6 +24,7 @@
     --provider-aws: #ff9900;
     --provider-gcp: #4285f4;
     --provider-azure: #0078d4;
+    --provider-k8s: #94a3b8;
 
     /* -- alpha-capable HSL-triplet twins ---------------------------- */
     --bg-base-hsl: 223 49% 8%;
@@ -40,6 +41,7 @@
     --provider-aws-hsl: 36 100% 50%;
     --provider-gcp-hsl: 223 89% 61%;
     --provider-azure-hsl: 206 100% 42%;
+    --provider-k8s-hsl: 215 20% 65%;
 
     /* -- shadcn token map (dark values as default) ------------------ */
     --background: var(--bg-base-hsl);

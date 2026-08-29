@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
 import { round2, startOfCurrentMonth } from "../_lib/months";
 
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     const providerFilter = req.nextUrl.searchParams.get("provider");
     if (
       providerFilter !== null &&
-      !CLOUD_PROVIDERS.includes(providerFilter as (typeof CLOUD_PROVIDERS)[number])
+      !BILLABLE_PROVIDERS.includes(providerFilter as (typeof BILLABLE_PROVIDERS)[number])
     ) {
       return NextResponse.json(
         { error: "Invalid provider filter — expected aws, gcp or azure" },
@@ -76,9 +76,9 @@ export async function GET(req: NextRequest) {
       buckets.set(row._id.provider, bucket);
     }
 
-    const providers = (providerFilter ? [providerFilter] : [...CLOUD_PROVIDERS])
-      .filter((p): p is (typeof CLOUD_PROVIDERS)[number] =>
-        CLOUD_PROVIDERS.includes(p as (typeof CLOUD_PROVIDERS)[number])
+    const providers = (providerFilter ? [providerFilter] : [...BILLABLE_PROVIDERS])
+      .filter((p): p is (typeof BILLABLE_PROVIDERS)[number] =>
+        BILLABLE_PROVIDERS.includes(p as (typeof BILLABLE_PROVIDERS)[number])
       )
       .map((provider) => {
         const bucket = buckets.get(provider);

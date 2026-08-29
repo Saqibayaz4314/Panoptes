@@ -5,18 +5,23 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bell,
+  Boxes,
   Cloud,
   DollarSign,
+  GitCompareArrows,
   HardDrive,
   LayoutDashboard,
   Menu,
   ScrollText,
   Server,
   Settings,
+  ShieldCheck,
+  TrendingUp,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
+import ProviderIcon from "@/components/ProviderIcon";
 
 interface NavItem {
   href: string;
@@ -28,8 +33,12 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/vms", label: "VMs", icon: Server },
   { href: "/storage", label: "Storage", icon: HardDrive },
+  { href: "/kubernetes", label: "Kubernetes", icon: Boxes },
   { href: "/billing", label: "Billing", icon: DollarSign },
   { href: "/alerts", label: "Alerts", icon: Bell },
+  { href: "/anomalies", label: "Cost Anomalies", icon: TrendingUp },
+  { href: "/security", label: "Security", icon: ShieldCheck },
+  { href: "/iac-drift", label: "IaC Drift", icon: GitCompareArrows },
   { href: "/audit-log", label: "Audit Log", icon: ScrollText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -120,16 +129,13 @@ function SidebarFooter() {
       </p>
       <div className="mt-2 flex items-center gap-3">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-provider-aws" />
-          AWS
+          <ProviderIcon provider="aws" size={18} />
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-provider-gcp" />
-          GCP
+          <ProviderIcon provider="gcp" size={18} />
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-provider-azure" />
-          Azure
+          <ProviderIcon provider="azure" size={18} />
         </span>
       </div>
     </div>

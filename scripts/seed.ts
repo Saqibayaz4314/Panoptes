@@ -35,11 +35,12 @@ loadEnvLocal();
 // MONGODB_URI at module-init time, so it would read undefined.
 
 async function main(): Promise<void> {
-  const [{ default: bcrypt }, { connectDB }, { syncAccount }, UserMod, AccountMod, ResourceMod, CostMod, AlertMod, AuditMod, ScheduleMod] =
+  const [{ default: bcrypt }, { connectDB }, { syncAccount }, { detectAnomaliesForAccount }, UserMod, AccountMod, ResourceMod, CostMod, AlertMod, AuditMod, ScheduleMod, AnomalyMod, AiLogMod, K8sMod, SecFindingMod, DriftMod, IacMod] =
     await Promise.all([
       import("bcryptjs"),
       import("../src/lib/db"),
       import("../src/lib/sync/engine"),
+      import("../src/lib/ai/anomaly"),
       import("../src/models/User"),
       import("../src/models/CloudAccount"),
       import("../src/models/Resource"),
@@ -47,6 +48,12 @@ async function main(): Promise<void> {
       import("../src/models/Alert"),
       import("../src/models/AuditLog"),
       import("../src/models/VmSchedule"),
+      import("../src/models/CostAnomaly"),
+      import("../src/models/AiQueryLog"),
+      import("../src/models/K8sCluster"),
+      import("../src/models/SecurityFinding"),
+      import("../src/models/DriftFinding"),
+      import("../src/models/IacState"),
     ]);
   const User = UserMod.default;
   const CloudAccount = AccountMod.default;
@@ -55,6 +62,12 @@ async function main(): Promise<void> {
   const Alert = AlertMod.default;
   const AuditLog = AuditMod.default;
   const VmSchedule = ScheduleMod.default;
+  const CostAnomaly = AnomalyMod.default;
+  const AiQueryLog = AiLogMod.default;
+  const K8sCluster = K8sMod.default;
+  const SecurityFinding = SecFindingMod.default;
+  const DriftFinding = DriftMod.default;
+  const IacState = IacMod.default;
 
   await connectDB();
 
@@ -74,7 +87,9 @@ async function main(): Promise<void> {
 
   console.warn(
     "\n[seed] WARNING: wiping collections (users, cloudaccounts, resources, " +
-      "costrecords, alerts, auditlogs, vmschedules) before reseeding.\n"
+      "costrecords, alerts, auditlogs, vmschedules, costanomalies, " +
+      "aiquerylogs, k8sclusters, securityfindings, driftfindings, " +
+      "iacstates) before reseeding.\n"
   );
   await Promise.all([
     User.deleteMany({}),
@@ -84,6 +99,14 @@ async function main(): Promise<void> {
     Alert.deleteMany({}),
     AuditLog.deleteMany({}),
     VmSchedule.deleteMany({}),
+    CostAnomaly.deleteMany({}),
+    AiQueryLog.deleteMany({}),
+    // Phase 2 collections — wipe them too so re-seeding never leaves
+    // orphaned kubernetes/security/drift/IaC documents behind.
+    K8sCluster.deleteMany({}),
+    SecurityFinding.deleteMany({}),
+    DriftFinding.deleteMany({}),
+    IacState.deleteMany({}),
   ]);
 
   // --- users ----------------------------------------------------------------
@@ -116,6 +139,28 @@ async function main(): Promise<void> {
     console.log(
       `[seed] synced "${summary.label}" (${summary.provider}): ` +
         `${summary.resources} resources, ${summary.costs} cost records`
+    );
+  }
+
+  // --- cost-spike demo: bump one service's current-month spend +75% ----------
+  // Gives the anomaly detector (and its banner/page) something to show
+  // without waiting for a real spend jump. Detection already ran during the
+  // sync above on clean data; re-running after the spike records the finding.
+  const spikeAccount = accounts[0];
+  const now = new Date();
+  const spike = await CostRecord.findOneAndUpdate(
+    {
+      cloudAccountId: spikeAccount._id,
+      periodStart: new Date(now.getFullYear(), now.getMonth(), 1),
+    },
+    { $mul: { amount: 1.75 } },
+    { sort: { amount: -1 }, new: true }
+  );
+  if (spike) {
+    const report = await detectAnomaliesForAccount(String(spikeAccount._id));
+    console.log(
+      `[seed] cost spike: "${spike.service}" (${spikeAccount.provider}) +75% ` +
+        `this month → ${report.recorded} anomaly finding(s)`
     );
   }
 

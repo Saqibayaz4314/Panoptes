@@ -10,7 +10,7 @@
  *  5. Write an audit-log entry.
  */
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import {
@@ -19,6 +19,9 @@ import {
   toAuthErrorResponse,
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
+import { crossOriginGuard } from "@/lib/http";
+import { redact } from "@/lib/redact";
+import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
 import { getProvider } from "@/lib/providers";
 import CloudAccount from "@/models/CloudAccount";
 import Resource, { type ResourceStatus } from "@/models/Resource";
@@ -33,14 +36,29 @@ const TARGET_STATUS: Record<VmAction, ResourceStatus> = {
 };
 
 export async function handleVmAction(
+  req: NextRequest,
   id: string,
   action: VmAction
 ): Promise<NextResponse> {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
 
     await connectDB();
+
+    // S1: ALL three power actions (start/stop/restart) require a valid TOTP
+    // code when the acting user has 2FA enabled — consistent rule, zero
+    // change when 2FA is off (see src/lib/twoFactor.ts).
+    const twoFactorBlock = await requireTwoFactorForDestructive(
+      req,
+      session,
+      `vm_${action}`
+    );
+    if (twoFactorBlock) return twoFactorBlock;
 
     if (!mongoose.isValidObjectId(id)) {
       return NextResponse.json({ error: "Resource not found" }, { status: 404 });
@@ -87,14 +105,14 @@ export async function handleVmAction(
         await provider.restartVM(resource.externalId ?? "", resource.region ?? undefined);
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Provider action failed";
+      // Raw provider errors can embed internal detail — log redacted and
+      // answer the client with a generic message only.
       console.error(
         `[vm-action] ${action} failed for ${resource.externalId}:`,
-        message
+        redact(err)
       );
       return NextResponse.json(
-        { error: `Could not ${action} VM: ${message}` },
+        { error: `Could not ${action} this VM right now — the cloud provider rejected the request. Try again shortly.` },
         { status: 502 }
       );
     }

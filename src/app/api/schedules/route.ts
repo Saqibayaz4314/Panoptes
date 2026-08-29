@@ -19,6 +19,12 @@ import {
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { isValidTimeZone } from "@/lib/sync/schedules";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import CloudAccount from "@/models/CloudAccount";
 import Resource from "@/models/Resource";
 import VmSchedule from "@/models/VmSchedule";
@@ -68,18 +74,20 @@ const createScheduleSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = createScheduleSchema.safeParse(body);

@@ -44,3 +44,27 @@ jobs:
       # Final gate: the production image must build, not just the Next output.
       - name: Docker build
         run: docker build -t cloudunify:ci .
+
+  audit:
+    # Supply-chain advisory scan. NON-BLOCKING on purpose: known next@14 /
+    # eslint-config-next advisories are mitigated operationally (auth-gated,
+    # no rewrites/next-image remotes/Server Actions) until the Next 15
+    # upgrade path is taken. Keeps us aware without failing the main gate.
+    name: Dependency audit (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: npm audit (high+)
+        run: npm audit --audit-level=high

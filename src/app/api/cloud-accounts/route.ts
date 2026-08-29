@@ -8,7 +8,14 @@ import {
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { encryptJSON } from "@/lib/crypto";
-import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
+import { redact } from "@/lib/redact";
+import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import { buildProvider } from "@/lib/providers";
 import {
   serializeAccount,
@@ -43,7 +50,8 @@ export async function GET() {
 // ---------------------------------------------------------------------------
 
 const createAccountSchema = z.object({
-  provider: z.enum(CLOUD_PROVIDERS),
+  // k8s clusters connect via /api/k8s-clusters — not cloud accounts.
+  provider: z.enum(BILLABLE_PROVIDERS),
   label: z.string().trim().min(1).max(120),
   region: z.string().trim().min(1).max(64).optional(),
   isMock: z.boolean().default(false),
@@ -51,18 +59,20 @@ const createAccountSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = createAccountSchema.safeParse(body);
@@ -103,10 +113,17 @@ export async function POST(req: NextRequest) {
       try {
         await providerClient.testConnection();
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Connection test failed";
+        // Generic client-facing message — raw SDK errors can embed
+        // endpoints, account ids or worse, so they stay server-side only
+        // (redacted before logging).
+        console.error(
+          `[cloud-accounts] connection test failed for provider ${provider}:`,
+          redact(err)
+        );
         return NextResponse.json(
-          { error: `Could not connect to ${provider}: ${message}` },
+          {
+            error: `Cloud provider rejected the provided credentials (${provider}). Double-check them and try again.`,
+          },
           { status: 502 }
         );
       }

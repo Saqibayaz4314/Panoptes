@@ -10,6 +10,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "seed": "tsx scripts/seed.ts",
+    "migrate-resource-indexes": "tsx scripts/migrate-resource-indexes.ts",
+    "rotate-key": "tsx scripts/rotate-encryption-key.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -18,11 +20,13 @@
     "@aws-sdk/client-s3": "3.1118.0",
     "@azure/arm-compute": "25.1.1",
     "@azure/arm-consumption": "10.0.0",
+    "@azure/arm-network": "33.3.0",
     "@azure/arm-storage": "20.1.0",
     "@azure/identity": "4.13.2",
     "@google-cloud/billing": "6.0.0",
     "@google-cloud/compute": "7.1.0",
     "@google-cloud/storage": "8.0.1",
+    "@kubernetes/client-node": "1.4.0",
     "@radix-ui/react-avatar": "1.2.6",
     "@radix-ui/react-dialog": "1.1.23",
     "@radix-ui/react-dropdown-menu": "2.1.24",
@@ -38,13 +42,17 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "date-fns": "4.4.0",
+    "exceljs": "4.4.0",
     "lucide-react": "1.34.0",
     "mongoose": "8.24.4",
     "next": "14.2.35",
     "next-auth": "4.24.15",
     "next-themes": "0.4.6",
     "node-cron": "4.6.0",
-    "nodemailer": "7.0.13",
+    "nodemailer": "9.0.5",
+    "openai": "7.8.0",
+    "otplib": "12.0.1",
+    "qrcode.react": "4.2.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "recharts": "3.10.1",
@@ -52,6 +60,7 @@
     "tailwind-merge": "3.6.0",
     "tailwindcss-animate": "1.0.7",
     "vaul": "1.1.2",
+    "yaml": "2.9.0",
     "zod": "4.4.3"
   },
   "devDependencies": {
@@ -68,5 +77,8 @@
     "tsx": "4.23.12",
     "typescript": "5.9.3",
     "vitest": "4.1.11"
+  },
+  "overrides": {
+    "nodemailer": "9.0.5"
   }
 }

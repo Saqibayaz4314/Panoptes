@@ -4,19 +4,14 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rateLimit";
+import {
+  JSON_BODY_LIMIT,
+  clientIp,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import User from "@/models/User";
-
-/** Best-effort client IP for rate-limit keying (falls back to "local"). */
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = req.headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  return "local";
-}
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
@@ -28,6 +23,11 @@ const registerSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  // CSRF defense-in-depth: browsers always send Origin on POST — reject
+  // requests whose Origin points at a different host.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   // Registration is unauthenticated — rate-limit per IP to blunt brute
   // force / mass-signup abuse (10 attempts per minute).
   const limit = rateLimit(`register:${clientIp(req)}`, 10, 60_000);
@@ -44,14 +44,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
   let body: unknown;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON body" },
-      { status: 400 }
-    );
+    body = await readJsonBody(req, JSON_BODY_LIMIT);
+  } catch (err) {
+    return toHttpErrorResponse(err);
   }
 
   const parsed = registerSchema.safeParse(body);

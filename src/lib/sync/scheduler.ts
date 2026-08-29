@@ -8,7 +8,9 @@
 
 import { schedule, type ScheduledTask } from "node-cron";
 import { syncAll } from "@/lib/sync/engine";
+import { syncAllK8s } from "@/lib/sync/k8s";
 import { processDueSchedules } from "@/lib/sync/schedules";
+import { scanAllAccounts } from "@/lib/sync/securityScan";
 
 const FLAG_KEY = "__cloudunifyCronRegistered";
 
@@ -34,6 +36,24 @@ export function getSyncIntervalMinutes(): number {
   return clamped;
 }
 
+/**
+ * SECURITY_SCAN_INTERVAL_MINUTES parsed and clamped to 1–59 (same rationale
+ * as the sync interval). Defaults to 30 — security posture checks are less
+ * time-sensitive than resource status.
+ */
+export function getSecurityScanIntervalMinutes(): number {
+  const raw =
+    Number.parseInt(process.env.SECURITY_SCAN_INTERVAL_MINUTES ?? "30", 10) ||
+    30;
+  const clamped = Math.min(59, Math.max(1, raw));
+  if (clamped !== raw) {
+    console.warn(
+      `[cron] SECURITY_SCAN_INTERVAL_MINUTES=${raw} out of range — clamped to ${clamped}`
+    );
+  }
+  return clamped;
+}
+
 export function registerCronJobs(): void {
   if (globalForCron[FLAG_KEY]) {
     console.log("[cron] already registered — skipping duplicate registration");
@@ -54,6 +74,32 @@ export function registerCronJobs(): void {
     })
   );
   console.log(`[cron] registered syncAll every ${intervalMinutes} minute(s)`);
+
+  // Kubernetes cluster sync (Module B) on the SAME cadence as the cloud
+  // sync. Per-cluster in-flight guards inside syncAllK8s prevent overlap
+  // with manual syncs.
+  tasks.push(
+    schedule(`*/${intervalMinutes} * * * *`, () => {
+      syncAllK8s().catch((err) =>
+        console.error("[cron] syncAllK8s failed:", err)
+      );
+    })
+  );
+  console.log(`[cron] registered syncAllK8s every ${intervalMinutes} minute(s)`);
+
+  // Security posture scan (Module D) on its OWN cadence — separate from the
+  // resource sync so neither can ever affect the other.
+  const securityIntervalMinutes = getSecurityScanIntervalMinutes();
+  tasks.push(
+    schedule(`*/${securityIntervalMinutes} * * * *`, () => {
+      scanAllAccounts().catch((err) =>
+        console.error("[cron] security scanAllAccounts failed:", err)
+      );
+    })
+  );
+  console.log(
+    `[cron] registered security scan every ${securityIntervalMinutes} minute(s)`
+  );
 
   // Per-minute hook for due VM schedules (M8 fills in the body).
   tasks.push(

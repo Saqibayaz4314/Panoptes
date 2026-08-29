@@ -75,3 +75,37 @@ export function rateLimit(
 export function syncRateLimit(accountId: string): RateLimitResult {
   return rateLimit(`sync:${accountId}`, 3, 60_000);
 }
+
+/** Manual k8s-cluster sync (Module B): 3 requests per cluster per 60s. */
+export function k8sSyncRateLimit(clusterId: string): RateLimitResult {
+  return rateLimit(`k8s-sync:${clusterId}`, 3, 60_000);
+}
+
+/**
+ * Live pod actions — restart + logs (Module B). These hit the cluster API
+ * server directly (never cached), so they're throttled per user: 20
+ * requests per 60 seconds.
+ */
+export function podActionRateLimit(userId: string): RateLimitResult {
+  return rateLimit(`pod-action:${userId}`, 20, 60_000);
+}
+
+/**
+ * TOTP 2FA code verification (Phase 2 S1): enrollment confirm, disable,
+ * and destructive-action challenge attempts share ONE per-user budget —
+ * 5 codes per 60 seconds. Throttles brute force of the 6-digit space.
+ */
+export function twoFactorVerifyRateLimit(userId: string): RateLimitResult {
+  return rateLimit(`2fa-verify:${userId}`, 5, 60_000);
+}
+
+/**
+ * Credentials login: 5 attempts per email+IP per 10 minutes. Layered on
+ * top of the account-lockout state machine (src/lib/lockout.ts) — this one
+ * throttles distributed attempts against MANY accounts from one source.
+ * Kept general on purpose: the same helper shape serves the later AI /
+ * K8s / tfstate / security-scan limits.
+ */
+export function loginRateLimit(email: string, ip: string): RateLimitResult {
+  return rateLimit(`login:${email}:${ip}`, 5, 10 * 60_000);
+}

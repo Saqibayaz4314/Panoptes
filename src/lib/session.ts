@@ -51,7 +51,13 @@ export function requireWriteAccess(
 ): void {
   const m = method.toUpperCase();
   if (session.role === "viewer" && m !== "GET" && m !== "HEAD") {
-    throw new AuthApiError("Viewers have read-only access", 403);
+    // User-facing message: explain how to recover (ask an admin / sign in
+    // as admin) instead of a bare "read-only" dead end.
+    throw new AuthApiError(
+      "Write access requires the admin role. Ask an organization admin to " +
+        "upgrade your account, or sign in with an admin account.",
+      403
+    );
   }
 }
 

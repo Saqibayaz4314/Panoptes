@@ -1,26 +1,26 @@
 import { cn } from "@/lib/utils";
+import ProviderIcon from "@/components/ProviderIcon";
 
-export type CloudProvider = "aws" | "gcp" | "azure";
+export type CloudProvider = "aws" | "gcp" | "azure" | "k8s";
 
-const PROVIDER_META: Record<
-  CloudProvider,
-  { label: string; dotClass: string }
-> = {
-  aws: { label: "AWS", dotClass: "bg-provider-aws" },
-  gcp: { label: "GCP", dotClass: "bg-provider-gcp" },
-  azure: { label: "Azure", dotClass: "bg-provider-azure" },
+const PROVIDER_META: Record<CloudProvider, { label: string }> = {
+  aws: { label: "AWS" },
+  gcp: { label: "GCP" },
+  azure: { label: "Azure" },
+  k8s: { label: "K8s" },
 };
 
 interface ProviderChipProps {
   provider: CloudProvider;
-  /** Compact renders only the colored dot with an aria-label. */
+  /** Compact renders only the brand icon with an aria-label. */
   compact?: boolean;
   className?: string;
 }
 
 /**
- * Small identifying chip for a cloud provider — spec §3.1:
- * provider brand colors are used only as small dots/labels, never large surfaces.
+ * Small identifying chip for a cloud provider — spec §3.1: provider brand
+ * identity is conveyed with the real vendor icon (ProviderIcon). Brand colors
+ * stay small accents, never large surfaces.
  */
 export default function ProviderChip({
   provider,
@@ -31,15 +31,10 @@ export default function ProviderChip({
 
   if (compact) {
     return (
-      <span
-        role="img"
-        aria-label={meta.label}
-        title={meta.label}
-        className={cn(
-          "inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/10",
-          meta.dotClass,
-          className
-        )}
+      <ProviderIcon
+        provider={provider}
+        size={18}
+        className={cn("text-foreground", className)}
       />
     );
   }
@@ -47,15 +42,12 @@ export default function ProviderChip({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2 py-0.5",
+        "inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2 py-1",
         "text-xs font-medium text-foreground",
         className
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn("h-2 w-2 shrink-0 rounded-full ring-1 ring-white/10", meta.dotClass)}
-      />
+      <ProviderIcon provider={provider} size={16} />
       {meta.label}
     </span>
   );

@@ -18,6 +18,8 @@ import {
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { syncRateLimit } from "@/lib/rateLimit";
+import { crossOriginGuard } from "@/lib/http";
+import { redact } from "@/lib/redact";
 import { syncAccount } from "@/lib/sync/engine";
 import CloudAccount from "@/models/CloudAccount";
 
@@ -25,7 +27,11 @@ interface RouteContext {
   params: { id: string };
 }
 
-export async function POST(_req: NextRequest, context: RouteContext) {
+export async function POST(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     // Sync mutates cached state (upserts + stale sweep) — viewers get 403.
@@ -84,10 +90,17 @@ export async function POST(_req: NextRequest, context: RouteContext) {
       });
     } catch (err) {
       const e = err as Error & { authFailure?: boolean };
-      console.error(`[sync] manual sync failed for account ${id}:`, e.message);
+      // Raw sync errors can embed provider detail/secrets — log redacted,
+      // answer the client with a generic message (+ reauth hint).
+      console.error(
+        `[sync] manual sync failed for account ${id}:`,
+        redact(e.message)
+      );
       return NextResponse.json(
         {
-          error: e.message,
+          error: e.authFailure
+            ? "Sync failed — the cloud account needs re-authentication"
+            : "Sync failed — the cloud provider returned an error. Try again shortly.",
           reauthRequired: Boolean(e.authFailure),
         },
         { status: 502 }

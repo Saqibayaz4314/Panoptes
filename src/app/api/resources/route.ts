@@ -2,8 +2,8 @@
  * GET /api/resources — unified, filtered, paginated resource list.
  *
  * Query params:
- *   type      'vm' | 'storage'
- *   provider  'aws' | 'gcp' | 'azure'
+ *   type      'vm' | 'storage' | 'k8s-cluster' | 'k8s-node' | 'k8s-pod'
+ *   provider  'aws' | 'gcp' | 'azure' | 'k8s'
  *   status    'running' | 'stopped' | 'error' | 'unknown'
  *   region    exact region string
  *   tag       exact tag string (e.g. "env:production")
@@ -18,11 +18,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import type { FilterQuery } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import { escapeRegExp } from "@/lib/utils";
 import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import { buildResourceFilter } from "./_lib/filter";
+import K8sCluster from "@/models/K8sCluster";
 import Resource, {
   RESOURCE_STATUSES,
   RESOURCE_TYPES,
@@ -123,28 +123,32 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Ownership: pre-fetch the user's account ids, then filter by them.
+    // Ownership: pre-fetch the user's account + cluster ids, then filter
+    // by them. Cloud resources (vm/storage) are owned via cloudAccountId;
+    // kubernetes resources (k8s-*) via k8sClusterId.
     const accounts = await CloudAccount.find({ userId: session.userId })
       .select("_id")
       .lean();
     const accountIds = accounts.map((a) => a._id);
 
-    const filter: FilterQuery<ResourceDoc> = {
-      cloudAccountId: { $in: accountIds },
-    };
-    if (type) filter.type = type;
-    if (provider) filter.provider = provider;
-    if (status) filter.status = status;
-    if (region) filter.region = region;
-    if (tag) filter.tags = tag;
-    if (q) {
-      // User input is escaped before building the regex — no injection.
-      const safe = escapeRegExp(q);
-      filter.$or = [
-        { name: { $regex: safe, $options: "i" } },
-        { externalId: { $regex: safe, $options: "i" } },
-      ];
-    }
+    const clusters = await K8sCluster.find({ userId: session.userId })
+      .select("_id")
+      .lean();
+    const clusterIds = clusters.map((c) => c._id);
+
+    // Ownership + user filters are composed by buildResourceFilter
+    // (_lib/filter.ts): the search `$or` is AND-ed onto ownership, never
+    // replacing it (cross-tenant IDOR guard).
+    const filter = buildResourceFilter({
+      accountIds,
+      clusterIds,
+      type,
+      provider,
+      status,
+      region,
+      tag,
+      q: q || null,
+    });
 
     const sortField = sortKey && SORTABLE_FIELDS[sortKey] ? SORTABLE_FIELDS[sortKey] : "name";
 

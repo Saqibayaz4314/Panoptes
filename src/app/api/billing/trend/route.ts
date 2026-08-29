@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
 import { monthKey, monthLabel, monthStartAgo, round2 } from "../_lib/months";
 
@@ -71,7 +71,7 @@ export async function GET() {
         label: monthLabel(key),
       };
       let total = 0;
-      for (const provider of CLOUD_PROVIDERS) {
+      for (const provider of BILLABLE_PROVIDERS) {
         const amount = round2(perProvider.get(provider) ?? 0);
         row[provider] = amount;
         total += amount;

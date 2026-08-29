@@ -1,0 +1,342 @@
+/**
+ * Kubernetes normalization + validation helpers (Phase 2 Module B).
+ *
+ * PURE module — no Mongo, no `@kubernetes/client-node` import — so every
+ * function here is unit-testable without a cluster or a database. The
+ * structural input types mirror the V1Node / V1Pod shapes emitted by the
+ * official client, so the live provider can pass its objects straight in.
+ *
+ * Security posture mirrors the provider layer (spec §2 + plan M-B):
+ *  - rawMeta is CURATED. Full Pod/Node specs leak env secrets and bloat
+ *    documents, so only a whitelisted handful of fields survive.
+ *  - Kubeconfig is shape-validated (no eval) and must target https://.
+ */
+
+import { parse as parseYaml } from "yaml";
+
+// ---------------------------------------------------------------------------
+// Normalized resource shapes (consumed by the k8s sync engine)
+// ---------------------------------------------------------------------------
+
+export type NormalizedK8sStatus = "running" | "stopped" | "error" | "unknown";
+
+/** One Kubernetes node, normalized for the shared `resources` collection. */
+export interface NormalizedK8sNode {
+  /** Node name — unique within a cluster, the stable identity key. */
+  externalId: string;
+  name: string;
+  status: NormalizedK8sStatus;
+  /** Primary InternalIP, when reported. */
+  ipAddress: string | null;
+  /** CURATED raw metadata — never the full node spec. */
+  rawMeta: Record<string, unknown>;
+}
+
+/** One Kubernetes pod, normalized for the shared `resources` collection. */
+export interface NormalizedK8sPod {
+  /** `namespace/name` — globally unique identity within a cluster. */
+  externalId: string;
+  name: string;
+  namespace: string;
+  status: NormalizedK8sStatus;
+  /** CURATED raw metadata — never the full pod spec. */
+  rawMeta: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// Structural input types (subset of the client's V1Node / V1Pod)
+// ---------------------------------------------------------------------------
+
+interface ObjectMeta {
+  name?: string;
+  namespace?: string;
+  labels?: Record<string, string> | null;
+}
+
+interface NodeCondition {
+  type?: string;
+  status?: string;
+}
+
+interface NodeAddress {
+  type?: string;
+  address?: string;
+}
+
+interface ContainerStatus {
+  restartCount?: number;
+}
+
+interface ContainerSpec {
+  name?: string;
+  image?: string;
+}
+
+/** Structural subset of V1Node — only the fields normalization touches. */
+export interface K8sNodeObject {
+  metadata?: ObjectMeta | null;
+  status?: {
+    conditions?: NodeCondition[] | null;
+    addresses?: NodeAddress[] | null;
+    capacity?: Record<string, string> | null;
+    allocatable?: Record<string, string> | null;
+    nodeInfo?: { kubeletVersion?: string } | null;
+  } | null;
+}
+
+/** Structural subset of V1Pod — only the fields normalization touches. */
+export interface K8sPodObject {
+  metadata?: ObjectMeta | null;
+  spec?: {
+    nodeName?: string | null;
+    containers?: ContainerSpec[] | null;
+  } | null;
+  status?: {
+    phase?: string | null;
+    startTime?: Date | string | null;
+    containerStatuses?: ContainerStatus[] | null;
+  } | null;
+}
+
+// ---------------------------------------------------------------------------
+// Node normalization
+// ---------------------------------------------------------------------------
+
+/** True when the node's Ready condition reports "True". */
+export function isNodeReady(conditions: NodeCondition[] | null | undefined): boolean | null {
+  if (!conditions || conditions.length === 0) return null;
+  const ready = conditions.find((c) => c.type === "Ready");
+  if (!ready) return null;
+  return ready.status === "True";
+}
+
+function pickInternalIp(addresses: NodeAddress[] | null | undefined): string | null {
+  if (!addresses) return null;
+  const internal = addresses.find((a) => a.type === "InternalIP" && a.address);
+  if (internal?.address) return internal.address;
+  const external = addresses.find((a) => a.type === "ExternalIP" && a.address);
+  return external?.address ?? null;
+}
+
+/**
+ * Normalize a V1Node into the shared resource shape. rawMeta is curated to
+ * {capacity, allocatable, kubeletVersion, addresses} ONLY — never the spec.
+ */
+export function normalizeK8sNode(node: K8sNodeObject): NormalizedK8sNode {
+  const name = node.metadata?.name ?? "(unknown-node)";
+  const ready = isNodeReady(node.status?.conditions);
+
+  const status: NormalizedK8sStatus =
+    ready === true ? "running" : ready === false ? "error" : "unknown";
+
+  return {
+    externalId: name,
+    name,
+    status,
+    ipAddress: pickInternalIp(node.status?.addresses),
+    rawMeta: {
+      capacity: node.status?.capacity ?? null,
+      allocatable: node.status?.allocatable ?? null,
+      kubeletVersion: node.status?.nodeInfo?.kubeletVersion ?? null,
+      addresses: node.status?.addresses ?? [],
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pod normalization
+// ---------------------------------------------------------------------------
+
+/** Map a Kubernetes pod phase onto the unified resource status ladder. */
+export function podPhaseToStatus(phase: string | null | undefined): NormalizedK8sStatus {
+  switch (phase) {
+    case "Running":
+      return "running";
+    case "Succeeded":
+      return "stopped";
+    case "Failed":
+      return "error";
+    case "Pending":
+    case "Unknown":
+    default:
+      return "unknown";
+  }
+}
+
+/** Sum restartCount across all container statuses. */
+export function totalRestartCount(
+  statuses: ContainerStatus[] | null | undefined
+): number {
+  if (!statuses) return 0;
+  return statuses.reduce((acc, s) => acc + (s.restartCount ?? 0), 0);
+}
+
+/**
+ * Normalize a V1Pod into the shared resource shape. rawMeta is curated to
+ * {nodeName, phase, restartCount, startTime, containerImages, selectedLabels}
+ * ONLY — the full pod spec (which embeds env secrets) is never stored.
+ */
+export function normalizeK8sPod(pod: K8sPodObject): NormalizedK8sPod {
+  const name = pod.metadata?.name ?? "(unknown-pod)";
+  const namespace = pod.metadata?.namespace ?? "default";
+  const phase = pod.status?.phase ?? "Unknown";
+
+  const containerImages =
+    pod.spec?.containers?.map((c) => c.image ?? "").filter(Boolean) ?? [];
+
+  const startTimeRaw = pod.status?.startTime;
+  const startTime =
+    startTimeRaw == null
+      ? null
+      : startTimeRaw instanceof Date
+        ? startTimeRaw.toISOString()
+        : String(startTimeRaw);
+
+  return {
+    externalId: `${namespace}/${name}`,
+    name,
+    namespace,
+    status: podPhaseToStatus(phase),
+    rawMeta: {
+      nodeName: pod.spec?.nodeName ?? null,
+      phase,
+      restartCount: totalRestartCount(pod.status?.containerStatuses),
+      startTime,
+      containerImages,
+      selectedLabels: pod.metadata?.labels ?? {},
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pod log truncation (route-level cap: last 500 lines / ≤1 MB)
+// ---------------------------------------------------------------------------
+
+export const POD_LOG_MAX_LINES = 500;
+export const POD_LOG_MAX_BYTES = 1024 * 1024; // 1 MB
+
+export interface TruncatedLogs {
+  text: string;
+  /** True when lines or bytes were dropped. */
+  truncated: boolean;
+}
+
+/**
+ * Cap pod logs to the last `maxLines` lines and at most `maxBytes` of UTF-8.
+ * Keeps the TAIL (most recent lines) — that is what operators care about.
+ */
+export function truncatePodLogs(
+  log: string,
+  maxLines: number = POD_LOG_MAX_LINES,
+  maxBytes: number = POD_LOG_MAX_BYTES
+): TruncatedLogs {
+  if (typeof log !== "string" || log.length === 0) {
+    return { text: "", truncated: false };
+  }
+
+  let truncated = false;
+  let lines = log.split("\n");
+
+  if (lines.length > maxLines) {
+    lines = lines.slice(lines.length - maxLines);
+    truncated = true;
+  }
+
+  let text = lines.join("\n");
+
+  // Byte-cap the tail: drop whole leading lines until we fit the budget.
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    truncated = true;
+    while (lines.length > 0 && Buffer.byteLength(lines.join("\n"), "utf8") > maxBytes) {
+      lines.shift();
+    }
+    text = lines.join("\n");
+  }
+
+  return { text, truncated };
+}
+
+// ---------------------------------------------------------------------------
+// Kubeconfig shape validation (no eval — parsed with the `yaml` package)
+// ---------------------------------------------------------------------------
+
+export interface KubeconfigValidation {
+  /** True when the kubeconfig parses and points at an https endpoint. */
+  ok: boolean;
+  /** Human-readable problems (empty when ok). */
+  problems: string[];
+  /** The API-server URL when valid. */
+  server?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parse + shape-validate a kubeconfig string. Returns problems rather than
+ * throwing so routes can surface them to the caller. Requirements:
+ *  - parses as YAML into an object,
+ *  - has a non-empty `clusters` array,
+ *  - clusters[0].cluster.server is a non-empty string,
+ *  - that server uses the https:// scheme.
+ */
+export function validateKubeconfig(raw: string): KubeconfigValidation {
+  const problems: string[] = [];
+
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    return { ok: false, problems: ["kubeconfig must be a non-empty string"] };
+  }
+
+  let doc: unknown;
+  try {
+    doc = parseYaml(raw);
+  } catch (err) {
+    return {
+      ok: false,
+      problems: [
+        `kubeconfig is not valid YAML: ${err instanceof Error ? err.message : "parse error"}`,
+      ],
+    };
+  }
+
+  if (!isRecord(doc)) {
+    return { ok: false, problems: ["kubeconfig must parse to a YAML object"] };
+  }
+
+  const clusters = doc.clusters;
+  if (!Array.isArray(clusters) || clusters.length === 0) {
+    return { ok: false, problems: ["kubeconfig must contain a non-empty clusters[] array"] };
+  }
+
+  const first = clusters[0];
+  if (!isRecord(first)) {
+    return { ok: false, problems: ["clusters[0] must be an object"] };
+  }
+
+  const cluster = first.cluster;
+  if (!isRecord(cluster)) {
+    return { ok: false, problems: ["clusters[0].cluster must be an object"] };
+  }
+
+  const server = cluster.server;
+  if (typeof server !== "string" || server.trim().length === 0) {
+    return { ok: false, problems: ["clusters[0].cluster.server must be a non-empty string"] };
+  }
+
+  let url: URL;
+  try {
+    url = new URL(server);
+  } catch {
+    return { ok: false, problems: [`clusters[0].cluster.server is not a valid URL: ${server}`] };
+  }
+
+  if (url.protocol !== "https:") {
+    problems.push(
+      `clusters[0].cluster.server must use https:// (got ${url.protocol}//)`
+    );
+    return { ok: false, problems };
+  }
+
+  return { ok: true, problems: [], server };
+}

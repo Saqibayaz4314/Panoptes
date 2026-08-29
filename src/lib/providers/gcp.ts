@@ -29,6 +29,7 @@
  */
 
 import {
+  FirewallsClient,
   InstancesClient,
   ZonesClient,
   protos,
@@ -36,10 +37,17 @@ import {
 import { Storage } from "@google-cloud/storage";
 import { CloudBillingClient } from "@google-cloud/billing";
 
+import {
+  buildOpenPortFinding,
+  buildPublicBucketFinding,
+  gcpProtocolExposesPorts,
+  riskyPortsInSpec,
+} from "@/lib/security/rules";
 import type {
   CloudAccountContext,
   CloudProvider,
   CostEntry,
+  NormalizedSecurityFinding,
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
@@ -363,6 +371,137 @@ export class GcpProvider implements CloudProvider {
       );
     }
     return [];
+  }
+
+  // -------------------------------------------------------------------------
+  // Security posture scan (Module D) — read-only checks only.
+  // IAM no-MFA check: intentionally SKIPPED in v1 (documented deviation).
+  //
+  // ONE Storage client and ONE FirewallsClient are constructed for the whole
+  // scan and reused across every check — never per finding.
+  // -------------------------------------------------------------------------
+
+  async scanSecurity(): Promise<NormalizedSecurityFinding[]> {
+    const findings: NormalizedSecurityFinding[] = [];
+
+    await Promise.all([
+      this.scanPublicBuckets(findings),
+      this.scanOpenFirewallPorts(findings),
+    ]);
+
+    return findings;
+  }
+
+  /** GCS: flag buckets whose IAM policy grants allUsers/allAuthenticatedUsers. */
+  private async scanPublicBuckets(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    const storage = new Storage(this.clientOptions());
+
+    let buckets;
+    try {
+      [buckets] = await storage.getBuckets();
+    } catch (err) {
+      console.warn(
+        `[gcp][security] getBuckets failed for account ${this.ctx.accountId} (skipping bucket checks): ${errorMessage(err)}`
+      );
+      return;
+    }
+
+    // Bounded concurrency; a per-bucket failure is skipped, never fatal.
+    const limit = 4;
+    let nextIndex = 0;
+    const worker = async (): Promise<void> => {
+      while (nextIndex < buckets.length) {
+        const idx = nextIndex;
+        nextIndex += 1;
+        const bucket = buckets[idx];
+        try {
+          const [policy] = await storage.bucket(bucket.name).iam.getPolicy();
+          const publicBinding = (policy.bindings ?? []).find((b) =>
+            (b.members ?? []).some(
+              (m) => m === "allUsers" || m === "allAuthenticatedUsers"
+            )
+          );
+          if (publicBinding) {
+            findings.push(
+              buildPublicBucketFinding(
+                bucket.name,
+                `its IAM policy grants access to ${
+                  (publicBinding.members ?? []).includes("allUsers")
+                    ? "allUsers (anyone on the internet)"
+                    : "allAuthenticatedUsers (any Google account)"
+                } for role "${publicBinding.role ?? "unknown"}"`
+              )
+            );
+          }
+        } catch {
+          // Missing storage.buckets.getIamPolicy etc. — skip this bucket.
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(limit, Math.max(1, buckets.length)) }, () => worker())
+    );
+  }
+
+  /** VPC firewalls: flag ingress rules allowing risky ports from 0.0.0.0/0. */
+  private async scanOpenFirewallPorts(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    // ONE client for the whole scan.
+    const firewalls = new FirewallsClient(this.clientOptions());
+
+    let rules: protos.google.cloud.compute.v1.IFirewall[];
+    try {
+      [rules] = await firewalls.list({ project: this.projectId });
+    } catch (err) {
+      console.warn(
+        `[gcp][security] firewall list failed for account ${this.ctx.accountId} (skipping firewall checks): ${errorMessage(err)}`
+      );
+      return;
+    }
+
+    for (const rule of rules) {
+      // Only ingress rules can expose services; direction defaults to INGRESS.
+      const direction = rule.direction ?? "INGRESS";
+      if (direction !== "INGRESS") continue;
+
+      const worldOpen = (rule.sourceRanges ?? []).some(
+        (r) => r === "0.0.0.0/0" || r === "::/0"
+      );
+      if (!worldOpen) continue;
+
+      const ruleName = rule.name ?? "(unnamed rule)";
+      for (const allowed of rule.allowed ?? []) {
+        const proto = (allowed.IPProtocol ?? "tcp").toLowerCase();
+        // Port-less protocols (icmp/esp/ah/sctp/...) never expose TCP/UDP
+        // ports — skip instead of fabricating findings. "all"/"*" cover
+        // every protocol INCLUDING tcp/udp and are kept.
+        if (!gcpProtocolExposesPorts(proto)) continue;
+        // "*" / "all" protocols allow every port; otherwise inspect port specs.
+        const specs =
+          proto === "all" || proto === "*"
+            ? ["*"]
+            : allowed.ports?.length
+              ? allowed.ports
+              : []; // empty ports list = rule applies to all ports of the protocol
+        const effectiveSpecs = specs.length > 0 ? specs : ["*"];
+
+        for (const spec of effectiveSpecs) {
+          for (const port of riskyPortsInSpec(spec)) {
+            findings.push(
+              buildOpenPortFinding(ruleName, port, {
+                ruleName,
+                source: (rule.sourceRanges ?? []).find(
+                  (r) => r === "0.0.0.0/0" || r === "::/0"
+                ),
+              })
+            );
+          }
+        }
+      }
+    }
   }
 
   /**

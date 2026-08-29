@@ -13,8 +13,14 @@ import {
   toAuthErrorResponse,
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import Alert from "@/models/Alert";
-import { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import { serializeAlert } from "../_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +41,11 @@ async function findOwnedAlert(id: string, userId: string) {
 const patchAlertSchema = z
   .object({
     thresholdAmount: z.number().positive().finite().max(1_000_000_000).optional(),
-    /** Change scope: a provider key or null for overall. */
-    provider: z.enum(CLOUD_PROVIDERS).nullable().optional(),
+    /**
+     * Change scope: a provider key or null for overall. BILLABLE_PROVIDERS
+     * only — "k8s" has no cost data (see POST /api/alerts).
+     */
+    provider: z.enum(BILLABLE_PROVIDERS).nullable().optional(),
     /**
      * "Enabled"-equivalent reset: the Alert model has no enabled flag, so
      * toggling `triggered` back to false re-arms an alert immediately.
@@ -52,18 +61,20 @@ const patchAlertSchema = z
   );
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "PATCH");
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = patchAlertSchema.safeParse(body);
@@ -131,7 +142,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 // DELETE /api/alerts/[id]
 // ---------------------------------------------------------------------------
 
-export async function DELETE(_req: NextRequest, context: RouteContext) {
+export async function DELETE(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "DELETE");

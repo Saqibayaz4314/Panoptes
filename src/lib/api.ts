@@ -3,8 +3,13 @@
  * All dashboard data flows through these endpoints — never live cloud calls.
  */
 
-export type CloudProvider = "aws" | "gcp" | "azure";
-export type ResourceType = "vm" | "storage";
+export type CloudProvider = "aws" | "gcp" | "azure" | "k8s";
+export type ResourceType =
+  | "vm"
+  | "storage"
+  | "k8s-cluster"
+  | "k8s-node"
+  | "k8s-pod";
 export type ResourceStatus = "running" | "stopped" | "error" | "unknown";
 
 export interface ResourceItem {
@@ -79,6 +84,96 @@ export interface OverviewResponse {
   lastSyncedAt: string | null;
   syncIntervalMinutes: number;
   connectedAccounts: number;
+  /** Unreviewed ("new") cost anomalies across the user's accounts. */
+  anomaliesNewCount: number;
+  /** Open security posture findings by severity (Phase 2 Module D). */
+  securitySummary: SecuritySummary;
+  /** Kubernetes fleet summary (Phase 2 Module B). */
+  k8s?: K8sOverviewSummary;
+}
+
+/** Open security finding counts by severity (drives the dashboard card). */
+export interface SecuritySummary {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+/** A security posture finding (Phase 2 Module D) as returned by the API. */
+export type FindingSeverity = "low" | "medium" | "high" | "critical";
+export type FindingStatus = "open" | "acknowledged" | "resolved";
+export type FindingType = "public_bucket" | "open_port" | "no_mfa";
+
+export interface SecurityFindingItem {
+  id: string;
+  provider: CloudProvider;
+  resourceExternalId: string;
+  findingType: FindingType;
+  severity: FindingSeverity;
+  description: string;
+  recommendation: string;
+  status: FindingStatus;
+  detectedAt: string | null;
+}
+
+export interface SecurityFindingsResponse {
+  findings: SecurityFindingItem[];
+  summary: SecuritySummary;
+}
+
+/** Report shape returned by POST /api/security/scan. */
+export interface SecurityScanReport {
+  accounts: number;
+  succeeded: number;
+  failed: number;
+  findings: number;
+  resolved: number;
+  summaries: {
+    accountId: string;
+    label: string;
+    provider: string;
+    ok: boolean;
+    findings: number;
+    resolved: number;
+    reopened: number;
+    skipped?: boolean;
+    error?: string;
+  }[];
+}
+
+export interface SecurityScanResponse {
+  report: SecurityScanReport;
+}
+
+/** A cost anomaly finding (Phase 2 Module A) as returned by /api/anomalies. */
+export type AnomalyStatus = "new" | "acknowledged" | "dismissed";
+
+export interface AnomalyItem {
+  id: string;
+  provider: CloudProvider;
+  service: string | null;
+  baselineAmount: number;
+  actualAmount: number;
+  deviationPercent: number;
+  periodStart: string;
+  periodEnd: string;
+  status: AnomalyStatus;
+  detectedAt: string | null;
+}
+
+export interface AnomalyListResponse {
+  anomalies: AnomalyItem[];
+}
+
+/** Capability probe for the AI chat panel (GET /api/ai/config). */
+export interface AiConfigResponse {
+  configured: boolean;
+}
+
+/** Answer payload from POST /api/ai/query. */
+export interface AiQueryResponse {
+  answer: string;
 }
 
 /** A VM auto-stop schedule (M8) as returned by /api/schedules. */
@@ -110,6 +205,157 @@ export interface SearchHit {
   provider: CloudProvider;
   region: string | null;
   status: ResourceStatus;
+}
+
+// ---------------------------------------------------------------------------
+// Kubernetes clusters (Phase 2 Module B)
+// ---------------------------------------------------------------------------
+
+export type K8sClusterProvider = "eks" | "gke" | "aks" | "self-managed";
+
+/** Cluster metadata as returned by GET /api/k8s-clusters (never kubeconfig). */
+export interface K8sClusterItem {
+  id: string;
+  name: string;
+  provider: K8sClusterProvider;
+  isMock: boolean;
+  status: "connected" | "error";
+  note: string | null;
+  nodeCount: number;
+  podCount: number;
+  lastSyncedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface K8sClusterListResponse {
+  clusters: K8sClusterItem[];
+}
+
+/** Kubernetes fleet summary embedded in the dashboard overview response. */
+export interface K8sOverviewSummary {
+  clusters: number;
+  nodes: number;
+  pods: number;
+  podsNotRunning: number;
+}
+
+/** Pod logs payload from GET /api/resources/[id]/pod-logs. */
+export interface PodLogsResponse {
+  podName: string;
+  namespace: string;
+  logs: string;
+  truncated: boolean;
+  fetchedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// IaC drift detection (Phase 2 Module C)
+// ---------------------------------------------------------------------------
+
+export type DriftType = "unmanaged" | "missing_in_cloud" | "attribute_mismatch";
+export type DriftStatus = "open" | "resolved";
+
+/** Field-by-field difference on an attribute_mismatch finding. */
+export interface DriftDifference {
+  field: "instanceType" | "region" | "status";
+  stateValue: string;
+  cloudValue: string | null;
+}
+
+/** An uploaded Terraform state snapshot — METADATA ONLY (never the raw
+ *  tfstate, which stays encrypted in the credential vault). */
+export interface IacStateItem {
+  id: string;
+  cloudAccountId: string;
+  sourceLabel: string;
+  sha256Hash: string | null;
+  resourceCount: number;
+  uploadedAt: string | null;
+  accountLabel: string | null;
+  provider: CloudProvider | null;
+  isMock: boolean;
+  openFindingCount: number;
+}
+
+/** A drift finding as returned by /api/iac-states (embedded) and the
+ *  check route. */
+export interface DriftFindingItem {
+  id: string;
+  iacStateId: string;
+  cloudAccountId: string;
+  resourceExternalId: string;
+  driftType: DriftType | string;
+  details: {
+    resourceType?: string;
+    liveType?: string;
+    resourceName?: string | null;
+    differences?: DriftDifference[];
+  } & Record<string, unknown>;
+  status: DriftStatus | string;
+  detectedAt: string | null;
+  stateLabel: string | null;
+}
+
+/** GET /api/iac-states — states + findings in one round-trip. */
+export interface IacStatesResponse {
+  states: IacStateItem[];
+  findings: DriftFindingItem[];
+}
+
+/** POST /api/iac-states — created state (metadata only). */
+export interface IacStateUploadResponse {
+  state: IacStateItem;
+}
+
+/** Report from POST /api/iac-states/[id]/check. */
+export interface DriftCheckResponse {
+  report: {
+    stateId: string;
+    sourceLabel: string;
+    checkedAt: string;
+    stateResources: number;
+    liveResources: number;
+    detected: number;
+    resolved: number;
+    reopened: number;
+    open: number;
+  };
+  findings: DriftFindingItem[];
+}
+
+/** GET /api/drift/summary — externalId → open-finding-count map (row
+ *  badge overlay for the resource tables). */
+export interface DriftSummaryResponse {
+  summary: Record<string, number>;
+}
+
+// ---------------------------------------------------------------------------
+// TOTP 2FA (Phase 2 S1)
+// ---------------------------------------------------------------------------
+
+/** GET /api/settings/two-factor — status probe for destructive dialogs
+ *  (never includes the secret). */
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  pending: boolean;
+}
+
+/** Resolve the current user's 2FA status; null on any failure (the UI
+ *  degrades to "no prompt" and the server gate stays the source of truth). */
+export async function getTwoFactorStatus(): Promise<{
+  enabled: boolean;
+  pending: boolean;
+} | null> {
+  try {
+    return await apiGet<TwoFactorStatusResponse>("/api/settings/two-factor");
+  } catch {
+    return null;
+  }
+}
+
+/** Header carrying a one-time TOTP code for destructive actions (S1). */
+function twoFactorHeaders(twoFactorCode?: string): HeadersInit | undefined {
+  return twoFactorCode ? { "x-2fa-code": twoFactorCode } : undefined;
 }
 
 /** Error carrying the HTTP status + server-provided message. */
@@ -148,9 +394,11 @@ export async function apiGet<T>(path: string): Promise<T> {
   return parseResponse<T>(res);
 }
 
-/** POST (no body) to a CloudUnify API endpoint; throws ApiClientError on failure. */
-export async function apiPost<T>(path: string): Promise<T> {
-  const res = await fetch(path, { method: "POST" });
+/** POST (no body) to a CloudUnify API endpoint; throws ApiClientError on failure.
+ *  When the user has 2FA enabled, pass their one-time code via
+ *  `twoFactorCode` (sent as the x-2fa-code header). */
+export async function apiPost<T>(path: string, twoFactorCode?: string): Promise<T> {
+  const res = await fetch(path, { method: "POST", headers: twoFactorHeaders(twoFactorCode) });
   return parseResponse<T>(res);
 }
 
@@ -174,9 +422,11 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   return parseResponse<T>(res);
 }
 
-/** DELETE a CloudUnify API endpoint; throws ApiClientError on failure. */
-export async function apiDelete<T>(path: string): Promise<T> {
-  const res = await fetch(path, { method: "DELETE" });
+/** DELETE a CloudUnify API endpoint; throws ApiClientError on failure.
+ *  When the user has 2FA enabled, pass their one-time code via
+ *  `twoFactorCode` (sent as the x-2fa-code header). */
+export async function apiDelete<T>(path: string, twoFactorCode?: string): Promise<T> {
+  const res = await fetch(path, { method: "DELETE", headers: twoFactorHeaders(twoFactorCode) });
   return parseResponse<T>(res);
 }
 

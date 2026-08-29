@@ -15,19 +15,14 @@ import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rateLimit";
+import {
+  JSON_BODY_LIMIT,
+  clientIp,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import User from "@/models/User";
-
-/** Best-effort client IP for rate-limit keying (falls back to "local"). */
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = req.headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  return "local";
-}
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, "Current password is required"),
@@ -38,6 +33,10 @@ const changePasswordSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
 
@@ -61,14 +60,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = changePasswordSchema.safeParse(body);

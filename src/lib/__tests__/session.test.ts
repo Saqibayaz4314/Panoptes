@@ -22,6 +22,11 @@ function expectForbidden(fn: () => void): void {
   } catch (err) {
     expect(err).toBeInstanceOf(AuthApiError);
     expect((err as AuthApiError).status).toBe(403);
+    // The 403 message is user-facing and must explain how to recover.
+    expect((err as AuthApiError).message).toBe(
+      "Write access requires the admin role. Ask an organization admin to " +
+        "upgrade your account, or sign in with an admin account."
+    );
     return;
   }
   throw new Error("expected requireWriteAccess to throw");

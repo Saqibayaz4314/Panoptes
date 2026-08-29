@@ -12,6 +12,7 @@
  */
 
 import * as React from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -24,12 +25,19 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  ShieldOff,
   Trash2,
   Users,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { apiGet, ApiClientError, type CloudProvider } from "@/lib/api";
+import {
+  apiGet,
+  apiPostJSON,
+  ApiClientError,
+  getTwoFactorStatus,
+  type CloudProvider,
+} from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -173,6 +181,20 @@ function AccountsSection({
   const [reauthTarget, setReauthTarget] = React.useState<AccountItem | null>(null);
   const [removeTarget, setRemoveTarget] = React.useState<AccountItem | null>(null);
   const [removing, setRemoving] = React.useState(false);
+  // S1: removing an account is destructive — with 2FA enabled the dialog
+  // demands a current one-time code before calling the API.
+  const [twoFactorEnabled, setTwoFactorEnabled] = React.useState(false);
+  const [removeCode, setRemoveCode] = React.useState("");
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getTwoFactorStatus().then((status) => {
+      if (!cancelled && status) setTwoFactorEnabled(status.enabled);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadAccounts = React.useCallback(async () => {
     try {
@@ -225,10 +247,17 @@ function AccountsSection({
 
   async function handleRemove() {
     if (!removeTarget) return;
+    if (twoFactorEnabled && !/^\d{6}$/.test(removeCode)) {
+      toast.error("2FA code required", {
+        description: "Enter the current 6-digit code from your authenticator app.",
+      });
+      return;
+    }
     setRemoving(true);
     try {
       const res = await fetch(`/api/cloud-accounts/${removeTarget.id}`, {
         method: "DELETE",
+        headers: removeCode ? { "x-2fa-code": removeCode } : undefined,
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
@@ -236,6 +265,10 @@ function AccountsSection({
           body && typeof body === "object" && "error" in body
             ? String((body as { error: unknown }).error)
             : `Remove failed (${res.status})`;
+        if (res.status === 403 && /2fa/i.test(message)) {
+          // Server insists on a code even if our cached status said off.
+          setTwoFactorEnabled(true);
+        }
         toast.error(`Could not remove ${removeTarget.label}`, { description: message });
         return;
       }
@@ -243,6 +276,7 @@ function AccountsSection({
         description: "Its resources, costs and schedules were removed too.",
       });
       setRemoveTarget(null);
+      setRemoveCode("");
       await loadAccounts();
     } finally {
       setRemoving(false);
@@ -412,7 +446,9 @@ function AccountsSection({
         }}
         mode="reauth"
         account={
-          reauthTarget
+          // Cloud accounts are always billable providers; the k8s guard only
+          // narrows the type (clusters live in a separate collection).
+          reauthTarget && reauthTarget.provider !== "k8s"
             ? {
                 id: reauthTarget.id,
                 provider: reauthTarget.provider,
@@ -427,7 +463,10 @@ function AccountsSection({
       <Dialog
         open={removeTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setRemoveTarget(null);
+          if (!open) {
+            setRemoveTarget(null);
+            setRemoveCode("");
+          }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -440,14 +479,33 @@ function AccountsSection({
               record and schedule that belongs to it. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          {twoFactorEnabled ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="remove-account-2fa-code">
+                6-digit code from your authenticator app
+              </Label>
+              <Input
+                id="remove-account-2fa-code"
+                value={removeCode}
+                onChange={(event) =>
+                  setRemoveCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="••••••"
+                disabled={removing}
+                className="font-mono tracking-[0.35em]"
+              />
+            </div>
+          ) : null}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setRemoveTarget(null)} disabled={removing}>
+            <Button variant="ghost" onClick={() => { setRemoveTarget(null); setRemoveCode(""); }} disabled={removing}>
               Cancel
             </Button>
             <Button
               variant="destructive"
               onClick={() => void handleRemove()}
-              disabled={removing}
+              disabled={removing || (twoFactorEnabled && !/^\d{6}$/.test(removeCode))}
             >
               {removing ? (
                 <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -459,6 +517,324 @@ function AccountsSection({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Section — Two-Factor Authentication (Phase 2 S1)
+ * ------------------------------------------------------------------------- */
+
+type TwoFactorPhase = "loading" | "disabled" | "pending" | "enabled";
+
+interface EnrollResponse {
+  pending: boolean;
+  otpauthUri: string;
+  secret: string;
+}
+
+function TwoFactorSection() {
+  const [phase, setPhase] = React.useState<TwoFactorPhase>("loading");
+  const [enrollInfo, setEnrollInfo] = React.useState<{
+    otpauthUri: string;
+    secret: string;
+  } | null>(null);
+  const [code, setCode] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  // Reveals the raw otpauth:// URI behind the QR (fallback for apps that
+  // only accept pasted URIs) — hidden by default to keep the QR prominent.
+  const [showUri, setShowUri] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getTwoFactorStatus().then((status) => {
+      if (cancelled) return;
+      if (!status) {
+        setPhase("disabled");
+        return;
+      }
+      setPhase(status.enabled ? "enabled" : status.pending ? "pending" : "disabled");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function failMessage(err: unknown): string {
+    return err instanceof ApiClientError
+      ? err.message
+      : "Something went wrong — try again.";
+  }
+
+  async function handleEnroll() {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await apiPostJSON<EnrollResponse>("/api/settings/two-factor", {
+        action: "enroll",
+      });
+      // Re-enrolling replaces any previous pending secret.
+      setEnrollInfo({ otpauthUri: res.otpauthUri, secret: res.secret });
+      setPhase("pending");
+      setCode("");
+      setShowUri(false);
+    } catch (err) {
+      setError(failMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerify() {
+    setError(null);
+    setBusy(true);
+    try {
+      await apiPostJSON("/api/settings/two-factor", {
+        action: "verify-enable",
+        code,
+      });
+      setPhase("enabled");
+      setEnrollInfo(null);
+      setCode("");
+      toast.success("Two-factor authentication enabled", {
+        description: "Destructive actions now require a one-time code.",
+      });
+    } catch (err) {
+      setError(failMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDisable() {
+    setError(null);
+    setBusy(true);
+    try {
+      await apiPostJSON("/api/settings/two-factor", { action: "disable", code });
+      setPhase("disabled");
+      setEnrollInfo(null);
+      setCode("");
+      toast.success("Two-factor authentication disabled");
+    } catch (err) {
+      setError(failMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const codeValid = /^\d{6}$/.test(code);
+
+  const pill =
+    phase === "enabled" ? (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-success/25 bg-accent-success/10 px-2.5 py-1 text-xs font-medium text-accent-success">
+        <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+        Enabled
+      </span>
+    ) : phase === "pending" ? (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cost/25 bg-accent-cost/10 px-2.5 py-1 text-xs font-medium text-accent-cost">
+        <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
+        Pending setup
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted-foreground">
+        <ShieldOff aria-hidden="true" className="h-3.5 w-3.5" />
+        Off
+      </span>
+    );
+
+  return (
+    <section aria-labelledby="settings-2fa" className="space-y-4">
+      <SectionHeading
+        icon={ShieldCheck}
+        title="Two-Factor Authentication"
+        description="Adds a one-time code check to destructive actions: VM power ops, pod restarts, cluster and account removal."
+        right={phase === "loading" ? undefined : pill}
+      />
+
+      <div className="space-y-4 rounded-lg border border-border bg-surface p-4">
+        {phase === "loading" ? (
+          <SkeletonLoader variant="table" count={1} />
+        ) : phase === "disabled" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="max-w-xl text-sm text-muted-foreground">
+              2FA is off. Enable it to require a rotating 6-digit code from
+              any authenticator app before destructive actions run.
+            </p>
+            <Button
+              onClick={() => void handleEnroll()}
+              disabled={busy}
+              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+            >
+              {busy ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+              )}
+              Enable 2FA
+            </Button>
+          </div>
+        ) : phase === "pending" ? (
+          enrollInfo ? (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-foreground">
+                  1. Add CloudUnify to your authenticator app
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Scan the QR code with any authenticator app (Google
+                  Authenticator, 1Password, Aegis…). Can&apos;t scan? Use the
+                  setup key or raw URI below.
+                </p>
+
+                {/* QR code — same otpauth URI the authenticator would parse
+                    from manual entry; rendered client-side, secret never
+                    leaves this page any more than it already did. */}
+                <div className="flex justify-start pt-1">
+                  <div className="rounded-lg border border-border bg-white p-3 shadow-sm">
+                    <QRCodeSVG
+                      value={enrollInfo.otpauthUri}
+                      size={176}
+                      level="M"
+                      marginSize={1}
+                      title="2FA setup QR code"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                    Setup key (manual entry)
+                  </p>
+                  <code className="block select-all break-all rounded-md border border-border bg-background p-3 font-mono text-xs text-foreground">
+                    {enrollInfo.secret}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => setShowUri((v) => !v)}
+                    className="text-xs font-medium text-accent-primary transition-colors hover:text-accent-primary-hover"
+                  >
+                    {showUri ? "Hide raw URI" : "Can't scan? Show raw URI"}
+                  </button>
+                  {showUri ? (
+                    <code className="block select-all break-all rounded-md border border-border bg-background p-3 font-mono text-xs text-foreground">
+                      {enrollInfo.otpauthUri}
+                    </code>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-foreground">
+                  2. Confirm with the first code
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  2FA only activates after a valid code proves the key was
+                  entered correctly.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="2fa-enable-code" className="sr-only">
+                    6-digit code from your authenticator app
+                  </Label>
+                  <Input
+                    id="2fa-enable-code"
+                    value={code}
+                    onChange={(event) =>
+                      setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="••••••"
+                    disabled={busy}
+                    className="w-40 font-mono tracking-[0.35em]"
+                  />
+                  <Button
+                    onClick={() => void handleVerify()}
+                    disabled={busy || !codeValid}
+                    className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                  >
+                    {busy ? (
+                      <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                    ) : null}
+                    Verify and enable
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => void handleEnroll()}
+                    disabled={busy}
+                    title="Generate a fresh setup key (replaces this one)"
+                  >
+                    <RefreshCw aria-hidden="true" className="h-4 w-4" />
+                    Start over
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-xl text-sm text-muted-foreground">
+                An enrollment is pending but its setup key was shown only
+                once. Generate a fresh key to finish setup.
+              </p>
+              <Button
+                onClick={() => void handleEnroll()}
+                disabled={busy}
+                className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              >
+                {busy ? (
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                ) : (
+                  <KeyRound aria-hidden="true" className="h-4 w-4" />
+                )}
+                Generate new setup key
+              </Button>
+            </div>
+          )
+        ) : (
+          <div className="space-y-3">
+            <p className="max-w-xl text-sm text-muted-foreground">
+              2FA is enabled. Destructive actions ask for the current 6-digit
+              code from your authenticator app. To disable it, enter the
+              current code — a hijacked session alone can&apos;t disarm the gate.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="2fa-disable-code" className="sr-only">
+                Current 6-digit code
+              </Label>
+              <Input
+                id="2fa-disable-code"
+                value={code}
+                onChange={(event) =>
+                  setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="••••••"
+                disabled={busy}
+                className="w-40 font-mono tracking-[0.35em]"
+              />
+              <Button
+                variant="destructive"
+                onClick={() => void handleDisable()}
+                disabled={busy || !codeValid}
+              >
+                {busy ? (
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ShieldOff aria-hidden="true" className="h-4 w-4" />
+                )}
+                Disable 2FA
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {error ? (
+          <p role="alert" className="text-sm text-accent-error">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -792,6 +1168,7 @@ export default function SettingsClient({
       </div>
 
       <AccountsSection canWrite={canWrite} allowMock={allowMock} />
+      <TwoFactorSection />
       <ProfileSection userName={userName} userEmail={userEmail} />
       {canWrite ? <TeamSection currentUserEmail={userEmail} /> : null}
     </div>

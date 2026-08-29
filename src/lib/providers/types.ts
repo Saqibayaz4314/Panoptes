@@ -51,6 +51,34 @@ export interface CostEntry {
   periodEnd: Date;
 }
 
+/** Finding categories emitted by the security posture scanner (Module D). */
+export type SecurityFindingType = "public_bucket" | "open_port" | "no_mfa";
+
+/** Rule-based severity ladder used across the security scanner. */
+export type SecuritySeverity = "low" | "medium" | "high" | "critical";
+
+/**
+ * One security posture finding, normalized across providers. Emitted by the
+ * OPTIONAL CloudProvider.scanSecurity() and upsert-deduped by the scan job
+ * on {cloudAccountId, findingType, externalId}.
+ *
+ * NOTE: the IAM no-MFA check (`no_mfa`) is intentionally SKIPPED in v1 —
+ * the enum value exists for forward compatibility, but no provider emits it
+ * yet (documented deviation from spec §4).
+ */
+export interface NormalizedSecurityFinding {
+  /** Provider-side identity of the affected resource (bucket name, SG id…). */
+  externalId: string;
+  findingType: SecurityFindingType;
+  severity: SecuritySeverity;
+  /** What is wrong, human-readable. */
+  description: string;
+  /** Plain-English fix suggestion shown in the UI. */
+  recommendation: string;
+  /** Small structured extras (port, cidr, rule name…) — never credentials. */
+  details?: Record<string, unknown>;
+}
+
 /**
  * The provider plugin interface. Implementations must be safe to construct
  * per-request; heavy SDK clients may be lazily created inside methods.
@@ -86,6 +114,18 @@ export interface CloudProvider {
   startVM(externalId: string, region?: string): Promise<void>;
   stopVM(externalId: string, region?: string): Promise<void>;
   restartVM(externalId: string, region?: string): Promise<void>;
+
+  /**
+   * OPTIONAL security posture scan (Module D). Returns the account's current
+   * findings; the scan job upserts them and resolves anything absent.
+   *
+   * Optional on purpose: providers without an implementation simply
+   * contribute no findings, and every existing implementation/test keeps
+   * compiling untouched. Implementations must construct each SDK client at
+   * most ONCE per call and reuse it across all checks — never build a
+   * client per finding.
+   */
+  scanSecurity?(): Promise<NormalizedSecurityFinding[]>;
 }
 
 /**

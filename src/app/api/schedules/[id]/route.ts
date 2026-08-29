@@ -19,6 +19,12 @@ import {
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { isValidTimeZone } from "@/lib/sync/schedules";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
 import VmSchedule from "@/models/VmSchedule";
 import { serializeSchedule } from "../_lib/serializers";
 
@@ -61,18 +67,20 @@ const patchScheduleSchema = z
   );
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "PATCH");
 
+    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: "Request body must be valid JSON" },
-        { status: 400 }
-      );
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
     }
 
     const parsed = patchScheduleSchema.safeParse(body);
@@ -147,7 +155,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 // DELETE /api/schedules/[id] — remove the schedule
 // ---------------------------------------------------------------------------
 
-export async function DELETE(_req: NextRequest, context: RouteContext) {
+export async function DELETE(req: NextRequest, context: RouteContext) {
+  // CSRF defense-in-depth (same-origin check) before anything else.
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, "DELETE");

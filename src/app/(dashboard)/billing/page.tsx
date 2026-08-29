@@ -14,7 +14,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import StatCard from "@/components/StatCard";
-import ProviderChip, { type CloudProvider } from "@/components/ProviderChip";
+import ProviderChip from "@/components/ProviderChip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import CostTrendChart, { type TrendPoint } from "@/components/charts/CostTrendChart";
@@ -25,6 +25,7 @@ import {
   PREVIOUS_MONTH_COLOR,
   PROVIDER_COLORS,
   PROVIDER_LABELS,
+  type ProviderKey,
 } from "@/components/charts/chartTheme";
 
 // ---------------------------------------------------------------------------
@@ -37,7 +38,7 @@ interface SummaryResponse {
   totalPrevious: number;
   deltaPercent: number | null;
   byProvider: {
-    provider: CloudProvider;
+    provider: ProviderKey;
     current: number;
     previous: number;
     deltaPercent: number | null;
@@ -51,7 +52,7 @@ interface TrendResponse {
 
 interface ByServiceResponse {
   periodStart: string;
-  providers: { provider: CloudProvider; total: number; services: ServiceSlice[] }[];
+  providers: { provider: ProviderKey; total: number; services: ServiceSlice[] }[];
 }
 
 // ---------------------------------------------------------------------------

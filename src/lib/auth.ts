@@ -1,10 +1,40 @@
 import bcrypt from "bcryptjs";
+import { headers } from "next/headers";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import { connectDB } from "@/lib/db";
+import { logAudit } from "@/lib/audit";
+import { loginRateLimit } from "@/lib/rateLimit";
+import {
+  applyFailedLogin,
+  clearedLoginState,
+  isAccountLocked,
+} from "@/lib/lockout";
 import User from "@/models/User";
 import type { UserRole } from "@/models/User";
+
+/**
+ * Best-effort client IP inside `authorize()` — NextAuth runs the callback
+ * inside the /api/auth/callback route handler, so next/headers resolves the
+ * request headers. Wrapped defensively: any failure degrades to "unknown"
+ * rather than breaking login.
+ */
+function requestClientIp(): string {
+  try {
+    const h = headers();
+    const forwarded = h.get("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = h.get("x-real-ip");
+    if (realIp) return realIp.trim();
+  } catch {
+    // Outside a request scope (shouldn't happen for login) — fall through.
+  }
+  return "unknown";
+}
 
 const providers: NextAuthOptions["providers"] = [
   CredentialsProvider({
@@ -18,13 +48,29 @@ const providers: NextAuthOptions["providers"] = [
         return null;
       }
 
+      const normalizedEmail = credentials.email.toLowerCase().trim();
+
       await connectDB();
 
+      // Per-email+IP throttle (5/10min) BEFORE any DB work — blunts
+      // credential-stuffing across many accounts from one source.
+      const limit = loginRateLimit(normalizedEmail, requestClientIp());
+      if (limit.limited) {
+        // Generic rejection — indistinguishable from a wrong password.
+        return null;
+      }
+
       const user = await User.findOne({
-        email: credentials.email.toLowerCase().trim(),
+        email: normalizedEmail,
       }).select("+passwordHash");
 
       if (!user || !user.passwordHash) {
+        return null;
+      }
+
+      // Temporary lockout in effect — reject without even comparing the
+      // password (generic error: never reveal WHICH condition failed).
+      if (isAccountLocked(user.lockedUntil)) {
         return null;
       }
 
@@ -32,8 +78,41 @@ const providers: NextAuthOptions["providers"] = [
         credentials.password,
         user.passwordHash
       );
+
       if (!passwordValid) {
+        const outcome = applyFailedLogin(user.failedLoginCount ?? 0);
+        try {
+          await User.updateOne(
+            { _id: user._id },
+            {
+              $set: {
+                failedLoginCount: outcome.failedLoginCount,
+                lockedUntil: outcome.lockedUntil,
+              },
+            }
+          );
+          await logAudit(String(user._id), outcome.justLocked ? "account_locked" : "login_failed", {
+            email: user.email,
+            failedLoginCount: outcome.failedLoginCount,
+          });
+        } catch (err) {
+          // Failing to persist lockout state must not block the (already
+          // denied) login path; the next attempt re-evaluates.
+          console.error("[auth] failed to record login failure:", err);
+        }
         return null;
+      }
+
+      // Successful login — clear any accumulated failure state.
+      if ((user.failedLoginCount ?? 0) > 0 || user.lockedUntil) {
+        try {
+          await User.updateOne(
+            { _id: user._id },
+            { $set: clearedLoginState() }
+          );
+        } catch (err) {
+          console.error("[auth] failed to reset login failure state:", err);
+        }
       }
 
       return {
@@ -56,16 +135,54 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   );
 }
 
+// Cookie hardening: the JWT session token is httpOnly (no JS access),
+// sameSite=lax (CSRF-safe default), and scoped to the whole app.
+//
+// Secure handling is derived from the NEXTAUTH_URL SCHEME (not NODE_ENV):
+// the `Secure` attribute and the `__Secure-` name prefix must always agree
+// — a Secure-only cookie on a plain-http origin is rejected by browsers and
+// breaks login. https deployments get both (matching the browser's
+// cookie-prefix rules); http deployments get neither (matches next-auth's
+// Phase 1 auto-behavior). NOTE: prod deployments should still prefer an
+// https:// NEXTAUTH_URL (README → Deployment).
+const useSecureCookies = (process.env.NEXTAUTH_URL ?? "").startsWith(
+  "https://"
+);
+
 export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
   session: {
     strategy: "jwt",
     maxAge: 7 * 24 * 60 * 60, // 7 days
   },
+  // Cookie hardening: the JWT session token is httpOnly (no JS access),
+  // sameSite=lax (CSRF-safe default), and Secure iff NEXTAUTH_URL is
+  // https (see useSecureCookies above — the name prefix and the Secure
+  // flag are ALWAYS derived from the same scheme check).
+  cookies: {
+    sessionToken: {
+      name: `${useSecureCookies ? "__Secure-" : ""}next-auth.session-token`,
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: useSecureCookies,
+        path: "/",
+      },
+    },
+  },
   pages: {
     signIn: "/login",
   },
   providers,
+  events: {
+    // Audit-log session end. login_failed/account_locked are recorded in
+    // authorize() where the user document is reachable.
+    async signOut({ token }) {
+      const userId = token?.userId ? String(token.userId) : "";
+      if (!userId) return;
+      await logAudit(userId, "sign_out", {});
+    },
+  },
   callbacks: {
     // Google sign-in is gated: only emails that already exist as CloudUnify
     // users may log in. We also replace the Google `sub` with the Mongo

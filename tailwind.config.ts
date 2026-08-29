@@ -70,7 +70,8 @@ const config: Config = {
   			provider: {
   				aws: 'hsl(var(--provider-aws-hsl) / <alpha-value>)',
   				gcp: 'hsl(var(--provider-gcp-hsl) / <alpha-value>)',
-  				azure: 'hsl(var(--provider-azure-hsl) / <alpha-value>)'
+  				azure: 'hsl(var(--provider-azure-hsl) / <alpha-value>)',
+  				k8s: 'hsl(var(--provider-k8s-hsl) / <alpha-value>)'
   			}
   		},
   		fontFamily: {

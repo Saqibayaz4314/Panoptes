@@ -5,6 +5,8 @@ import {
   decryptJSON,
   encryptJSON,
   loadEncryptionKey,
+  loadEncryptionKeys,
+  reEncryptIfNeeded,
 } from "../crypto";
 
 function freshKey(): string {
@@ -118,5 +120,106 @@ describe("crypto vault (AES-256-GCM)", () => {
     expect(() => decryptJSON("not-encrypted")).toThrow(/Invalid ciphertext format/);
     expect(() => decryptJSON("enc:v2:aaa:bbb:ccc")).toThrow(/Invalid ciphertext format/);
     expect(() => decryptJSON("enc:v1:aaa")).toThrow(/Invalid ciphertext format/);
+  });
+});
+
+describe("crypto vault — key rotation", () => {
+  beforeEach(() => {
+    __resetKeyCacheForTests();
+    // Isolate from any ambient env values.
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEYS", "");
+    vi.stubEnv("PREVIOUS_CREDENTIAL_ENCRYPTION_KEY", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    __resetKeyCacheForTests();
+  });
+
+  /** Encrypt `payload` under a single OLD key, as before a rotation. */
+  function encryptUnderOldKey(oldKey: string, payload: unknown): string {
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", oldKey);
+    __resetKeyCacheForTests();
+    const ciphertext = encryptJSON(payload);
+    __resetKeyCacheForTests();
+    return ciphertext;
+  }
+
+  it("decrypts ciphertext written under a slot-2 key (CREDENTIAL_ENCRYPTION_KEYS)", () => {
+    const newKey = freshKey();
+    const oldKey = freshKey();
+    const payload = { accessKeyId: "AKIAEXAMPLE", secret: "rotated" };
+
+    const ciphertext = encryptUnderOldKey(oldKey, payload);
+
+    // Rotate: new primary + old key appended in the ordered list.
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", newKey);
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEYS", `${newKey}:${oldKey}`);
+
+    expect(decryptJSON(ciphertext)).toEqual(payload);
+    // Primary is the NEW key — new writes use it.
+    expect(loadEncryptionKey().equals(Buffer.from(newKey, "hex"))).toBe(true);
+  });
+
+  it("decrypts ciphertext written under PREVIOUS_CREDENTIAL_ENCRYPTION_KEY", () => {
+    const newKey = freshKey();
+    const oldKey = freshKey();
+    const payload = { provider: "aws", rotated: true };
+
+    const ciphertext = encryptUnderOldKey(oldKey, payload);
+
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", newKey);
+    vi.stubEnv("PREVIOUS_CREDENTIAL_ENCRYPTION_KEY", oldKey);
+
+    expect(decryptJSON(ciphertext)).toEqual(payload);
+  });
+
+  it("still fails when no configured key matches", () => {
+    const oldKey = freshKey();
+    const ciphertext = encryptUnderOldKey(oldKey, { a: 1 });
+
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", freshKey()); // unrelated key
+    expect(() => decryptJSON(ciphertext)).toThrow(/[Dd]ecryption failed|tampered/);
+  });
+
+  it("reEncryptIfNeeded returns primary-key ciphertext unchanged", () => {
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", freshKey());
+    const ciphertext = encryptJSON({ a: 1 });
+    expect(reEncryptIfNeeded(ciphertext)).toBe(ciphertext);
+  });
+
+  it("reEncryptIfNeeded re-encrypts retired-key ciphertext with the primary", () => {
+    const newKey = freshKey();
+    const oldKey = freshKey();
+    const payload = { secret: "rotate-me" };
+
+    const oldCiphertext = encryptUnderOldKey(oldKey, payload);
+
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", newKey);
+    vi.stubEnv("PREVIOUS_CREDENTIAL_ENCRYPTION_KEY", oldKey);
+
+    const rotated = reEncryptIfNeeded(oldCiphertext);
+    expect(rotated).not.toBe(oldCiphertext);
+    expect(rotated).toMatch(/^enc:v1:/);
+    expect(decryptJSON(rotated)).toEqual(payload);
+
+    // The rotated copy must be primary-key ciphertext: drop the old key,
+    // and it still decrypts.
+    vi.stubEnv("PREVIOUS_CREDENTIAL_ENCRYPTION_KEY", "");
+    __resetKeyCacheForTests();
+    expect(decryptJSON(rotated)).toEqual(payload);
+  });
+
+  it("builds an ordered, deduplicated key list", () => {
+    const newKey = freshKey();
+    const oldKey = freshKey();
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEY", newKey);
+    // Duplicate the primary inside the list and append the old key.
+    vi.stubEnv("CREDENTIAL_ENCRYPTION_KEYS", `${newKey}:${newKey}:${oldKey}`);
+
+    const keys = loadEncryptionKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[0].equals(Buffer.from(newKey, "hex"))).toBe(true);
+    expect(keys[1].equals(Buffer.from(oldKey, "hex"))).toBe(true);
   });
 });

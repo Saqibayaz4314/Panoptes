@@ -23,6 +23,8 @@ import CostRecord from "@/models/CostRecord";
 import Resource from "@/models/Resource";
 import VmSchedule from "@/models/VmSchedule";
 import { evaluateBudgetAlerts } from "@/lib/alerts/evaluator";
+import { detectAnomaliesForAccount } from "@/lib/ai/anomaly";
+import { redact } from "@/lib/redact";
 
 /** Result of syncing a single account. */
 export interface SyncSummary {
@@ -175,7 +177,8 @@ export function buildCostUpserts(
   }));
 }
 
-async function bulkWriteChunks(
+/** Write upsert ops in bounded bulkWrite batches (shared with the k8s sync). */
+export async function bulkWriteChunks(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   model: mongoose.Model<any>,
   ops: UpsertOp[]
@@ -183,6 +186,35 @@ async function bulkWriteChunks(
   if (ops.length === 0) return;
   for (let i = 0; i < ops.length; i += BULK_CHUNK) {
     await model.bulkWrite(ops.slice(i, i + BULK_CHUNK), { ordered: false });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Best-effort cost fetch (pure wrapper — unit-tested without Mongo)
+// ---------------------------------------------------------------------------
+
+/**
+ * Cost fetching is BEST-EFFORT: `listCosts()` failing (e.g. an IAM user
+ * without `ce:GetCostAndUsage`, Cost Explorer disabled, or a billing API
+ * outage) must NEVER brick the whole account sync — VMs and storage still
+ * work and stay "connected". On failure the sync continues with ZERO cost
+ * records; the budget-alert/anomaly hooks still run, they just see no new
+ * cost data. Genuine credential failures are still caught by the VM /
+ * storage paths, which keep the authFailure/reauth_required handling.
+ */
+export async function fetchCostsBestEffort(
+  listCosts: (months: number) => Promise<CostEntry[]>,
+  accountLabel: string
+): Promise<CostEntry[]> {
+  try {
+    return await listCosts(COST_MONTHS);
+  } catch (err) {
+    // Provider errors can embed credentials/endpoints — redact before log.
+    console.warn(
+      `[sync] cost fetch failed for account "${accountLabel}" — continuing ` +
+        `without cost data: ${redact(err instanceof Error ? err.message : String(err))}`
+    );
+    return [];
   }
 }
 
@@ -301,11 +333,16 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     const providerClient = getProvider(account);
 
     // Pull all three views in parallel; the mock provider fans regions out
-    // internally, and live providers may do the same in future.
+    // internally, and live providers may do the same in future. Cost
+    // fetching is best-effort (see fetchCostsBestEffort): a billing API
+    // failure must not fail the resource sync.
     const [vms, storages, costs] = await Promise.all([
       providerClient.listVMs(),
       providerClient.listStorage(),
-      providerClient.listCosts(COST_MONTHS),
+      fetchCostsBestEffort(
+        (months) => providerClient.listCosts(months),
+        base.label
+      ),
     ]);
 
     await bulkWriteChunks(
@@ -347,6 +384,17 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     // owner. The evaluator never throws, so this can't fail the sync.
     await evaluateBudgetAlerts(String(account.userId));
 
+    // Cost anomaly pass over the freshly synced cost records. Wrapped so a
+    // detection failure can NEVER fail the sync itself.
+    try {
+      await detectAnomaliesForAccount(String(account._id));
+    } catch (err) {
+      console.error(
+        `[sync] anomaly detection failed for account ${account._id} (ignored):`,
+        redact(err)
+      );
+    }
+
     return {
       ...base,
       ok: true,
@@ -357,7 +405,9 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     };
   } catch (err) {
     const authFailure = isAuthError(err);
-    const message = err instanceof Error ? err.message : String(err);
+    // Provider errors can embed credentials/endpoints — redact before the
+    // message travels anywhere (logs, thrown error, API response).
+    const message = redact(err instanceof Error ? err.message : String(err));
 
     // Mark the account so the UI + scheduler react, but never leak the
     // failure into the caller's stack without context.
@@ -369,7 +419,7 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     } catch (markErr) {
       console.error(
         `[sync] failed to mark account ${base.accountId} status:`,
-        markErr
+        redact(markErr)
       );
     }
 
@@ -416,7 +466,7 @@ export async function syncAll(): Promise<SyncAllReport> {
           return await syncAccount(String(account._id));
         } catch (err) {
           const e = err as Error & { authFailure?: boolean };
-          console.error(`[sync] account ${account._id}: ${e.message}`);
+          console.error(`[sync] account ${account._id}: ${redact(e.message)}`);
           return {
             accountId: String(account._id),
             label: "",

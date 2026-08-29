@@ -16,8 +16,9 @@ interface StatCardProps {
   value: ReactNode;
   icon?: ReactNode;
   trend?: StatCardTrend;
-  /** "cost" renders the amber billing accent; "primary" uses the teal accent. */
-  variant?: "default" | "cost" | "primary";
+  /** "cost" renders the amber billing accent; "primary" uses the teal accent;
+   * "error" uses the red alert accent (security findings, failing states). */
+  variant?: "default" | "cost" | "primary" | "error";
   /** Optional small caption under the value, e.g. "vs last month". */
   hint?: string;
   className?: string;
@@ -38,6 +39,11 @@ const VARIANT_STYLES = {
     card: "border-accent-primary/25",
     value: "text-accent-primary",
     iconWrap: "border-accent-primary/25 bg-accent-primary/10 text-accent-primary",
+  },
+  error: {
+    card: "border-accent-error/25",
+    value: "text-accent-error",
+    iconWrap: "border-accent-error/25 bg-accent-error/10 text-accent-error",
   },
 } as const;
 
@@ -71,7 +77,11 @@ export default function StatCard({
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute -right-10 -top-10 h-24 w-24 rounded-full blur-2xl",
-            variant === "cost" ? "bg-accent-cost/10" : "bg-accent-primary/10"
+            variant === "cost"
+              ? "bg-accent-cost/10"
+              : variant === "error"
+                ? "bg-accent-error/10"
+                : "bg-accent-primary/10"
           )}
         />
       ) : null}
