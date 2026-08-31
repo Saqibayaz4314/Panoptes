@@ -43,7 +43,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     // Ownership check only — syncK8sCluster re-loads the doc with
     // +encryptedKubeconfig itself.
-    const doc = await K8sCluster.findOne({ _id: id, userId: session.userId });
+    const doc = await K8sCluster.findOne({ _id: id, organizationId: session.organizationId });
     if (!doc) {
       return NextResponse.json({ error: "Cluster not found" }, { status: 404 });
     }

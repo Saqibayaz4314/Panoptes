@@ -120,6 +120,7 @@ const providers: NextAuthOptions["providers"] = [
         name: user.name,
         email: user.email,
         role: user.role,
+        organizationId: String(user.organizationId),
       };
     },
   }),
@@ -202,6 +203,7 @@ export const authOptions: NextAuthOptions = {
         }
         user.id = String(dbUser._id);
         user.role = dbUser.role;
+        user.organizationId = String(dbUser.organizationId);
         return true;
       } catch (err) {
         console.error("[auth] Google sign-in DB lookup failed:", err);
@@ -209,32 +211,38 @@ export const authOptions: NextAuthOptions = {
       }
     },
     async jwt({ token, user }) {
-      // On sign-in, propagate identity + role into the JWT.
+      // On sign-in, propagate identity + role + tenant into the JWT.
       if (user) {
         token.userId = user.id;
         token.role = (user.role ?? "viewer") as UserRole;
+        token.organizationId = user.organizationId;
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         session.user.userId = token.userId ?? "";
+        session.user.organizationId = token.organizationId ?? "";
         session.user.role = token.role ?? "viewer";
 
-        // JWTs live up to 7 days — refresh role from the DB so demotions /
-        // promotions take effect without waiting for re-login. One cheap
-        // projected findById per session resolution.
+        // JWTs live up to 7 days — refresh role + org from the DB so
+        // demotions / promotions (and, defensively, a re-homed org) take
+        // effect without waiting for re-login. One cheap projected findById
+        // per session resolution.
         if (token.userId) {
           try {
             await connectDB();
             const dbUser = await User.findById(token.userId)
-              .select("role")
+              .select("role organizationId")
               .lean();
             if (!dbUser) {
               // User deleted — invalidate: requireSession rejects empty userId.
               session.user.userId = "";
             } else {
               session.user.role = dbUser.role;
+              session.user.organizationId = dbUser.organizationId
+                ? String(dbUser.organizationId)
+                : "";
             }
           } catch (err) {
             // DB hiccup — fall back to the (possibly stale) JWT role rather

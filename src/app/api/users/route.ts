@@ -1,13 +1,14 @@
 /**
- * GET /api/users — admin-only directory of team members.
- * Viewers receive 403; the server is the source of truth for RBAC.
+ * GET /api/users — owner/admin-only directory of the organization's members.
+ * Members and viewers receive 403; the server is the source of truth for RBAC.
+ * Scoped to the caller's organization — never lists members of other tenants.
  */
 
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import {
-  AuthApiError,
   requireSession,
+  requireManageMembers,
   toAuthErrorResponse,
 } from "@/lib/session";
 import User from "@/models/User";
@@ -15,13 +16,11 @@ import User from "@/models/User";
 export async function GET() {
   try {
     const session = await requireSession();
-    if (session.role !== "admin") {
-      throw new AuthApiError("Admin access required", 403);
-    }
+    requireManageMembers(session);
 
     await connectDB();
 
-    const users = await User.find({})
+    const users = await User.find({ organizationId: session.organizationId })
       .sort({ createdAt: 1 })
       .lean();
 

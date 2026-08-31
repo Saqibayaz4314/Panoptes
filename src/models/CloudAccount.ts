@@ -20,6 +20,16 @@ export type CloudAccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 const cloudAccountSchema = new Schema(
   {
+    // Tenant that owns this account — the scoping key for ALL queries
+    // (Phase 3 multi-tenancy). Every member of the org shares its accounts.
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      index: true,
+    },
+    // The user who CONNECTED the account. Retained for the audit trail /
+    // "added by" display — it is NOT the access-control boundary anymore.
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     provider: { type: String, enum: CLOUD_PROVIDERS, required: true },
     label: { type: String, required: true, trim: true, maxlength: 120 },
@@ -33,7 +43,7 @@ const cloudAccountSchema = new Schema(
   { versionKey: false }
 );
 
-cloudAccountSchema.index({ userId: 1 });
+cloudAccountSchema.index({ organizationId: 1 });
 cloudAccountSchema.index({ status: 1, lastSyncedAt: 1 });
 
 export type CloudAccountDoc = InferSchemaType<typeof cloudAccountSchema>;

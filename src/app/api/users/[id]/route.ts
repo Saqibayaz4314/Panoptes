@@ -1,10 +1,15 @@
 /**
- * PATCH /api/users/[id] — admin-only role change for a team member.
+ * PATCH /api/users/[id] — owner/admin role change for a member of the SAME
+ * organization.
  *
  * Rules:
- *  - Admins only (viewers get 403).
- *  - An admin cannot change their OWN role (protects against accidental
- *    self-demotion, which would leave the workspace without an admin).
+ *  - Owner/admin only (members and viewers get 403).
+ *  - The target must belong to the caller's organization (cross-tenant ids
+ *    surface as 404 — never reveal that another tenant's user exists).
+ *  - Assignable roles are admin, member, viewer. The "owner" role is never
+ *    assigned or changed here — ownership transfer is a separate, deliberate
+ *    flow, so the org can never be accidentally left without an owner.
+ *  - You cannot change your OWN role (guards against self-demotion).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -12,8 +17,8 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import {
-  AuthApiError,
   requireSession,
+  requireManageMembers,
   toAuthErrorResponse,
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
@@ -23,14 +28,17 @@ import {
   readJsonBody,
   toHttpErrorResponse,
 } from "@/lib/http";
-import User, { ROLES } from "@/models/User";
+import User from "@/models/User";
 
 interface RouteContext {
   params: { id: string };
 }
 
+/** Roles assignable via this endpoint — "owner" is deliberately excluded. */
+const ASSIGNABLE_ROLES = ["admin", "member", "viewer"] as const;
+
 const patchUserSchema = z.object({
-  role: z.enum(ROLES),
+  role: z.enum(ASSIGNABLE_ROLES),
 });
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
@@ -40,9 +48,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
-    if (session.role !== "admin") {
-      throw new AuthApiError("Admin access required", 403);
-    }
+    requireManageMembers(session);
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
@@ -55,7 +61,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     const parsed = patchUserSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "role must be one of: admin, viewer" },
+        { error: "role must be one of: admin, member, viewer" },
         { status: 400 }
       );
     }
@@ -75,8 +81,18 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     await connectDB();
 
     const user = await User.findById(id);
-    if (!user) {
+    // Tenant isolation: the target must be a member of the caller's org.
+    // A foreign id gets the same 404 as a missing one — no existence leak.
+    if (!user || String(user.organizationId) !== session.organizationId) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    // The organization owner's role is immutable here (transfer is separate).
+    if (user.role === "owner") {
+      return NextResponse.json(
+        { error: "The organization owner's role cannot be changed." },
+        { status: 400 }
+      );
     }
 
     const previousRole = user.role;

@@ -1,10 +1,12 @@
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 import { authOptions } from "@/lib/auth";
-import type { UserRole } from "@/models/User";
+import { MEMBER_MANAGER_ROLES, type UserRole } from "@/lib/roles";
 
 export interface SessionUser {
   userId: string;
+  /** Tenant the user belongs to — the scoping key for ALL data queries. */
+  organizationId: string;
   role: UserRole;
   email: string;
 }
@@ -26,6 +28,10 @@ export class AuthApiError extends Error {
 /**
  * Resolve the current session for an API route. Throws AuthApiError(401)
  * when no authenticated session exists. Explicit helper — no middleware magic.
+ *
+ * A session with no `organizationId` is rejected: this only happens for
+ * accounts created before the Phase 3 multi-tenancy migration. Running
+ * scripts/migrate-add-organizations.ts backfills them.
  */
 export async function requireSession(): Promise<SessionUser> {
   const session = await getServerSession(authOptions);
@@ -34,16 +40,37 @@ export async function requireSession(): Promise<SessionUser> {
     throw new AuthApiError("Authentication required", 401);
   }
 
+  if (!session.user.organizationId) {
+    throw new AuthApiError(
+      "Your account is not linked to an organization. An administrator must " +
+        "run the multi-tenancy migration (migrate-add-organizations).",
+      403
+    );
+  }
+
   return {
     userId: session.user.userId,
+    organizationId: session.user.organizationId,
     role: session.user.role,
     email: session.user.email ?? "",
   };
 }
 
 /**
+ * The tenant filter every data query MUST include. Centralised so routes
+ * scope by organization consistently:
+ *
+ *   const scope = tenantScope(session);
+ *   await CloudAccount.find(scope);
+ *   await CloudAccount.findOne({ _id: id, ...scope });
+ */
+export function tenantScope(session: SessionUser): { organizationId: string } {
+  return { organizationId: session.organizationId };
+}
+
+/**
  * RBAC gate: viewers get read-only access. Throws AuthApiError(403) when a
- * viewer attempts any mutating method.
+ * viewer attempts any mutating method. owner/admin/member may write.
  */
 export function requireWriteAccess(
   session: SessionUser,
@@ -51,11 +78,24 @@ export function requireWriteAccess(
 ): void {
   const m = method.toUpperCase();
   if (session.role === "viewer" && m !== "GET" && m !== "HEAD") {
-    // User-facing message: explain how to recover (ask an admin / sign in
-    // as admin) instead of a bare "read-only" dead end.
+    // User-facing message: explain how to recover (ask an admin) instead of
+    // a bare "read-only" dead end.
     throw new AuthApiError(
-      "Write access requires the admin role. Ask an organization admin to " +
-        "upgrade your account, or sign in with an admin account.",
+      "Write access requires a member, admin, or owner role. Ask an " +
+        "organization admin to upgrade your account.",
+      403
+    );
+  }
+}
+
+/**
+ * RBAC gate for member/organization management (inviting users, changing
+ * roles, revoking invites). Only owner/admin qualify. Throws 403 otherwise.
+ */
+export function requireManageMembers(session: SessionUser): void {
+  if (!(MEMBER_MANAGER_ROLES as readonly string[]).includes(session.role)) {
+    throw new AuthApiError(
+      "Only an organization owner or admin can manage members.",
       403
     );
   }

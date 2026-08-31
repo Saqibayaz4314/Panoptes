@@ -1,7 +1,7 @@
 /**
- * Budget alert evaluator — compares each user alert's threshold against the
- * current calendar-month spend (per provider or overall) computed from
- * cached CostRecord data.
+ * Budget alert evaluator — compares each organization alert's threshold
+ * against the current calendar-month spend (per provider or overall) computed
+ * from cached CostRecord data across ALL of the org's cloud accounts.
  *
  * Rules:
  *  - spend >= threshold and not triggered  → trigger (audit + optional email)
@@ -37,13 +37,13 @@ export function decideAlertState(
   return "none";
 }
 
-/** Current-month spend for a user, optionally scoped to one provider. */
+/** Current-month spend for an organization, optionally scoped to one provider. */
 async function currentMonthSpend(
-  userId: string,
+  organizationId: string,
   provider: string | null
 ): Promise<number> {
   const accounts = await CloudAccount.find({
-    userId,
+    organizationId,
     ...(provider ? { provider } : {}),
   })
     .select("_id")
@@ -71,11 +71,11 @@ export interface EvaluationReport {
 }
 
 /**
- * Evaluate budget alerts — for one user when `userId` is given, otherwise
- * for every configured alert. Never throws.
+ * Evaluate budget alerts — for one organization when `organizationId` is
+ * given, otherwise for every configured alert. Never throws.
  */
 export async function evaluateBudgetAlerts(
-  userId?: string
+  organizationId?: string
 ): Promise<EvaluationReport> {
   const report: EvaluationReport = { evaluated: 0, triggered: 0, recovered: 0 };
 
@@ -83,14 +83,20 @@ export async function evaluateBudgetAlerts(
     await connectDB();
 
     const alerts = await Alert.find(
-      userId ? { userId, type: "budget_threshold" } : { type: "budget_threshold" }
+      organizationId
+        ? { organizationId, type: "budget_threshold" }
+        : { type: "budget_threshold" }
     ).lean();
 
     for (const alert of alerts) {
       report.evaluated += 1;
       try {
+        // Actor for audit/email is the alert's creator; spend spans the org.
         const ownerId = String(alert.userId);
-        const spend = await currentMonthSpend(ownerId, alert.provider ?? null);
+        const spend = await currentMonthSpend(
+          String(alert.organizationId),
+          alert.provider ?? null
+        );
         const decision = decideAlertState(
           spend,
           alert.thresholdAmount,

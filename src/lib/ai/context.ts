@@ -1,10 +1,11 @@
 /**
  * AI context builder — assembles a budgeted plain-text summary of the
- * session user's cloud estate, fed to the LLM alongside the question.
+ * session's organization cloud estate, fed to the LLM alongside the question.
  *
  * Security constraints:
- *  - STRICTLY scoped to the user's own cloud accounts (`cloudAccountId $in`
- *    — the same ownership pattern as /api/dashboard/overview).
+ *  - STRICTLY scoped to the organization's own cloud accounts
+ *    (`cloudAccountId $in` — the same ownership pattern as
+ *    /api/dashboard/overview).
  *  - NEVER credentials (encryptedCredentials is select:false on the model).
  *  - NEVER rawMeta (select:false on Resource) — raw provider payloads can
  *    embed endpoints/tags/secrets and bloat the prompt.
@@ -217,7 +218,7 @@ export function renderContextText(data: AiContextData, now: Date): string {
 }
 
 // ---------------------------------------------------------------------------
-// buildContext — Mongo-side assembly, scoped to ONE user
+// buildContext — Mongo-side assembly, scoped to ONE organization
 // ---------------------------------------------------------------------------
 
 function startOfCurrentMonth(now: Date): Date {
@@ -225,16 +226,16 @@ function startOfCurrentMonth(now: Date): Date {
 }
 
 /**
- * Build the plain-text LLM context for one user. All reads are cached Mongo
- * data scoped to that user's cloud accounts; no live provider calls.
+ * Build the plain-text LLM context for one organization. All reads are cached
+ * Mongo data scoped to that org's cloud accounts; no live provider calls.
  */
-export async function buildContext(userId: string): Promise<string> {
+export async function buildContext(organizationId: string): Promise<string> {
   await connectDB();
   const now = new Date();
 
-  // Ownership root: only this user's accounts may feed the context.
+  // Ownership root: only this organization's accounts may feed the context.
   // (encryptedCredentials is select:false — it cannot leak from here.)
-  const accounts = await CloudAccount.find({ userId })
+  const accounts = await CloudAccount.find({ organizationId })
     .select("_id provider label")
     .lean();
 

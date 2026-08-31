@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
@@ -11,7 +12,10 @@ import {
   readJsonBody,
   toHttpErrorResponse,
 } from "@/lib/http";
+import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
 import User from "@/models/User";
+import Organization from "@/models/Organization";
+import Invitation from "@/models/Invitation";
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
@@ -20,7 +24,37 @@ const registerSchema = z.object({
     .string()
     .min(8, "Password must be at least 8 characters")
     .max(72, "Password is too long"),
+  // New-org signup: optional company name (defaults to "<name>'s Organization").
+  organizationName: z.string().trim().min(2).max(120).optional(),
+  // Join-existing-org signup: the token from an invitation link.
+  inviteToken: z.string().trim().min(10).max(200).optional(),
 });
+
+/**
+ * Create an Organization with a unique slug, retrying the random suffix on the
+ * rare slug collision. `ownerId` is pre-generated so the User can be created
+ * with a matching _id in the caller.
+ */
+async function createOrgWithUniqueSlug(
+  name: string,
+  ownerId: mongoose.Types.ObjectId
+) {
+  const base = slugify(name);
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const slug = `${base}-${slugSuffix()}`;
+    try {
+      return await Organization.create({ name, slug, ownerId });
+    } catch (err) {
+      if ((err as { code?: number }).code === 11000) {
+        lastErr = err;
+        continue; // slug collision — try another suffix
+      }
+      throw err;
+    }
+  }
+  throw lastErr ?? new Error("Could not allocate a unique organization slug");
+}
 
 export async function POST(req: NextRequest) {
   // CSRF defense-in-depth: browsers always send Origin on POST — reject
@@ -60,7 +94,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { name, email, password } = parsed.data;
+  const { name, email, password, organizationName, inviteToken } = parsed.data;
   const normalizedEmail = email.toLowerCase().trim();
 
   try {
@@ -74,24 +108,97 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // First-admin bootstrap: create everyone as viewer first, then promote
-    // the user whose create landed as the very first document. The count
-    // check runs AFTER the insert, so two concurrent first registrations
-    // cannot BOTH see count 0 — worst case (two inserts interleaved before
-    // either count runs) both count >= 2 and neither promotes, which is the
-    // safe direction (manual promotion via the users API is the recovery).
     const passwordHash = await bcrypt.hash(password, 10);
+    // Pre-generate the user _id so a NEW organization can reference it as
+    // ownerId before the user document exists (avoids an orphan-org window).
+    const userId = new mongoose.Types.ObjectId();
+
+    // ── Path A: joining an existing organization via an invitation ──────────
+    if (inviteToken) {
+      const invite = await Invitation.findOne({ token: inviteToken });
+      if (
+        !invite ||
+        invite.acceptedAt ||
+        invite.expiresAt.getTime() < Date.now()
+      ) {
+        return NextResponse.json(
+          { error: "This invitation is invalid or has expired." },
+          { status: 400 }
+        );
+      }
+      if (invite.email !== normalizedEmail) {
+        return NextResponse.json(
+          {
+            error:
+              "This invitation was issued to a different email address.",
+          },
+          { status: 400 }
+        );
+      }
+
+      let user;
+      try {
+        user = await User.create({
+          _id: userId,
+          name,
+          email: normalizedEmail,
+          passwordHash,
+          organizationId: invite.organizationId,
+          role: invite.role,
+        });
+      } catch (err) {
+        if ((err as { code?: number }).code === 11000) {
+          return NextResponse.json(
+            { error: "An account with this email already exists" },
+            { status: 409 }
+          );
+        }
+        throw err;
+      }
+
+      // Consume the invite (best-effort — the account already exists).
+      invite.acceptedAt = new Date();
+      await invite.save().catch(() => undefined);
+
+      await logAudit(String(user._id), "user_registered", {
+        email: normalizedEmail,
+        role: user.role,
+        organizationId: String(invite.organizationId),
+        via: "invitation",
+      });
+
+      return NextResponse.json(
+        {
+          id: String(user._id),
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          organizationId: String(invite.organizationId),
+        },
+        { status: 201 }
+      );
+    }
+
+    // ── Path B: brand-new organization; registrant becomes its owner ────────
+    const org = await createOrgWithUniqueSlug(
+      organizationName?.trim() || defaultOrgName(name),
+      userId
+    );
 
     let user;
     try {
       user = await User.create({
+        _id: userId,
         name,
         email: normalizedEmail,
         passwordHash,
-        role: "viewer",
+        organizationId: org._id,
+        role: "owner",
       });
     } catch (err) {
-      // Unique index race: two concurrent registrations for the same email.
+      // Roll back the just-created org so a failed user insert doesn't leave
+      // an ownerless organization behind.
+      await Organization.deleteOne({ _id: org._id }).catch(() => undefined);
       if ((err as { code?: number }).code === 11000) {
         return NextResponse.json(
           { error: "An account with this email already exists" },
@@ -101,14 +208,11 @@ export async function POST(req: NextRequest) {
       throw err;
     }
 
-    if ((await User.countDocuments()) === 1) {
-      await User.updateOne({ _id: user._id }, { $set: { role: "admin" } });
-      user.role = "admin";
-    }
-
     await logAudit(String(user._id), "user_registered", {
       email: normalizedEmail,
       role: user.role,
+      organizationId: String(org._id),
+      via: "new_organization",
     });
 
     return NextResponse.json(
@@ -117,6 +221,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         email: user.email,
         role: user.role,
+        organizationId: String(org._id),
       },
       { status: 201 }
     );

@@ -2,8 +2,8 @@
  * DELETE /api/k8s-clusters/[id] — disconnect a cluster + cascade its
  * cached resources (nodes/pods/cluster record).
  *
- * Ownership via userId; non-owned/unknown ids answer 404 (never 403) so
- * existence of other users' clusters isn't leaked.
+ * Tenant-scoped via organizationId; non-owned/unknown ids answer 404 (never
+ * 403) so existence of other organizations' clusters isn't leaked.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -49,7 +49,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Cluster not found" }, { status: 404 });
     }
 
-    const doc = await K8sCluster.findOne({ _id: id, userId: session.userId });
+    const doc = await K8sCluster.findOne({ _id: id, organizationId: session.organizationId });
     if (!doc) {
       return NextResponse.json({ error: "Cluster not found" }, { status: 404 });
     }

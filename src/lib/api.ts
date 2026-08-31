@@ -3,6 +3,8 @@
  * All dashboard data flows through these endpoints — never live cloud calls.
  */
 
+import { isRole, type UserRole } from "@/lib/roles";
+
 export type CloudProvider = "aws" | "gcp" | "azure" | "k8s";
 export type ResourceType =
   | "vm"
@@ -434,19 +436,28 @@ export async function apiDelete<T>(path: string, twoFactorCode?: string): Promis
 export interface ClientSessionUser {
   name?: string | null;
   email?: string | null;
-  role?: "admin" | "viewer";
+  role?: UserRole;
   userId?: string;
+  /** Tenant the user belongs to — present for every post-migration account. */
+  organizationId?: string;
 }
 
 export interface ClientSession {
   user?: ClientSessionUser;
 }
 
-/** Resolve the current user's role from the NextAuth session endpoint. */
-export async function getSessionRole(): Promise<"admin" | "viewer" | null> {
+/**
+ * Resolve the current user's role from the NextAuth session endpoint.
+ *
+ * Callers must gate write UI with `canWrite(role)` — NOT `role === "admin"`.
+ * There are four roles now (owner/admin/member/viewer) and an equality check
+ * would hide write controls from owners and members.
+ */
+export async function getSessionRole(): Promise<UserRole | null> {
   try {
     const session = await apiGet<ClientSession>("/api/auth/session");
-    return session?.user?.role ?? null;
+    const role = session?.user?.role;
+    return isRole(role) ? role : null;
   } catch {
     return null;
   }

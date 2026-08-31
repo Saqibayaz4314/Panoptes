@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { apiGet, getSessionRole } from "@/lib/api";
+import { canWrite as roleCanWrite, isReadOnly, type RoleState } from "@/lib/roles";
 import { cn, formatCurrency, formatRelativeTime } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
@@ -382,7 +383,7 @@ function AlertRow({
 // ---------------------------------------------------------------------------
 
 export default function AlertsPage() {
-  const [role, setRole] = React.useState<"admin" | "viewer" | null | "loading">("loading");
+  const [role, setRole] = React.useState<RoleState>("loading");
   const [alerts, setAlerts] = React.useState<AlertItem[] | null>(null);
   const [summary, setSummary] = React.useState<SummaryResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -398,7 +399,7 @@ export default function AlertsPage() {
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState<AlertItem | null>(null);
 
-  const canWrite = role === "admin";
+  const canWrite = roleCanWrite(role);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -529,7 +530,7 @@ export default function AlertsPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          {role === "viewer" ? (
+          {isReadOnly(role) ? (
             <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
               Read-only access
             </p>

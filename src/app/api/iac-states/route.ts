@@ -57,7 +57,7 @@ export async function GET() {
 
     // Ownership root: states are only visible through the user's accounts
     // (same pattern as the overview route).
-    const accounts = await CloudAccount.find({ userId: session.userId })
+    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("_id label provider isMock")
       .lean();
     const accountIds = accounts.map((a) => a._id);
@@ -195,7 +195,7 @@ export async function POST(req: NextRequest) {
     // Ownership: never reveal foreign accounts exist.
     const account = await CloudAccount.findOne({
       _id: cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     })
       .select("label provider")
       .lean();
@@ -225,6 +225,7 @@ export async function POST(req: NextRequest) {
       .digest("hex");
 
     const doc = await IacState.create({
+      organizationId: session.organizationId,
       cloudAccountId,
       sourceLabel,
       encryptedRawState,

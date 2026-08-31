@@ -380,9 +380,9 @@ async function runSync(accountId: string): Promise<SyncSummary> {
       { $set: { lastSyncedAt: finishedAt, status: "connected" } }
     );
 
-    // Fresh cost data landed — re-check budget alerts for the account
-    // owner. The evaluator never throws, so this can't fail the sync.
-    await evaluateBudgetAlerts(String(account.userId));
+    // Fresh cost data landed — re-check budget alerts for the account's
+    // organization. The evaluator never throws, so this can't fail the sync.
+    await evaluateBudgetAlerts(String(account.organizationId));
 
     // Cost anomaly pass over the freshly synced cost records. Wrapped so a
     // detection failure can NEVER fail the sync itself.

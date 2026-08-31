@@ -12,6 +12,13 @@ import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "m
  */
 const iacStateSchema = new Schema(
   {
+    // Tenant that owns this state snapshot (Phase 3 multi-tenancy).
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      index: true,
+    },
     cloudAccountId: {
       type: Schema.Types.ObjectId,
       ref: "CloudAccount",

@@ -3,8 +3,8 @@
  *
  * Flow (spec §5 — actions go live, reads stay cached):
  *  1. requireSession → 401; requireWriteAccess → viewers get 403.
- *  2. Load the cached Resource; ownership via its cloud account (404,
- *     never 403, so existence of other users' resources isn't leaked).
+ *  2. Load the cached Resource; ownership via its cloud account's org (404,
+ *     never 403, so existence of other tenants' resources isn't leaked).
  *  3. Call the live provider SDK through the provider registry.
  *  4. Optimistically update the cached status in Mongo.
  *  5. Write an audit-log entry.
@@ -75,11 +75,11 @@ export async function handleVmAction(
       );
     }
 
-    // Ownership: the resource's cloud account must belong to this user.
+    // Ownership: the resource's cloud account must belong to this org.
     // +encryptedCredentials is required for live (non-mock) providers.
     const account = await CloudAccount.findOne({
       _id: resource.cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     }).select("+encryptedCredentials");
     if (!account) {
       return NextResponse.json({ error: "Resource not found" }, { status: 404 });

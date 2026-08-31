@@ -6,6 +6,14 @@ export type AlertType = (typeof ALERT_TYPES)[number];
 
 const alertSchema = new Schema(
   {
+    // Tenant that owns this alert (Phase 3 multi-tenancy).
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      index: true,
+    },
+    // The user who created the alert AND is notified when it triggers.
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     type: { type: String, enum: ALERT_TYPES, required: true },
     thresholdAmount: { type: Number, required: true },
@@ -18,7 +26,7 @@ const alertSchema = new Schema(
   { versionKey: false }
 );
 
-alertSchema.index({ userId: 1, triggered: 1 });
+alertSchema.index({ organizationId: 1, triggered: 1 });
 
 export type AlertDoc = InferSchemaType<typeof alertSchema>;
 export type AlertHydrated = HydratedDocument<AlertDoc>;

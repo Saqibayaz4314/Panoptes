@@ -126,12 +126,12 @@ export async function GET(req: NextRequest) {
     // Ownership: pre-fetch the user's account + cluster ids, then filter
     // by them. Cloud resources (vm/storage) are owned via cloudAccountId;
     // kubernetes resources (k8s-*) via k8sClusterId.
-    const accounts = await CloudAccount.find({ userId: session.userId })
+    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("_id")
       .lean();
     const accountIds = accounts.map((a) => a._id);
 
-    const clusters = await K8sCluster.find({ userId: session.userId })
+    const clusters = await K8sCluster.find({ organizationId: session.organizationId })
       .select("_id")
       .lean();
     const clusterIds = clusters.map((c) => c._id);

@@ -1,6 +1,6 @@
 /**
  * /api/alerts — budget alert configuration.
- * GET  → list the current user's alerts (read for all roles).
+ * GET  → list the organization's alerts (read for all roles).
  * POST → create a budget alert (admins only — viewers get 403).
  */
 
@@ -34,7 +34,7 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
-    const alerts = await Alert.find({ userId: session.userId })
+    const alerts = await Alert.find({ organizationId: session.organizationId })
       .sort({ createdAt: -1 })
       .lean();
 
@@ -89,6 +89,7 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
     const doc = await Alert.create({
+      organizationId: session.organizationId,
       userId: session.userId,
       type: "budget_threshold",
       thresholdAmount,

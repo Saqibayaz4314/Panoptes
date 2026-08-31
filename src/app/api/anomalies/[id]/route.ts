@@ -76,10 +76,10 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Anomaly not found" }, { status: 404 });
     }
 
-    // Ownership: the anomaly's account must belong to the session user.
+    // Ownership: the anomaly's account must belong to the session's org.
     const owned = await CloudAccount.exists({
       _id: doc.cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     });
     if (!owned) {
       // Same 404 as a missing doc — never reveal foreign anomalies exist.

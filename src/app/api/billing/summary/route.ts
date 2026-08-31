@@ -23,7 +23,7 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
-    const accounts = await CloudAccount.find({ userId: session.userId })
+    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("_id")
       .lean();
     const accountIds = accounts.map((a) => a._id);

@@ -50,10 +50,10 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "State not found" }, { status: 404 });
     }
 
-    // Ownership: the state's account must belong to the session user.
+    // Ownership: the state's account must belong to the session's org.
     const owned = await CloudAccount.exists({
       _id: state.cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     });
     if (!owned) {
       // Same 404 as a missing doc — never reveal foreign states exist.

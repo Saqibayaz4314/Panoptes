@@ -1,6 +1,6 @@
 /**
- * /api/alerts/[id] — update or delete one of the user's budget alerts.
- * Ownership-scoped: foreign/invalid ids surface as 404 (no existence leaks).
+ * /api/alerts/[id] — update or delete one of the organization's budget alerts.
+ * Tenant-scoped: ids outside the caller's org surface as 404 (no existence leaks).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -29,9 +29,9 @@ interface RouteContext {
   params: { id: string };
 }
 
-async function findOwnedAlert(id: string, userId: string) {
+async function findOwnedAlert(id: string, organizationId: string) {
   if (!mongoose.isValidObjectId(id)) return null;
-  return Alert.findOne({ _id: id, userId });
+  return Alert.findOne({ _id: id, organizationId });
 }
 
 // ---------------------------------------------------------------------------
@@ -89,7 +89,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
 
     await connectDB();
-    const doc = await findOwnedAlert(context.params.id, session.userId);
+    const doc = await findOwnedAlert(context.params.id, session.organizationId);
     if (!doc) {
       return NextResponse.json({ error: "Alert not found" }, { status: 404 });
     }
@@ -152,7 +152,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     requireWriteAccess(session, "DELETE");
 
     await connectDB();
-    const doc = await findOwnedAlert(context.params.id, session.userId);
+    const doc = await findOwnedAlert(context.params.id, session.organizationId);
     if (!doc) {
       return NextResponse.json({ error: "Alert not found" }, { status: 404 });
     }

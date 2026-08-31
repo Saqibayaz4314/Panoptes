@@ -1,7 +1,7 @@
 /**
  * POST /api/security/scan — manual security re-scan trigger (Phase 2
  * Module D). Scans one owned account when {accountId} is provided,
- * otherwise every account of the session user.
+ * otherwise every account in the session's organization.
  *
  * Hardening: same-origin guard, write-access gate (viewers get 403),
  * 64 KB body cap, rate limit 2/min/account (S0 §4), audit-logged.
@@ -28,7 +28,7 @@ import {
 import CloudAccount from "@/models/CloudAccount";
 import {
   scanAccountSecurity,
-  scanUserAccounts,
+  scanOrgAccounts,
 } from "@/lib/sync/securityScan";
 
 export const dynamic = "force-dynamic";
@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
       // Ownership: never reveal foreign accounts exist.
       const account = await CloudAccount.findOne({
         _id: accountId,
-        userId: session.userId,
+        organizationId: session.organizationId,
       }).lean();
       if (!account) {
         return NextResponse.json(
@@ -128,8 +128,8 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Whole-user scan: throttle per user (covers every account at once).
-    const rl = rateLimit(`security-scan:user:${session.userId}:${ip}`, 2, 60_000);
+    // Whole-org scan: throttle per org (covers every account at once).
+    const rl = rateLimit(`security-scan:org:${session.organizationId}:${ip}`, 2, 60_000);
     if (rl.limited) {
       return NextResponse.json(
         { error: "Too many scan requests — try again shortly" },
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const report = await scanUserAccounts(session.userId);
+    const report = await scanOrgAccounts(session.organizationId);
     await logAudit(session.userId, "security_scan_manual", {
       scope: "all-accounts",
       accounts: report.accounts,

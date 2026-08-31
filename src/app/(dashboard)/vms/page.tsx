@@ -18,6 +18,7 @@ import {
   type ScheduleItem,
   type ScheduleListResponse,
 } from "@/lib/api";
+import { canWrite as roleCanWrite, isReadOnly, isRole, type RoleState } from "@/lib/roles";
 import ResourceTable from "@/components/ResourceTable";
 import SkeletonLoader from "@/components/SkeletonLoader";
 
@@ -42,9 +43,7 @@ function VmsTable({ canWrite, schedules, onSchedulesChanged }: VmsTableProps) {
 }
 
 export default function VmsPage() {
-  const [role, setRole] = React.useState<"admin" | "viewer" | null | "loading">(
-    "loading"
-  );
+  const [role, setRole] = React.useState<RoleState>("loading");
   const [schedules, setSchedules] = React.useState<
     Record<string, ScheduleItem | undefined>
   >({});
@@ -75,7 +74,7 @@ export default function VmsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (role === "admin" || role === "viewer") {
+    if (isRole(role)) {
       void refreshSchedules();
     }
   }, [role, refreshSchedules]);
@@ -93,7 +92,7 @@ export default function VmsPage() {
             against the provider.
           </p>
         </div>
-        {role === "viewer" ? (
+        {isReadOnly(role) ? (
           <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
             Read-only access
           </p>
@@ -104,7 +103,7 @@ export default function VmsPage() {
         <SkeletonLoader variant="table" count={8} />
       ) : (
         <VmsTable
-          canWrite={role === "admin"}
+          canWrite={roleCanWrite(role)}
           schedules={schedules}
           onSchedulesChanged={() => void refreshSchedules()}
         />

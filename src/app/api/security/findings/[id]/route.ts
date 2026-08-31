@@ -78,10 +78,10 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Finding not found" }, { status: 404 });
     }
 
-    // Ownership: the finding's account must belong to the session user.
+    // Ownership: the finding's account must belong to the session's org.
     const owned = await CloudAccount.exists({
       _id: doc.cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     });
     if (!owned) {
       // Same 404 as a missing doc — never reveal foreign findings exist.

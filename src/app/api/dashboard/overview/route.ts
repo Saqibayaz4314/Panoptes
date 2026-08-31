@@ -25,12 +25,12 @@ export async function GET() {
 
     // The user's cloud accounts + k8s clusters drive every ownership
     // filter below.
-    const accounts = await CloudAccount.find({ userId: session.userId })
+    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("_id status lastSyncedAt")
       .lean();
     const accountIds = accounts.map((a) => a._id);
 
-    const k8sClusters = await K8sCluster.find({ userId: session.userId })
+    const k8sClusters = await K8sCluster.find({ organizationId: session.organizationId })
       .select("_id")
       .lean();
     const clusterIds = k8sClusters.map((c) => c._id);
@@ -163,7 +163,7 @@ export async function GET() {
           .limit(10)
           .populate("userId", "name")
           .lean(),
-        Alert.find({ userId: session.userId, triggered: true })
+        Alert.find({ organizationId: session.organizationId, triggered: true })
           .sort({ triggeredAt: -1 })
           .lean(),
         // Count of unreviewed cost anomalies across the user's accounts

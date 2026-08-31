@@ -1,10 +1,10 @@
 /**
  * POST /api/ai/query — natural-language cost questions answered from the
- * user's own cached cloud data via Groq (OpenAI-compatible).
+ * organization's own cached cloud data via Groq (OpenAI-compatible).
  *
  * Hardening chain: CSRF same-origin guard → session → body-size cap →
  * zod validation → config gate (503) → per-user rate limit (10/min) →
- * scoped context → LLM. Query logging is fire-and-forget.
+ * org-scoped context → LLM. Query logging is fire-and-forget.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     }
 
     await connectDB();
-    const contextText = await buildContext(session.userId);
+    const contextText = await buildContext(session.organizationId);
     const answer = await answerCostQuestion(
       contextText,
       parsed.data.question

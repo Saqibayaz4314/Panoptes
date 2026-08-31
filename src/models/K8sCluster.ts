@@ -20,6 +20,14 @@ export type K8sClusterStatus = (typeof K8S_CLUSTER_STATUSES)[number];
 
 const k8sClusterSchema = new Schema(
   {
+    // Tenant that owns this cluster (Phase 3 multi-tenancy).
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      index: true,
+    },
+    // The user who connected the cluster — audit/"added by" only.
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     name: { type: String, required: true, trim: true, maxlength: 120 },
     provider: { type: String, enum: K8S_CLUSTER_PROVIDERS, required: true },
@@ -35,9 +43,9 @@ const k8sClusterSchema = new Schema(
   { versionKey: false }
 );
 
-// One cluster name per user.
-k8sClusterSchema.index({ userId: 1, name: 1 }, { unique: true });
-k8sClusterSchema.index({ userId: 1, status: 1 });
+// One cluster name per ORGANIZATION (was per-user in Phase 1/2).
+k8sClusterSchema.index({ organizationId: 1, name: 1 }, { unique: true });
+k8sClusterSchema.index({ organizationId: 1, status: 1 });
 
 export type K8sClusterDoc = InferSchemaType<typeof k8sClusterSchema>;
 export type K8sClusterHydrated = HydratedDocument<K8sClusterDoc>;

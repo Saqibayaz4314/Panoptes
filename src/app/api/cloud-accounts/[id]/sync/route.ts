@@ -46,7 +46,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     // Ownership check only — syncAccount re-loads the doc with
     // +encryptedCredentials itself.
-    const doc = await CloudAccount.findOne({ _id: id, userId: session.userId });
+    const doc = await CloudAccount.findOne({ _id: id, organizationId: session.organizationId });
     if (!doc) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 });
     }

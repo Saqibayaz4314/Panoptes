@@ -1,22 +1,82 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+/**
+ * /register — two distinct signup paths, decided by the URL:
+ *
+ *  1. No ?invite= → the registrant creates a NEW organization and becomes its
+ *     owner. They name the company; every account they later connect belongs
+ *     to that organization, not to them personally.
+ *
+ *  2. ?invite=<token> → they JOIN an existing organization with the role the
+ *     inviter chose. The token is looked up first so we can show which company
+ *     they're joining and lock the email to the invited address (the API
+ *     rejects a mismatch anyway — this just avoids a confusing 400).
+ *
+ * useSearchParams() lives in an inner component wrapped in <Suspense> so the
+ * shell can still be statically rendered.
+ */
+
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { Cloud, Loader2 } from "lucide-react";
+import { Cloud, Loader2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ROLE_LABELS, isRole } from "@/lib/roles";
 
-export default function RegisterPage() {
+const FIELD_CLASSES =
+  "border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]";
+
+interface InviteInfo {
+  organizationName: string;
+  email: string;
+  role: string;
+}
+
+function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const inviteToken = searchParams.get("invite")?.trim() || null;
+
   const [name, setName] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Invite lookup: "checking" until we know whether the token is usable.
+  const [invite, setInvite] = useState<InviteInfo | null>(null);
+  const [inviteState, setInviteState] = useState<"none" | "checking" | "ok" | "invalid">(
+    inviteToken ? "checking" : "none"
+  );
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    let cancelled = false;
+    fetch(`/api/invitations/lookup?token=${encodeURIComponent(inviteToken)}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error("invalid");
+        return (await res.json()) as { invitation: InviteInfo };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setInvite(data.invitation);
+        setEmail(data.invitation.email);
+        setInviteState("ok");
+      })
+      .catch(() => {
+        if (!cancelled) setInviteState("invalid");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteToken]);
+
+  const joining = inviteState === "ok";
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -27,7 +87,11 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify(
+          joining
+            ? { name, email, password, inviteToken }
+            : { name, email, password, organizationName }
+        ),
       });
 
       const data = (await res.json().catch(() => ({}))) as {
@@ -63,6 +127,148 @@ export default function RegisterPage() {
     }
   }
 
+  const roleLabel =
+    invite && isRole(invite.role) ? ROLE_LABELS[invite.role] : invite?.role;
+
+  return (
+    <Card className="border-[#22304D] bg-[#131B2E]/95 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur">
+      <CardHeader className="pb-4">
+        <CardTitle className="text-lg text-[#E8ECF4]">
+          {joining ? "Join your team" : "Create your workspace"}
+        </CardTitle>
+        <CardDescription className="text-sm text-[#8B98B8]">
+          {inviteState === "checking"
+            ? "Checking your invitation…"
+            : joining
+              ? `You'll join ${invite?.organizationName} as ${roleLabel?.toLowerCase()}.`
+              : "You'll own this workspace and can invite your team afterwards."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {joining ? (
+          <div className="mb-4 flex items-start gap-2.5 rounded-md border border-[#2DD4BF]/30 bg-[#2DD4BF]/10 px-3 py-2.5 text-sm text-[#E8ECF4]">
+            <Users aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[#2DD4BF]" />
+            <span>
+              <strong className="font-medium">{invite?.organizationName}</strong>{" "}
+              invited you as <strong className="font-medium">{roleLabel}</strong>.
+            </span>
+          </div>
+        ) : null}
+
+        {inviteState === "invalid" ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-md border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-3 py-2.5 text-sm text-[#FBBF24]"
+          >
+            That invitation link is invalid or has expired — ask your admin for a
+            fresh one. You can still create your own workspace below.
+          </div>
+        ) : null}
+
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <div className="space-y-1.5">
+            <Label htmlFor="name" className="text-[#8B98B8]">
+              Your name
+            </Label>
+            <Input
+              id="name"
+              type="text"
+              autoComplete="name"
+              required
+              placeholder="Ada Lovelace"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={FIELD_CLASSES}
+            />
+          </div>
+
+          {!joining ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="organizationName" className="text-[#8B98B8]">
+                Company / workspace name
+              </Label>
+              <Input
+                id="organizationName"
+                type="text"
+                autoComplete="organization"
+                required
+                minLength={2}
+                placeholder="Acme Inc"
+                value={organizationName}
+                onChange={(e) => setOrganizationName(e.target.value)}
+                className={FIELD_CLASSES}
+              />
+              <p className="text-xs text-[#8B98B8]/80">
+                Your team&apos;s cloud accounts and spend live here.
+              </p>
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="email" className="text-[#8B98B8]">
+              Email
+            </Label>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              // The invite is bound to one address; the API enforces the match.
+              readOnly={joining}
+              placeholder="you@company.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={
+                joining ? `${FIELD_CLASSES} cursor-not-allowed opacity-70` : FIELD_CLASSES
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="password" className="text-[#8B98B8]">
+              Password
+            </Label>
+            <Input
+              id="password"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              placeholder="At least 8 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={FIELD_CLASSES}
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-md border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-sm text-[#F87171]"
+            >
+              {error}
+            </div>
+          )}
+
+          <Button
+            type="submit"
+            disabled={loading || inviteState === "checking"}
+            className="w-full bg-[#2DD4BF] text-[#0B1120] hover:bg-[#5EEAD4] focus-visible:ring-[#2DD4BF]"
+          >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+            {loading
+              ? "Creating account…"
+              : joining
+                ? "Join workspace"
+                : "Create workspace"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function RegisterPage() {
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-[#0B1120] px-4 py-12 text-[#E8ECF4]">
       {/* ambient background: faint grid + teal glow */}
@@ -88,86 +294,15 @@ export default function RegisterPage() {
           </p>
         </div>
 
-        <Card className="border-[#22304D] bg-[#131B2E]/95 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-lg text-[#E8ECF4]">
-              Create account
-            </CardTitle>
-            <CardDescription className="text-sm text-[#8B98B8]">
-              The first account becomes the workspace admin.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-              <div className="space-y-1.5">
-                <Label htmlFor="name" className="text-[#8B98B8]">
-                  Name
-                </Label>
-                <Input
-                  id="name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  placeholder="Ada Lovelace"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-[#8B98B8]">
-                  Email
-                </Label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  placeholder="you@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="password" className="text-[#8B98B8]">
-                  Password
-                </Label>
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  placeholder="At least 8 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
-                />
-              </div>
-
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-md border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-sm text-[#F87171]"
-                >
-                  {error}
-                </div>
-              )}
-
-              <Button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-[#2DD4BF] text-[#0B1120] hover:bg-[#5EEAD4] focus-visible:ring-[#2DD4BF]"
-              >
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {loading ? "Creating account…" : "Create account"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <Suspense
+          fallback={
+            <div className="flex h-64 items-center justify-center rounded-lg border border-[#22304D] bg-[#131B2E]/95">
+              <Loader2 className="h-5 w-5 animate-spin text-[#2DD4BF]" />
+            </div>
+          }
+        >
+          <RegisterForm />
+        </Suspense>
 
         <p className="mt-6 text-center text-sm text-[#8B98B8]">
           Already have an account?{" "}

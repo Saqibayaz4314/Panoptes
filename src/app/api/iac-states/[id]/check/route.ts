@@ -82,10 +82,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "State not found" }, { status: 404 });
     }
 
-    // Ownership: the state's account must belong to the session user.
+    // Ownership: the state's account must belong to the session's org.
     const account = await CloudAccount.findOne({
       _id: state.cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     })
       .select("label provider")
       .lean();

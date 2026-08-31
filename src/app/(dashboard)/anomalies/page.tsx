@@ -19,6 +19,7 @@ import {
   type AnomalyListResponse,
   type AnomalyStatus,
 } from "@/lib/api";
+import { canWrite as roleCanWrite, isReadOnly, type RoleState } from "@/lib/roles";
 import { cn, formatCurrency } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
@@ -76,16 +77,14 @@ function periodLabel(periodStart: string): string {
 }
 
 export default function AnomaliesPage() {
-  const [role, setRole] = React.useState<"admin" | "viewer" | null | "loading">(
-    "loading"
-  );
+  const [role, setRole] = React.useState<RoleState>("loading");
   const [anomalies, setAnomalies] = React.useState<AnomalyItem[] | null>(null);
   const [filter, setFilter] = React.useState<StatusFilter>("all");
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
-  const canWrite = role === "admin";
+  const canWrite = roleCanWrite(role);
 
   const load = React.useCallback(async (status: StatusFilter) => {
     setLoading(true);
@@ -182,7 +181,7 @@ export default function AnomaliesPage() {
             every account sync.
           </p>
         </div>
-        {role === "viewer" ? (
+        {isReadOnly(role) ? (
           <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
             Read-only access
           </p>

@@ -64,7 +64,7 @@ function serializeCluster(
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/k8s-clusters — the current user's clusters (+ node/pod counts)
+// GET /api/k8s-clusters — the organization's clusters (+ node/pod counts)
 // ---------------------------------------------------------------------------
 
 export async function GET() {
@@ -72,7 +72,7 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
-    const clusters = await K8sCluster.find({ userId: session.userId })
+    const clusters = await K8sCluster.find({ organizationId: session.organizationId })
       .sort({ createdAt: -1 })
       .lean();
 
@@ -218,6 +218,7 @@ export async function POST(req: NextRequest) {
     let doc;
     try {
       doc = await K8sCluster.create({
+        organizationId: session.organizationId,
         userId: session.userId,
         name,
         provider,
@@ -226,14 +227,14 @@ export async function POST(req: NextRequest) {
         encryptedKubeconfig,
       });
     } catch (err) {
-      // Unique {userId, name} violation.
+      // Unique {organizationId, name} violation.
       if (
         typeof err === "object" &&
         err !== null &&
         (err as { code?: number }).code === 11000
       ) {
         return NextResponse.json(
-          { error: `You already have a cluster named "${name}"` },
+          { error: `Your organization already has a cluster named "${name}"` },
           { status: 409 }
         );
       }

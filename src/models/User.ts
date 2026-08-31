@@ -1,7 +1,27 @@
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "mongoose";
+import {
+  MEMBER_MANAGER_ROLES,
+  ROLES,
+  WRITE_ROLES,
+  type UserRole,
+} from "@/lib/roles";
 
-export const ROLES = ["admin", "viewer"] as const;
-export type UserRole = (typeof ROLES)[number];
+/**
+ * Roles live in `src/lib/roles.ts` (dependency-free so client components can
+ * import them too) and are re-exported here for backwards compatibility with
+ * the many `@/models/User` imports across the API routes.
+ *
+ * Every role is scoped to the user's own organization — there is no
+ * cross-tenant / system-wide super-admin. owner/admin/member have write
+ * access; only viewer is read-only (see requireWriteAccess). Member management
+ * is owner/admin only (see requireManageMembers).
+ *
+ * NOTE: the legacy Phase 1/2 roles were just `["admin","viewer"]`. The
+ * migration (scripts/migrate-add-organizations.ts) promotes the pre-existing
+ * global admin to `owner` of the backfilled default organization.
+ */
+export { MEMBER_MANAGER_ROLES, ROLES, WRITE_ROLES };
+export type { UserRole };
 
 const userSchema = new Schema(
   {
@@ -14,7 +34,15 @@ const userSchema = new Schema(
       trim: true,
     },
     passwordHash: { type: String, required: true, select: false },
-    role: { type: String, enum: ROLES, default: "viewer" },
+    // Tenant this user belongs to. Required for all users created after the
+    // Phase 3 migration; the migration backfills it for pre-existing users.
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      index: true,
+    },
+    role: { type: String, enum: ROLES, default: "member" },
     // Login-lockout state (see src/lib/lockout.ts): consecutive failed
     // password attempts and the instant a temporary lock expires.
     failedLoginCount: { type: Number, default: 0 },

@@ -75,15 +75,15 @@ async function executeScheduledStop(schedule: VmScheduleHydrated): Promise<void>
     );
   }
 
-  // Ownership is implicit: the schedule's user must own the VM's account.
+  // Ownership is implicit: the schedule's org must own the VM's account.
   // +encryptedCredentials required for live (non-mock) providers.
   const account = await CloudAccount.findOne({
     _id: resource.cloudAccountId,
-    userId: schedule.userId,
+    organizationId: schedule.organizationId,
   }).select("+encryptedCredentials");
   if (!account) {
     throw new Error(
-      `cloud account for resource ${resource.name} not found / not owned by schedule user`
+      `cloud account for resource ${resource.name} not found / not owned by schedule org`
     );
   }
 

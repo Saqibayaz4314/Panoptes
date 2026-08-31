@@ -34,7 +34,7 @@ export async function GET() {
 
     // +encryptedCredentials is selected ONLY to compute the hasCredentials
     // mask — it is stripped by serializeAccount before responding.
-    const accounts = await CloudAccount.find({ userId: session.userId })
+    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("+encryptedCredentials")
       .sort({ createdAt: -1 })
       .lean();
@@ -133,6 +133,7 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
     const doc = await CloudAccount.create({
+      organizationId: session.organizationId,
       userId: session.userId,
       provider,
       label,

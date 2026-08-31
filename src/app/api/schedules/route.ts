@@ -41,7 +41,7 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
-    const schedules = await VmSchedule.find({ userId: session.userId })
+    const schedules = await VmSchedule.find({ organizationId: session.organizationId })
       .populate("resourceId", RESOURCE_PROJECTION)
       .sort({ createdAt: -1 });
 
@@ -127,11 +127,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // …and belong to the current user (ownership lives on the account;
-    // failures surface as 404 to avoid leaking other users' resources).
+    // …and belong to the current org (ownership lives on the account;
+    // failures surface as 404 to avoid leaking other tenants' resources).
     const account = await CloudAccount.findOne({
       _id: resource.cloudAccountId,
-      userId: session.userId,
+      organizationId: session.organizationId,
     });
     if (!account) {
       return NextResponse.json(
@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
     // One active schedule per resource.
     const existing = await VmSchedule.findOne({
       resourceId: resource._id,
-      userId: session.userId,
+      organizationId: session.organizationId,
     });
 
     if (existing) {
@@ -190,6 +190,7 @@ export async function POST(req: NextRequest) {
     let doc;
     try {
       doc = await VmSchedule.create({
+        organizationId: session.organizationId,
         resourceId: resource._id,
         userId: session.userId,
         cronTime,
@@ -197,8 +198,8 @@ export async function POST(req: NextRequest) {
         enabled: true,
       });
     } catch (err) {
-      // Unique index { resourceId, userId }: a concurrent request created
-      // the schedule first.
+      // Unique index { resourceId }: a concurrent request created the
+      // schedule for this resource first.
       if ((err as { code?: number }).code === 11000) {
         return NextResponse.json(
           { error: "An active schedule already exists for this resource" },

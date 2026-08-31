@@ -226,13 +226,15 @@ export async function scanAllAccounts(): Promise<SecurityScanReport> {
   return scanAccounts(accounts.map((a) => String(a._id)), startedAt);
 }
 
-/** Scan only the accounts owned by `userId` (manual re-scan endpoint). */
-export async function scanUserAccounts(userId: string): Promise<SecurityScanReport> {
+/** Scan only the accounts owned by `organizationId` (manual re-scan endpoint). */
+export async function scanOrgAccounts(
+  organizationId: string
+): Promise<SecurityScanReport> {
   await connectDB();
   const startedAt = new Date();
 
   const accounts = await CloudAccount.find({
-    userId,
+    organizationId,
     status: { $ne: "reauth_required" },
   }).select("_id");
 

@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx scripts/seed.ts",
     "migrate-resource-indexes": "tsx scripts/migrate-resource-indexes.ts",
+    "migrate-add-organizations": "tsx scripts/migrate-add-organizations.ts",
     "rotate-key": "tsx scripts/rotate-encryption-key.ts",
     "test": "vitest run"
   },

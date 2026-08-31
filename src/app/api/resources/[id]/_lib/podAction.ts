@@ -9,8 +9,8 @@
  *     mutating restart route.
  *  2. Per-user rate limit: 20 live pod actions per 60s (restart + logs
  *     share the budget — both hit the cluster API server directly).
- *  3. Load the cached Resource; ownership via its cluster's userId (404,
- *     never 403, so existence of other users' pods isn't leaked).
+ *  3. Load the cached Resource; ownership via its cluster's organizationId
+ *     (404, never 403, so existence of other tenants' pods isn't leaked).
  *  4. Call the live K8s provider (kubeconfig decrypted ONLY there).
  *  5. Restart audit-logs + optimistically updates the cached status.
  *
@@ -77,11 +77,11 @@ async function loadOwnedPod(
     };
   }
 
-  // Ownership: the pod's cluster must belong to this user.
+  // Ownership: the pod's cluster must belong to this org.
   // +encryptedKubeconfig is required for live (non-mock) clusters.
   const cluster = await K8sCluster.findOne({
     _id: resource.k8sClusterId,
-    userId: session.userId,
+    organizationId: session.organizationId,
   }).select("+encryptedKubeconfig");
   if (!cluster) {
     return {

@@ -33,16 +33,16 @@ interface RouteContext {
 }
 
 /**
- * Load an account scoped to the current user. Returns null for missing ids,
- * malformed ids, or ids owned by someone else (ownership failures surface
- * as 404 — never 403 — to avoid leaking existence of other users' data).
+ * Load an account scoped to the current org. Returns null for missing ids,
+ * malformed ids, or ids owned by another tenant (ownership failures surface
+ * as 404 — never 403 — to avoid leaking existence of other tenants' data).
  */
-async function findOwnedAccount(id: string, userId: string) {
+async function findOwnedAccount(id: string, organizationId: string) {
   if (!mongoose.isValidObjectId(id)) {
     return null;
   }
   // +encryptedCredentials so PATCH can detect/reuse the vault blob.
-  return CloudAccount.findOne({ _id: id, userId }).select(
+  return CloudAccount.findOne({ _id: id, organizationId }).select(
     "+encryptedCredentials"
   );
 }
@@ -91,7 +91,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
 
     await connectDB();
-    const doc = await findOwnedAccount(context.params.id, session.userId);
+    const doc = await findOwnedAccount(context.params.id, session.organizationId);
     if (!doc) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 });
     }
@@ -195,7 +195,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     if (twoFactorBlock) return twoFactorBlock;
 
     await connectDB();
-    const doc = await findOwnedAccount(context.params.id, session.userId);
+    const doc = await findOwnedAccount(context.params.id, session.organizationId);
     if (!doc) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 });
     }

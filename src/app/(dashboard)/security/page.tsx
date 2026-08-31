@@ -32,6 +32,7 @@ import {
   type SecurityScanResponse,
   type SecuritySummary,
 } from "@/lib/api";
+import { canWrite as roleCanWrite, isReadOnly, type RoleState } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
@@ -159,9 +160,7 @@ function SummaryStrip({ summary }: { summary: SecuritySummary }) {
 }
 
 export default function SecurityPage() {
-  const [role, setRole] = React.useState<"admin" | "viewer" | null | "loading">(
-    "loading"
-  );
+  const [role, setRole] = React.useState<RoleState>("loading");
   const [findings, setFindings] = React.useState<SecurityFindingItem[] | null>(null);
   const [summary, setSummary] = React.useState<SecuritySummary>({
     critical: 0,
@@ -175,7 +174,7 @@ export default function SecurityPage() {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [scanning, setScanning] = React.useState(false);
 
-  const canWrite = role === "admin";
+  const canWrite = roleCanWrite(role);
 
   const load = React.useCallback(async (status: StatusFilter) => {
     setLoading(true);
@@ -312,7 +311,7 @@ export default function SecurityPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {role === "viewer" ? (
+          {isReadOnly(role) ? (
             <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
               Read-only access
             </p>

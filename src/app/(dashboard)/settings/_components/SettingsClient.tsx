@@ -38,6 +38,15 @@ import {
   getTwoFactorStatus,
   type CloudProvider,
 } from "@/lib/api";
+import {
+  ASSIGNABLE_ROLES,
+  ROLE_DESCRIPTIONS,
+  ROLE_LABELS,
+  canManageMembers,
+  canWrite as roleCanWrite,
+  type AssignableRole,
+  type UserRole,
+} from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,8 +74,6 @@ import ConnectCloudAccountModal from "@/components/ConnectCloudAccountModal";
  * Shared types
  * ------------------------------------------------------------------------- */
 
-type Role = "admin" | "viewer";
-
 interface AccountItem {
   id: string;
   provider: CloudProvider;
@@ -83,12 +90,23 @@ interface TeamMember {
   id: string;
   name: string;
   email: string;
-  role: Role;
+  role: UserRole;
   createdAt: string;
 }
 
+/** A not-yet-accepted invitation, as returned by /api/invitations. */
+interface PendingInvite {
+  id: string;
+  email: string;
+  role: string;
+  /** Relative path — prefixed with window.location.origin before sharing. */
+  inviteLink: string;
+  createdAt: string | null;
+  expiresAt: string | null;
+}
+
 interface SettingsClientProps {
-  role: Role;
+  role: UserRole;
   userName: string;
   userEmail: string;
   allowMock: boolean;
@@ -991,11 +1009,177 @@ function ProfileSection({
 }
 
 /* ---------------------------------------------------------------------------
- * Section 3 — Team (admin only)
+ * Section 3 — Team & invitations (owner/admin only)
  * ------------------------------------------------------------------------- */
+
+/** Invite a teammate by email; the link is shown for copying (no email infra). */
+function InviteForm({ onInvited }: { onInvited: (invite: PendingInvite) => void }) {
+  const [email, setEmail] = React.useState("");
+  const [role, setRole] = React.useState<AssignableRole>("member");
+  const [busy, setBusy] = React.useState(false);
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const trimmed = email.trim();
+    if (!trimmed) return;
+    setBusy(true);
+    try {
+      const res = await apiPostJSON<{ invitation: PendingInvite }>(
+        "/api/invitations",
+        { email: trimmed, role }
+      );
+      onInvited(res.invitation);
+      setEmail("");
+      setRole("member");
+      toast.success(`Invitation ready for ${res.invitation.email}`, {
+        description: "Copy the link below and send it to them.",
+      });
+    } catch (err) {
+      toast.error("Couldn't create the invitation", {
+        description:
+          err instanceof ApiClientError ? err.message : "Please try again.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4"
+    >
+      <div className="min-w-[220px] flex-1 space-y-1.5">
+        <Label htmlFor="invite-email">Invite a teammate</Label>
+        <Input
+          id="invite-email"
+          type="email"
+          required
+          placeholder="teammate@company.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          disabled={busy}
+        />
+      </div>
+      <div className="w-40 space-y-1.5">
+        <Label htmlFor="invite-role">Role</Label>
+        <Select
+          value={role}
+          onValueChange={(v) => setRole(v as AssignableRole)}
+          disabled={busy}
+        >
+          <SelectTrigger id="invite-role" className="h-10">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ASSIGNABLE_ROLES.map((r) => (
+              <SelectItem key={r} value={r}>
+                {ROLE_LABELS[r]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button type="submit" disabled={busy || email.trim().length === 0}>
+        {busy ? (
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+        ) : (
+          <Plus aria-hidden="true" className="h-4 w-4" />
+        )}
+        Invite
+      </Button>
+      <p className="w-full text-xs text-muted-foreground">
+        {ROLE_DESCRIPTIONS[role]}. They&apos;ll join your organization — never
+        another company&apos;s data.
+      </p>
+    </form>
+  );
+}
+
+/** One pending invite row: copyable link + revoke. */
+function PendingInviteRow({
+  invite,
+  onRevoked,
+}: {
+  invite: PendingInvite;
+  onRevoked: (id: string) => void;
+}) {
+  const [busy, setBusy] = React.useState(false);
+
+  async function copyLink() {
+    const url = `${window.location.origin}${invite.inviteLink}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Invite link copied");
+    } catch {
+      // Clipboard can be blocked (insecure context / permissions) — show the
+      // URL so the admin can still copy it by hand.
+      toast.info("Copy this link", { description: url });
+    }
+  }
+
+  async function revoke() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/invitations/${invite.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error(`Revoke failed (${res.status})`);
+      onRevoked(invite.id);
+      toast.success(`Invitation for ${invite.email} revoked`);
+    } catch (err) {
+      toast.error("Couldn't revoke the invitation", {
+        description: err instanceof Error ? err.message : "Please try again.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const roleLabel =
+    invite.role in ROLE_LABELS
+      ? ROLE_LABELS[invite.role as UserRole]
+      : invite.role;
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-foreground">
+          {invite.email}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {roleLabel}
+          {invite.expiresAt
+            ? ` · expires ${relativeTime(invite.expiresAt)}`
+            : ""}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => void copyLink()}>
+          Copy link
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => void revoke()}
+          aria-label={`Revoke invitation for ${invite.email}`}
+        >
+          {busy ? (
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          ) : (
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+          )}
+        </Button>
+      </div>
+    </li>
+  );
+}
 
 function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
   const [members, setMembers] = React.useState<TeamMember[] | null>(null);
+  const [invites, setInvites] = React.useState<PendingInvite[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [pendingId, setPendingId] = React.useState<string | null>(null);
 
@@ -1009,12 +1193,18 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
         if (!cancelled)
           setError(err instanceof ApiClientError ? err.message : "Failed to load team");
       });
+    // Invitations are supplementary — a failure here must not blank the table.
+    apiGet<{ invitations: PendingInvite[] }>("/api/invitations")
+      .then((res) => {
+        if (!cancelled) setInvites(res.invitations);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, []);
 
-  async function handleRoleChange(member: TeamMember, nextRole: Role) {
+  async function handleRoleChange(member: TeamMember, nextRole: AssignableRole) {
     if (nextRole === member.role) return;
     const previousRole = member.role;
     // Optimistic update; rolled back if the server rejects it.
@@ -1040,7 +1230,7 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
         toast.error(`Couldn't update ${member.name}`, { description: message });
         return;
       }
-      toast.success(`${member.name} is now ${nextRole === "admin" ? "an admin" : "a viewer"}`);
+      toast.success(`${member.name} is now ${ROLE_LABELS[nextRole].toLowerCase()}`);
     } finally {
       setPendingId(null);
     }
@@ -1051,8 +1241,36 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
       <SectionHeading
         icon={Users}
         title="Team"
-        description="Admins can manage everything; viewers get read-only access."
+        description="Owners and admins run the workspace, members operate it, viewers only read."
       />
+
+      <InviteForm
+        onInvited={(invite) =>
+          setInvites((prev) => [
+            invite,
+            ...prev.filter((i) => i.id !== invite.id),
+          ])
+        }
+      />
+
+      {invites.length > 0 ? (
+        <div className="rounded-lg border border-border bg-surface">
+          <p className="border-b border-border px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Pending invitations
+          </p>
+          <ul>
+            {invites.map((invite) => (
+              <PendingInviteRow
+                key={invite.id}
+                invite={invite}
+                onRevoked={(id) =>
+                  setInvites((prev) => prev.filter((i) => i.id !== id))
+                }
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {members === null && !error ? (
         <SkeletonLoader variant="table" count={3} />
@@ -1079,6 +1297,9 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
                 const isSelf =
                   currentUserEmail.length > 0 &&
                   member.email.toLowerCase() === currentUserEmail.toLowerCase();
+                // The owner's role is fixed: /api/users/[id] refuses to change
+                // it, so render a badge rather than a select that would 403.
+                const isLocked = isSelf || member.role === "owner";
                 return (
                   <tr
                     key={member.id}
@@ -1100,18 +1321,24 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end">
-                        {isSelf ? (
+                        {isLocked ? (
                           <span
                             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-hover/60 px-2.5 py-1 text-xs font-medium text-foreground"
-                            title="You can't change your own role"
+                            title={
+                              isSelf
+                                ? "You can't change your own role"
+                                : "The owner's role can't be changed here"
+                            }
                           >
                             <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-accent-primary" />
-                            {member.role === "admin" ? "Admin" : "Viewer"}
+                            {ROLE_LABELS[member.role] ?? member.role}
                           </span>
                         ) : (
                           <Select
                             value={member.role}
-                            onValueChange={(v) => void handleRoleChange(member, v as Role)}
+                            onValueChange={(v) =>
+                              void handleRoleChange(member, v as AssignableRole)
+                            }
                             disabled={pendingId === member.id}
                           >
                             <SelectTrigger
@@ -1125,8 +1352,11 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
                               )}
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="admin">Admin</SelectItem>
-                              <SelectItem value="viewer">Viewer</SelectItem>
+                              {ASSIGNABLE_ROLES.map((r) => (
+                                <SelectItem key={r} value={r}>
+                                  {ROLE_LABELS[r]}
+                                </SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         )}
@@ -1153,7 +1383,10 @@ export default function SettingsClient({
   userEmail,
   allowMock,
 }: SettingsClientProps) {
-  const canWrite = role === "admin";
+  // Write access covers owner/admin/member; only owner/admin may manage the
+  // team. Mirrors requireWriteAccess / requireManageMembers on the server.
+  const canWrite = roleCanWrite(role);
+  const canManage = canManageMembers(role);
 
   return (
     <div className="mx-auto max-w-6xl space-y-10">
@@ -1162,7 +1395,7 @@ export default function SettingsClient({
           Settings
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Cloud connections, your profile{canWrite ? " and team roles" : ""} — all in
+          Cloud connections, your profile{canManage ? " and your team" : ""} — all in
           one place.
         </p>
       </div>
@@ -1170,7 +1403,7 @@ export default function SettingsClient({
       <AccountsSection canWrite={canWrite} allowMock={allowMock} />
       <TwoFactorSection />
       <ProfileSection userName={userName} userEmail={userEmail} />
-      {canWrite ? <TeamSection currentUserEmail={userEmail} /> : null}
+      {canManage ? <TeamSection currentUserEmail={userEmail} /> : null}
     </div>
   );
 }

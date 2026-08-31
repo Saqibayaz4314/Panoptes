@@ -21,7 +21,7 @@ export async function GET() {
     await connectDB();
 
     // Ownership root: findings are only visible through the user's accounts.
-    const accounts = await CloudAccount.find({ userId: session.userId })
+    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("_id")
       .lean();
     const accountIds = accounts.map((a) => a._id);

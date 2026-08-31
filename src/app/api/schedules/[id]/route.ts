@@ -4,8 +4,8 @@
  * PATCH  — update cronTime / timezone / enabled (partial).
  * DELETE — remove the schedule entirely.
  *
- * Both are write-guarded (viewers get 403) and ownership-scoped: a
- * schedule owned by another user surfaces as 404, never 403.
+ * Both are write-guarded (viewers get 403) and tenant-scoped: a
+ * schedule owned by another organization surfaces as 404, never 403.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -34,12 +34,12 @@ interface RouteContext {
   params: { id: string };
 }
 
-/** Load a schedule scoped to the current user (null → 404 upstream). */
-async function findOwnedSchedule(id: string, userId: string) {
+/** Load a schedule scoped to the caller's organization (null → 404 upstream). */
+async function findOwnedSchedule(id: string, organizationId: string) {
   if (!mongoose.isValidObjectId(id)) {
     return null;
   }
-  return VmSchedule.findOne({ _id: id, userId });
+  return VmSchedule.findOne({ _id: id, organizationId });
 }
 
 // ---------------------------------------------------------------------------
@@ -95,7 +95,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
 
     await connectDB();
-    const doc = await findOwnedSchedule(context.params.id, session.userId);
+    const doc = await findOwnedSchedule(context.params.id, session.organizationId);
     if (!doc) {
       return NextResponse.json({ error: "Schedule not found" }, { status: 404 });
     }
@@ -165,7 +165,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     requireWriteAccess(session, "DELETE");
 
     await connectDB();
-    const doc = await findOwnedSchedule(context.params.id, session.userId);
+    const doc = await findOwnedSchedule(context.params.id, session.organizationId);
     if (!doc) {
       return NextResponse.json({ error: "Schedule not found" }, { status: 404 });
     }

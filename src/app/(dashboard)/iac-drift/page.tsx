@@ -39,6 +39,7 @@ import {
   type IacStateItem,
   type IacStatesResponse,
 } from "@/lib/api";
+import { canWrite as roleCanWrite, isReadOnly, type RoleState } from "@/lib/roles";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import ProviderChip from "@/components/ProviderChip";
@@ -180,9 +181,7 @@ function DriftDetails({ finding }: { finding: DriftFindingItem }) {
 
 export default function IacDriftPage() {
   // -- role + data state ------------------------------------------------------
-  const [role, setRole] = React.useState<"admin" | "viewer" | null | "loading">(
-    "loading"
-  );
+  const [role, setRole] = React.useState<RoleState>("loading");
   const [states, setStates] = React.useState<IacStateItem[] | null>(null);
   const [findings, setFindings] = React.useState<DriftFindingItem[] | null>(null);
   const [accounts, setAccounts] = React.useState<AccountOption[]>([]);
@@ -203,7 +202,7 @@ export default function IacDriftPage() {
   const [file, setFile] = React.useState<File | null>(null);
   const [pastedJson, setPastedJson] = React.useState("");
 
-  const canWrite = role === "admin";
+  const canWrite = roleCanWrite(role);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -216,7 +215,7 @@ export default function IacDriftPage() {
       setStates(res.states);
       setFindings(res.findings);
       setRole(roleRes);
-      if (roleRes === "admin") {
+      if (roleCanWrite(roleRes)) {
         const accountsRes = await apiGet<{ accounts: AccountOption[] }>(
           "/api/cloud-accounts"
         );
@@ -410,7 +409,7 @@ export default function IacDriftPage() {
             unmanaged, missing and modified infrastructure at a glance.
           </p>
         </div>
-        {role === "viewer" ? (
+        {isReadOnly(role) ? (
           <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
             Read-only access
           </p>

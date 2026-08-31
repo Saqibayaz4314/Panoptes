@@ -14,7 +14,7 @@ export interface DashboardTopbarData {
 /**
  * Server-side guard + topbar data for dashboard routes:
  * resolves the session (redirecting to /login when absent) and computes the
- * freshest "last synced" timestamp across the user's cloud accounts.
+ * freshest "last synced" timestamp across the organization's cloud accounts.
  */
 export async function requireDashboardContext(): Promise<DashboardTopbarData> {
   const session = await getServerSession(authOptions);
@@ -25,7 +25,9 @@ export async function requireDashboardContext(): Promise<DashboardTopbarData> {
   let lastSyncedAt: string | null = null;
   try {
     await connectDB();
-    const accounts = await CloudAccount.find({ userId: session.user.userId })
+    const accounts = await CloudAccount.find({
+      organizationId: session.user.organizationId,
+    })
       .select("lastSyncedAt")
       .lean();
     const times = accounts

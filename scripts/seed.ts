@@ -1,7 +1,9 @@
 /**
  * CloudUnify seed script — resets the database and creates a complete demo
- * environment: two users, three mock cloud fleets (synced so resources +
- * cost records populate), a budget alert and sample audit entries.
+ * environment: one organization (the tenant boundary), three users spanning
+ * the owner / member / viewer roles, a pending teammate invitation, three
+ * mock cloud fleets (synced so resources + cost records populate), a budget
+ * alert and sample audit entries.
  *
  * Idempotent: safe to re-run; it wipes and rebuilds every collection.
  *
@@ -35,13 +37,15 @@ loadEnvLocal();
 // MONGODB_URI at module-init time, so it would read undefined.
 
 async function main(): Promise<void> {
-  const [{ default: bcrypt }, { connectDB }, { syncAccount }, { detectAnomaliesForAccount }, UserMod, AccountMod, ResourceMod, CostMod, AlertMod, AuditMod, ScheduleMod, AnomalyMod, AiLogMod, K8sMod, SecFindingMod, DriftMod, IacMod] =
+  const [{ default: bcrypt }, { connectDB }, { syncAccount }, { detectAnomaliesForAccount }, UserMod, OrgMod, InviteMod, AccountMod, ResourceMod, CostMod, AlertMod, AuditMod, ScheduleMod, AnomalyMod, AiLogMod, K8sMod, SecFindingMod, DriftMod, IacMod] =
     await Promise.all([
       import("bcryptjs"),
       import("../src/lib/db"),
       import("../src/lib/sync/engine"),
       import("../src/lib/ai/anomaly"),
       import("../src/models/User"),
+      import("../src/models/Organization"),
+      import("../src/models/Invitation"),
       import("../src/models/CloudAccount"),
       import("../src/models/Resource"),
       import("../src/models/CostRecord"),
@@ -56,6 +60,8 @@ async function main(): Promise<void> {
       import("../src/models/IacState"),
     ]);
   const User = UserMod.default;
+  const Organization = OrgMod.default;
+  const Invitation = InviteMod.default;
   const CloudAccount = AccountMod.default;
   const Resource = ResourceMod.default;
   const CostRecord = CostMod.default;
@@ -86,12 +92,14 @@ async function main(): Promise<void> {
   }
 
   console.warn(
-    "\n[seed] WARNING: wiping collections (users, cloudaccounts, resources, " +
-      "costrecords, alerts, auditlogs, vmschedules, costanomalies, " +
-      "aiquerylogs, k8sclusters, securityfindings, driftfindings, " +
-      "iacstates) before reseeding.\n"
+    "\n[seed] WARNING: wiping collections (organizations, invitations, users, " +
+      "cloudaccounts, resources, costrecords, alerts, auditlogs, vmschedules, " +
+      "costanomalies, aiquerylogs, k8sclusters, securityfindings, " +
+      "driftfindings, iacstates) before reseeding.\n"
   );
   await Promise.all([
+    Organization.deleteMany({}),
+    Invitation.deleteMany({}),
     User.deleteMany({}),
     CloudAccount.deleteMany({}),
     Resource.deleteMany({}),
@@ -109,23 +117,56 @@ async function main(): Promise<void> {
     IacState.deleteMany({}),
   ]);
 
-  // --- users ----------------------------------------------------------------
-  const [adminHash, viewerHash] = await Promise.all([
+  // --- organization (tenant boundary) + users -------------------------------
+  const { default: mongooseForIds } = await import("mongoose");
+  const { generateInviteToken, INVITE_TTL_DAYS } = await import("../src/lib/tenancy");
+
+  // Pre-generate the owner's _id so the Organization can reference it as
+  // ownerId before the user document exists (mirrors the register route).
+  const ownerId = new mongooseForIds.Types.ObjectId();
+  const org = await Organization.create({
+    name: "Demo Company",
+    slug: "demo-company",
+    plan: "growth",
+    ownerId,
+  });
+  console.log(`[seed] organization: ${org.name} (slug: ${org.slug}, plan: ${org.plan})`);
+
+  const [ownerHash, memberHash, viewerHash] = await Promise.all([
+    bcrypt.hash("demo1234", 10),
     bcrypt.hash("demo1234", 10),
     bcrypt.hash("demo1234", 10),
   ]);
 
-  const [admin, viewer] = await Promise.all([
-    User.create({ name: "Demo Admin", email: "admin@demo.local", passwordHash: adminHash, role: "admin" }),
-    User.create({ name: "Demo Viewer", email: "viewer@demo.local", passwordHash: viewerHash, role: "viewer" }),
+  const [admin, member, viewer] = await Promise.all([
+    User.create({ _id: ownerId, name: "Demo Owner", email: "admin@demo.local", passwordHash: ownerHash, role: "owner", organizationId: org._id }),
+    User.create({ name: "Demo Member", email: "member@demo.local", passwordHash: memberHash, role: "member", organizationId: org._id }),
+    User.create({ name: "Demo Viewer", email: "viewer@demo.local", passwordHash: viewerHash, role: "viewer", organizationId: org._id }),
   ]);
-  console.log(`[seed] users: ${admin.email} (admin), ${viewer.email} (viewer)`);
+  console.log(
+    `[seed] users: ${admin.email} (owner), ${member.email} (member), ${viewer.email} (viewer)`
+  );
+
+  // A pending invitation so the "join an existing org" flow is demoable
+  // out of the box: register with this email + token to become an admin.
+  const inviteToken = generateInviteToken();
+  await Invitation.create({
+    organizationId: org._id,
+    email: "invitee@demo.local",
+    role: "admin",
+    token: inviteToken,
+    invitedByUserId: admin._id,
+    expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000),
+  });
+  console.log(
+    `[seed] invitation: invitee@demo.local (admin) → /register?invite=${inviteToken}`
+  );
 
   // --- mock cloud accounts ----------------------------------------------------
   const accounts = await CloudAccount.create([
-    { userId: admin._id, provider: "aws", label: "AWS Production", isMock: true, region: "us-east-1", status: "connected" },
-    { userId: admin._id, provider: "gcp", label: "GCP Staging", isMock: true, region: "us-central1", status: "connected" },
-    { userId: admin._id, provider: "azure", label: "Azure Client A", isMock: true, region: "eastus", status: "connected" },
+    { organizationId: org._id, userId: admin._id, provider: "aws", label: "AWS Production", isMock: true, region: "us-east-1", status: "connected" },
+    { organizationId: org._id, userId: admin._id, provider: "gcp", label: "GCP Staging", isMock: true, region: "us-central1", status: "connected" },
+    { organizationId: org._id, userId: admin._id, provider: "azure", label: "Azure Client A", isMock: true, region: "eastus", status: "connected" },
   ]);
   console.log(`[seed] cloud accounts: ${accounts.map((a) => a.label).join(", ")}`);
 
@@ -166,6 +207,7 @@ async function main(): Promise<void> {
 
   // --- sample budget alert (overall spend, USD 2500) ---------------------------
   await Alert.create({
+    organizationId: org._id,
     userId: admin._id,
     type: "budget_threshold",
     thresholdAmount: 2500,
@@ -193,7 +235,10 @@ async function main(): Promise<void> {
         .map((a) => `${a.label}=${a.provider}`)
         .join(", ")})`
   );
-  console.log("[seed] login: admin@demo.local / demo1234  ·  viewer@demo.local / demo1234");
+  console.log(
+    "[seed] login (all / demo1234):  admin@demo.local (owner)  ·  " +
+      "member@demo.local (member)  ·  viewer@demo.local (viewer)"
+  );
 }
 
 main()

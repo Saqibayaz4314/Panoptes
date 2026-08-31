@@ -24,6 +24,7 @@ import {
   type K8sClusterListResponse,
   type ResourceItem,
 } from "@/lib/api";
+import { canWrite as roleCanWrite, isReadOnly, isRole, type RoleState } from "@/lib/roles";
 import ResourceTable from "@/components/ResourceTable";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import StatusBadge from "@/components/StatusBadge";
@@ -121,9 +122,7 @@ function ClusterCard({ cluster, canWrite, busy, onSync, onDelete }: ClusterCardP
 }
 
 export default function KubernetesPage() {
-  const [role, setRole] = React.useState<"admin" | "viewer" | null | "loading">(
-    "loading"
-  );
+  const [role, setRole] = React.useState<RoleState>("loading");
   const [clusters, setClusters] = React.useState<K8sClusterItem[] | null>(null);
   const [busyClusterId, setBusyClusterId] = React.useState<string | null>(null);
   const [connectOpen, setConnectOpen] = React.useState(false);
@@ -138,7 +137,7 @@ export default function KubernetesPage() {
   // Bumped after any fleet mutation so the nodes/pods tables re-fetch.
   const [tableKey, setTableKey] = React.useState(0);
 
-  const canWrite = role === "admin";
+  const canWrite = roleCanWrite(role);
 
   function isTwoFactorRejection(err: unknown): err is ApiClientError {
     return (
@@ -178,7 +177,7 @@ export default function KubernetesPage() {
   }, []);
 
   React.useEffect(() => {
-    if (role === "admin" || role === "viewer") {
+    if (isRole(role)) {
       void refreshClusters();
     }
   }, [role, refreshClusters]);
@@ -275,7 +274,7 @@ export default function KubernetesPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {role === "viewer" ? (
+          {isReadOnly(role) ? (
             <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
               Read-only access
             </p>
