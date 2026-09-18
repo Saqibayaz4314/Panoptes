@@ -279,9 +279,9 @@ describe("MockK8sProvider determinism", () => {
   /** Wipe the module-level pod store to emulate a fresh process/cron run. */
   function clearMockPodStore(): void {
     const g = globalThis as unknown as {
-      __cloudunifyMockK8sPods?: Map<string, unknown>;
+      __panoptesMockK8sPods?: Map<string, unknown>;
     };
-    g.__cloudunifyMockK8sPods?.clear();
+    g.__panoptesMockK8sPods?.clear();
   }
 
   it("derives identical node names across repeated syncs", async () => {

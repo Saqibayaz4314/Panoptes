@@ -218,7 +218,7 @@ async function main(): Promise<void> {
     label: string
   ): Promise<void> {
     let updated = 0;
-    for (const [uid, oid] of userOrgMap) {
+    for (const [uid, oid] of Array.from(userOrgMap.entries())) {
       const r = await collection.updateMany(
         { userId: new mongoose.Types.ObjectId(uid), organizationId: { $exists: false } },
         { $set: { organizationId: oid } }
@@ -255,7 +255,7 @@ async function main(): Promise<void> {
       if (a.organizationId) acctOrg.set(String(a._id), a.organizationId as ObjectId);
     }
     let updated = 0;
-    for (const [cid, oid] of acctOrg) {
+    for (const [cid, oid] of Array.from(acctOrg.entries())) {
       const r = await iacstates.updateMany(
         {
           cloudAccountId: new mongoose.Types.ObjectId(cid),

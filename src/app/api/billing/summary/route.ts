@@ -7,8 +7,9 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
+import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
+import { getOrgAccountIds } from "@/lib/orgCache";
 import {
   deltaPercent,
   monthStartAgo,
@@ -23,10 +24,7 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
-    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const accountIds = accounts.map((a) => a._id);
+    const accountIds = await getOrgAccountIds(session.organizationId);
 
     const currentStart = startOfCurrentMonth();
     const previousStart = monthStartAgo(1);
@@ -68,7 +66,7 @@ export async function GET() {
       Array.from(previous.values()).reduce((s, v) => s + v, 0)
     );
 
-    return NextResponse.json({
+    const responseBody = {
       period: {
         currentMonthStart: currentStart.toISOString(),
         previousMonthStart: previousStart.toISOString(),
@@ -76,9 +74,6 @@ export async function GET() {
       totalCurrent,
       totalPrevious,
       deltaPercent: deltaPercent(totalCurrent, totalPrevious),
-      // BILLABLE_PROVIDERS only (aws/gcp/azure) — "k8s" has no spend and
-      // would render a bogus $0 card/bar/CSV row (same as the sibling
-      // billing routes).
       byProvider: BILLABLE_PROVIDERS.map((provider) => {
         const cur = round2(current.get(provider) ?? 0);
         const prev = round2(previous.get(provider) ?? 0);
@@ -89,7 +84,10 @@ export async function GET() {
           deltaPercent: deltaPercent(cur, prev),
         };
       }),
-    });
+    };
+    const res = NextResponse.json(responseBody);
+    res.headers.set("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
+    return res;
   } catch (err) {
     return toAuthErrorResponse(err);
   }

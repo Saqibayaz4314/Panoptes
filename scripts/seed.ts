@@ -1,5 +1,5 @@
 /**
- * CloudUnify seed script — resets the database and creates a complete demo
+ * Panoptes seed script — resets the database and creates a complete demo
  * environment: one organization (the tenant boundary), three users spanning
  * the owner / member / viewer roles, a pending teammate invitation, three
  * mock cloud fleets (synced so resources + cost records populate), a budget
@@ -37,7 +37,7 @@ loadEnvLocal();
 // MONGODB_URI at module-init time, so it would read undefined.
 
 async function main(): Promise<void> {
-  const [{ default: bcrypt }, { connectDB }, { syncAccount }, { detectAnomaliesForAccount }, UserMod, OrgMod, InviteMod, AccountMod, ResourceMod, CostMod, AlertMod, AuditMod, ScheduleMod, AnomalyMod, AiLogMod, K8sMod, SecFindingMod, DriftMod, IacMod] =
+  const [{ default: bcrypt }, { connectDB }, { syncAccount }, { detectAnomaliesForAccount }, UserMod, OrgMod, InviteMod, AccountMod, ResourceMod, CostMod, AlertMod, AuditMod, ScheduleMod, AnomalyMod, AiLogMod, K8sMod, SecFindingMod, DriftMod, IacMod, CostRecMod] =
     await Promise.all([
       import("bcryptjs"),
       import("../src/lib/db"),
@@ -58,6 +58,7 @@ async function main(): Promise<void> {
       import("../src/models/SecurityFinding"),
       import("../src/models/DriftFinding"),
       import("../src/models/IacState"),
+      import("../src/models/CostRecommendation"),
     ]);
   const User = UserMod.default;
   const Organization = OrgMod.default;
@@ -74,20 +75,21 @@ async function main(): Promise<void> {
   const SecurityFinding = SecFindingMod.default;
   const DriftFinding = DriftMod.default;
   const IacState = IacMod.default;
+  const CostRecommendation = CostRecMod.default;
 
   await connectDB();
 
   // --- wipe guard -------------------------------------------------------------
   // Refuse to destroy data in any database that isn't one of the known
-  // CloudUnify databases unless explicitly confirmed with --yes.
+  // Panoptes databases unless explicitly confirmed with --yes.
   const { default: mongoose } = await import("mongoose");
   const dbName = mongoose.connection.db?.databaseName ?? "";
   const confirmed = process.argv.includes("--yes");
-  if (dbName !== "cloudunify" && dbName !== "cloudunify_dev" && !confirmed) {
+  if (dbName !== "panoptes" && dbName !== "panoptes_dev" && dbName !== "panoptes" && dbName !== "panoptes_dev" && !confirmed) {
     throw new Error(
-      `[seed] refusing to wipe database "${dbName}" — it is not "cloudunify" ` +
-        `or "cloudunify_dev". Point MONGODB_URI at a dev database, or re-run ` +
-        `with --yes to seed "${dbName}" anyway.`
+      `[seed] refusing to wipe database "${dbName}" — it is not "panoptes" ` +
+        `or "panoptes_dev". Point MONGODB_URI at a dev database, or re-run ` +
+      `with --yes to seed "${dbName}" anyway.`
     );
   }
 
@@ -95,7 +97,7 @@ async function main(): Promise<void> {
     "\n[seed] WARNING: wiping collections (organizations, invitations, users, " +
       "cloudaccounts, resources, costrecords, alerts, auditlogs, vmschedules, " +
       "costanomalies, aiquerylogs, k8sclusters, securityfindings, " +
-      "driftfindings, iacstates) before reseeding.\n"
+      "driftfindings, iacstates, costrecommendations) before reseeding.\n"
   );
   await Promise.all([
     Organization.deleteMany({}),
@@ -109,12 +111,11 @@ async function main(): Promise<void> {
     VmSchedule.deleteMany({}),
     CostAnomaly.deleteMany({}),
     AiQueryLog.deleteMany({}),
-    // Phase 2 collections — wipe them too so re-seeding never leaves
-    // orphaned kubernetes/security/drift/IaC documents behind.
     K8sCluster.deleteMany({}),
     SecurityFinding.deleteMany({}),
     DriftFinding.deleteMany({}),
     IacState.deleteMany({}),
+    CostRecommendation.deleteMany({}),
   ]);
 
   // --- organization (tenant boundary) + users -------------------------------
@@ -225,12 +226,13 @@ async function main(): Promise<void> {
   ]);
 
   // --- final verification -----------------------------------------------------------
-  const [resourceCount, costCount] = await Promise.all([
+  const [resourceCount, costCount, recCount] = await Promise.all([
     Resource.countDocuments(),
     CostRecord.countDocuments(),
+    CostRecommendation.countDocuments(),
   ]);
   console.log(
-    `\n[seed] DONE — totals: ${resourceCount} resources, ${costCount} cost records ` +
+    `\n[seed] DONE — totals: ${resourceCount} resources, ${costCount} cost records, ${recCount} optimization recommendations ` +
       `(per-account: ${accounts
         .map((a) => `${a.label}=${a.provider}`)
         .join(", ")})`

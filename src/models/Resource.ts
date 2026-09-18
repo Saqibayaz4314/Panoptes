@@ -37,6 +37,8 @@ const resourceSchema = new Schema(
     instanceType: { type: String, trim: true },
     sizeBytes: { type: Number },
     ipAddress: { type: String, trim: true },
+    /** Phase 3: public/elastic IP when the instance has one (absent for storage). */
+    publicIpAddress: { type: String, trim: true },
     tags: { type: [String], default: [] },
     rawMeta: { type: Schema.Types.Mixed, select: false },
     lastSyncedAt: { type: Date },
@@ -71,6 +73,10 @@ resourceSchema.index({ provider: 1, type: 1, status: 1 });
 resourceSchema.index({ type: 1, region: 1 });
 resourceSchema.index({ name: 1 });
 resourceSchema.index({ lastSyncedAt: 1 });
+// Compound index for the most common query: ownership + type filter
+// (used by /api/resources on every VMs/storage page visit)
+resourceSchema.index({ cloudAccountId: 1, type: 1, status: 1 });
+resourceSchema.index({ k8sClusterId: 1, type: 1 });
 
 export type ResourceDoc = InferSchemaType<typeof resourceSchema>;
 export type ResourceHydrated = HydratedDocument<ResourceDoc>;

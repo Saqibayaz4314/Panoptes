@@ -60,7 +60,7 @@ export function isValidTimeZone(timeZone: string): boolean {
 // Per-minute runner
 // ---------------------------------------------------------------------------
 
-const RUN_FLAG = "__cloudunifySchedulesRunning";
+const RUN_FLAG = "__panoptesSchedulesRunning";
 
 const globalForSchedules = globalThis as unknown as {
   [RUN_FLAG]?: boolean;

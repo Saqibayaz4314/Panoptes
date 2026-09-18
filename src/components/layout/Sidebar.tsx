@@ -7,10 +7,12 @@ import {
   Bell,
   Boxes,
   Cloud,
+  CreditCard,
   DollarSign,
   GitCompareArrows,
   HardDrive,
   LayoutDashboard,
+  Lightbulb,
   Menu,
   ScrollText,
   Server,
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import Logo from "@/components/Logo";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import ProviderIcon from "@/components/ProviderIcon";
 
@@ -35,11 +38,13 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/storage", label: "Storage", icon: HardDrive },
   { href: "/kubernetes", label: "Kubernetes", icon: Boxes },
   { href: "/billing", label: "Billing", icon: DollarSign },
+  { href: "/optimization", label: "Optimization", icon: Lightbulb },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/anomalies", label: "Cost Anomalies", icon: TrendingUp },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/iac-drift", label: "IaC Drift", icon: GitCompareArrows },
   { href: "/audit-log", label: "Audit Log", icon: ScrollText },
+  { href: "/plans", label: "Plans & Pricing", icon: CreditCard },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -57,16 +62,11 @@ function BrandMark({ className }: { className?: string }) {
         "focus-visible:ring-2 focus-visible:ring-ring",
         className
       )}
-      aria-label="CloudUnify home"
+      aria-label="Panoptes home"
     >
-      <span
-        aria-hidden="true"
-        className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent-primary/30 bg-accent-primary/10 shadow-[0_0_18px_-4px] shadow-accent-primary/40"
-      >
-        <Cloud className="h-[18px] w-[18px] text-accent-primary" strokeWidth={2.2} />
-      </span>
+      <Logo className="w-8 h-8 rounded-lg shadow-sm" />
       <span className="font-display text-[15px] font-semibold tracking-tight text-foreground">
-        Cloud<span className="text-accent-primary">Unify</span>
+        Pan<span className="text-accent-primary">optes</span>
       </span>
     </Link>
   );

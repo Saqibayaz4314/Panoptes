@@ -16,11 +16,11 @@ interface Window {
 // module registry on hot reload but keeps `global`, so the rate-limit state
 // survives reloads instead of silently resetting.
 const globalForRateLimit = globalThis as unknown as {
-  __cloudunifyRateLimitBuckets?: Map<string, Window>;
+  __panoptesRateLimitBuckets?: Map<string, Window>;
 };
 const buckets: Map<string, Window> =
-  globalForRateLimit.__cloudunifyRateLimitBuckets ??
-  (globalForRateLimit.__cloudunifyRateLimitBuckets = new Map());
+  globalForRateLimit.__panoptesRateLimitBuckets ??
+  (globalForRateLimit.__panoptesRateLimitBuckets = new Map());
 
 /** Test-only: drop all counters. */
 export function __resetRateLimitForTests(): void {

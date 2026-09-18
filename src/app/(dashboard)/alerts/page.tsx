@@ -116,7 +116,7 @@ function AlertFormDialog({
             {mode === "create" ? "New budget alert" : "Edit budget alert"}
           </DialogTitle>
           <DialogDescription>
-            CloudUnify checks this threshold after every sync against the
+            Panoptes checks this threshold after every sync against the
             current calendar month&apos;s spend. You&apos;re alerted once when
             spend crosses the limit; the alert re-arms automatically when spend
             drops back below it.
@@ -571,7 +571,7 @@ export default function AlertsPage() {
           title="No budget alerts configured"
           description={
             canWrite
-              ? "Create a threshold and CloudUnify will watch your monthly spend for you."
+              ? "Create a threshold and Panoptes will watch your monthly spend for you."
               : "An admin hasn't configured any budget alerts yet."
           }
           action={

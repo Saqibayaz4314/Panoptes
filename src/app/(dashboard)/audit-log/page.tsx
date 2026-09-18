@@ -11,10 +11,13 @@
 import * as React from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
+  Activity,
+  ArrowRight,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   ScanSearch,
   ScrollText,
   Search,
@@ -34,7 +37,7 @@ import {
 import SkeletonLoader from "@/components/SkeletonLoader";
 import EmptyState from "@/components/EmptyState";
 
-/** Every action CloudUnify writes to the trail (all modules). */
+/** Every action Panoptes writes to the trail (all modules). */
 const KNOWN_ACTIONS = [
   "vm_start",
   "vm_stop",
@@ -255,15 +258,25 @@ export default function AuditLogPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-foreground">
-          <ScrollText aria-hidden="true" className="h-5 w-5 text-accent-primary" />
-          Audit Log
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Every action you take across CloudUnify — VM controls, account changes,
-          alerts and sign-ins — recorded with full context.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-foreground">
+            <ScrollText aria-hidden="true" className="h-5 w-5 text-accent-primary" />
+            Audit Log
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Every action you take across Panoptes — VM controls, account changes,
+            alerts and sign-ins — recorded with full context.
+          </p>
+        </div>
+        <a
+          href="/api/audit-logs/export"
+          download
+          className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Download aria-hidden="true" className="h-3.5 w-3.5" />
+          Export CSV
+        </a>
       </div>
 
       {/* Filter bar */}

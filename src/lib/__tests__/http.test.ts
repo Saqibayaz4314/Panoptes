@@ -132,9 +132,9 @@ describe("assertSameOrigin", () => {
   });
 
   it("honors NEXTAUTH_URL host as the canonical origin", () => {
-    vi.stubEnv("NEXTAUTH_URL", "https://cloudunify.example.com");
+    vi.stubEnv("NEXTAUTH_URL", "https://panoptes.example.com");
     const req = makeRequest({
-      headers: { origin: "https://cloudunify.example.com" },
+      headers: { origin: "https://panoptes.example.com" },
     });
     expect(assertSameOrigin(req)).toBe(true);
   });

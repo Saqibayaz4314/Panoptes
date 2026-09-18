@@ -69,6 +69,8 @@ export function validateCredentialsShape(
 /**
  * Public-safe projection of a cloud account. NEVER includes
  * encryptedCredentials — exposes only a boolean `hasCredentials` mask.
+ * Phase 2: lastError and lastErrorAt are included (already sanitized at write
+ * time) so the UI can display the failure reason without an extra request.
  */
 export function serializeAccount(
   doc: CloudAccountDoc & { _id: unknown }
@@ -81,6 +83,8 @@ export function serializeAccount(
     isMock: doc.isMock ?? false,
     status: doc.status,
     lastSyncedAt: doc.lastSyncedAt ?? null,
+    lastError: doc.lastError ?? null,
+    lastErrorAt: doc.lastErrorAt ?? null,
     createdAt: doc.createdAt ?? null,
     hasCredentials: Boolean(doc.encryptedCredentials),
   };

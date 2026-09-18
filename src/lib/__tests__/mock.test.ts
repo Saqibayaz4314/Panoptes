@@ -23,9 +23,9 @@ function makeCtx(overrides: Partial<CloudAccountContext> = {}): CloudAccountCont
 /** Drop the shared in-memory VM state so each run starts from scratch. */
 function clearMockStore(): void {
   const g = globalThis as unknown as {
-    cloudunifyMockStore?: Map<string, unknown>;
+    panoptesMockStore?: Map<string, unknown>;
   };
-  g.cloudunifyMockStore?.clear();
+  g.panoptesMockStore?.clear();
 }
 
 describe("MockProvider determinism", () => {

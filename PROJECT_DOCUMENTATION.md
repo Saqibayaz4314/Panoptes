@@ -1,6 +1,6 @@
-# CloudUnify — Complete Project Documentation
+# Panoptes — Complete Project Documentation
 
-> Deep technical reference for the CloudUnify codebase. For the quickstart
+> Deep technical reference for the Panoptes codebase. For the quickstart
 > (install, demo credentials, connecting real cloud accounts) see
 > `README.md` — this document covers system design, architecture, data
 > model, security, every feature module, the full API surface, background
@@ -10,7 +10,7 @@
 
 ## 1. Project Overview
 
-**CloudUnify is a unified multi-cloud operations dashboard.** It connects
+**Panoptes is a unified multi-cloud operations dashboard.** It connects
 AWS, GCP and Azure accounts, syncs their virtual machines, storage and
 spend into MongoDB, and presents one coherent view with live controls:
 
@@ -775,7 +775,7 @@ import keeps cron+mongoose out of the edge runtime) →
 
 **globalThis guard**: Next.js dev can re-execute instrumentation across
 module reloads; `registerCronJobs()` sets
-`globalThis.__cloudunifyCronRegistered` and skips re-registration, so
+`globalThis.__panoptesCronRegistered` and skips re-registration, so
 cron jobs never stack. The same globalThis-stash pattern protects the
 rate-limit buckets, the Mongo connection, the AI client and the
 per-account/per-cluster in-flight sync guards across hot reloads.
@@ -805,7 +805,7 @@ app instance per database (or disable cron and sync externally).
 | `GROQ_MODEL` | no | `openai/gpt-oss-120b` | Override the Groq model id (Groq retires models periodically) |
 | `ALLOW_MOCK_ACCOUNTS` | no | unset = false | Allow demo accounts (ships `true` in docker-compose/.env.example) |
 | `SMTP_HOST` / `SMTP_PORT` | no | blank / 587 | Alert e-mail relay (blank disables; 465 = implicit TLS) |
-| `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | no | blank / blank / `CloudUnify <alerts@cloudunify.local>` | SMTP auth + sender |
+| `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | no | blank / blank / `Panoptes <alerts@panoptes.local>` | SMTP auth + sender |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no | blank | Enable Google OAuth provider |
 
 ### 9.2 Running
@@ -825,7 +825,7 @@ Other scripts: `npm run migrate-resource-indexes` (**must run before
 deploying Phase 2 onto a Phase 1 database**), `npm run rotate-key`
 (vault key rotation, see §5.1), `npm test`, `npm run lint`,
 `npm run typecheck`. The seed script refuses to wipe databases not named
-`cloudunify`/`cloudunify_dev` unless `--yes` is passed.
+`panoptes`/`panoptes_dev` unless `--yes` is passed.
 
 ### 9.3 Connecting REAL cloud accounts
 
@@ -834,7 +834,7 @@ deploying Phase 2 onto a Phase 1 database**), `npm run rotate-key`
 i.e. `ce:GetCostAndUsage`). **Note**: Cost Explorer must be enabled in
 the Billing console first, and AWS can take **up to ~24 h to activate**
 it; until then cost sync degrades gracefully to zero records. Create an
-access key (usage: Other/CLI) and paste both into CloudUnify.
+access key (usage: Other/CLI) and paste both into Panoptes.
 
 **GCP** — service account with read-only roles (Viewer, or Compute
 Viewer + Storage Viewer + Billing Viewer), JSON key pasted into the
@@ -853,7 +853,7 @@ are NOT executed server-side; export a static-credential kubeconfig
 instead. EKS: `aws eks update-kubeconfig` then export; GKE:
 `gcloud container clusters get-credentials`; AKS:
 `az aks get-credentials`. The server host must be reachable from the
-CloudUnify host.
+Panoptes host.
 
 ---
 

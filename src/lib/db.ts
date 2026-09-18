@@ -29,6 +29,8 @@ export async function connectDB(): Promise<Mongoose> {
 
   const connectionPromise = mongoose.connect(MONGODB_URI, {
     serverSelectionTimeoutMS: 5000,
+    maxPoolSize: 10,
+    minPoolSize: 2,
   });
 
   cached.conn = connectionPromise;

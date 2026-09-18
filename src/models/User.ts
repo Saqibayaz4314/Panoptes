@@ -61,6 +61,13 @@ const userSchema = new Schema(
     // (see src/lib/twoFactor.ts → isTotpReplay). select:false: it must
     // never leave the server.
     lastTotpUsed: { type: String, select: false },
+    // Password-reset flow: a SHA-256 hashed single-use token emailed to the
+    // user. Expires after 1 hour. select:false so it never leaks in list
+    // queries. resetTokenUsed ensures replay attacks are rejected even if the
+    // expiry window hasn't elapsed yet.
+    resetToken: { type: String, select: false },
+    resetTokenExpiry: { type: Date, select: false },
+    resetTokenUsed: { type: Boolean, select: false, default: false },
     createdAt: { type: Date, default: Date.now },
   },
   { versionKey: false }

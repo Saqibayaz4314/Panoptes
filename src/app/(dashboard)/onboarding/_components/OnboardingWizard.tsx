@@ -110,7 +110,7 @@ const PROVIDER_INSTRUCTIONS: Record<ProviderKey, React.ReactNode[]> = {
   aws: [
     <>
       Open the <strong>IAM console</strong> and create a dedicated IAM user
-      (e.g. <Mono>cloudunify-reader</Mono>) under{" "}
+      (e.g. <Mono>panoptes-reader</Mono>) under{" "}
       <strong>Users → Create user</strong>.
     </>,
     <>
@@ -411,7 +411,7 @@ export default function OnboardingWizard({
           Let&apos;s connect your clouds.
         </h1>
         <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-          CloudUnify unifies AWS, GCP and Azure into one calm view. Connect one
+          Panoptes unifies AWS, GCP and Azure into one calm view. Connect one
           provider at a time — read-only access is all we need, every step can
           be skipped, and you can finish later from Settings.
         </p>
@@ -558,11 +558,8 @@ export default function OnboardingWizard({
             <span
               aria-hidden="true"
               className={cn(
-                "h-3 w-3 rounded-full shadow-[0_0_12px]",
-                PROVIDER_META[provider].dotClass,
-                provider === "aws" && "shadow-provider-aws/40",
-                provider === "gcp" && "shadow-provider-gcp/40",
-                provider === "azure" && "shadow-provider-azure/40"
+                "h-2.5 w-2.5 rounded-full",
+                PROVIDER_META[provider].dotClass
               )}
             />
             <h2
@@ -592,7 +589,7 @@ export default function OnboardingWizard({
               <p className="mt-4 flex items-start gap-1.5 rounded-md border border-border bg-surface-hover/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
                 <Lock aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-accent-success" />
                 Credentials are verified live before saving, then encrypted with
-                AES-256-GCM. Read-only access is all CloudUnify ever needs.
+                AES-256-GCM. Read-only access is all Panoptes ever needs.
               </p>
             </div>
 
@@ -785,7 +782,12 @@ export default function OnboardingWizard({
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button
               type="button"
-              onClick={() => router.push("/")}
+              onClick={() => {
+                if (connectedCount > 0) {
+                  toast.success("Syncing your resources in the background...");
+                }
+                router.push("/");
+              }}
               className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
             >
               Go to Dashboard

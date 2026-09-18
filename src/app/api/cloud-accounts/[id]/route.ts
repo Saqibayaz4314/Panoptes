@@ -22,6 +22,7 @@ import CostRecord from "@/models/CostRecord";
 import Resource from "@/models/Resource";
 import VmSchedule from "@/models/VmSchedule";
 import { buildProvider } from "@/lib/providers";
+import { invalidateOrgCache } from "@/lib/orgCache";
 import {
   serializeAccount,
   validateCredentialsShape,
@@ -229,6 +230,10 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
       },
       String(doc._id)
     );
+
+    // Bust the org-level account cache so the next request doesn't serve
+    // stale accountIds pointing at this now-deleted account.
+    invalidateOrgCache(session.organizationId);
 
     return NextResponse.json({ ok: true });
   } catch (err) {

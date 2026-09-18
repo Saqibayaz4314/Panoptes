@@ -29,6 +29,7 @@ import {
   type StoredFindingLite,
 } from "@/lib/security/rules";
 import { redact } from "@/lib/redact";
+import { sendSlackSecurityAlert } from "@/lib/slack";
 
 /** bulkWrite batch size — keeps individual op payloads bounded. */
 const BULK_CHUNK = 500;
@@ -67,11 +68,11 @@ export interface SecurityScanReport {
 // Per-account in-flight guard (same pattern as the sync engine): a slow
 // provider must never be security-scanned twice concurrently.
 const globalForSecurityScan = globalThis as unknown as {
-  __cloudunifySecurityScanningAccounts?: Set<string>;
+  __panoptesSecurityScanningAccounts?: Set<string>;
 };
 const scanningAccounts: Set<string> =
-  globalForSecurityScan.__cloudunifySecurityScanningAccounts ??
-  (globalForSecurityScan.__cloudunifySecurityScanningAccounts = new Set());
+  globalForSecurityScan.__panoptesSecurityScanningAccounts ??
+  (globalForSecurityScan.__panoptesSecurityScanningAccounts = new Set());
 
 /**
  * Scan a single account end-to-end. Throws on unexpected failure (manual
@@ -142,6 +143,12 @@ async function runScan(
   const findings = Array.from(byKey.values());
   const seenKeys = new Set(byKey.keys());
 
+  const priorFindings = await SecurityFinding.find({ cloudAccountId: account._id })
+    .select("_id findingType resourceExternalId status")
+    .lean();
+    
+  const priorKeys = new Set(priorFindings.map(doc => findingKey(String(doc.findingType), String(doc.resourceExternalId))));
+
   // 1) Upsert the current findings.
   const ops: UpsertOp[] = findings.map((f) => ({
     updateOne: {
@@ -166,6 +173,20 @@ async function runScan(
     await SecurityFinding.bulkWrite(ops.slice(i, i + BULK_CHUNK), {
       ordered: false,
     });
+  }
+
+  // 1.5) Dispatch Slack alerts for NEW critical findings
+  for (const f of findings) {
+    if (f.severity === "critical" && !priorKeys.has(findingKey(f.findingType, f.externalId))) {
+      // It's a new critical finding! Send alert in background.
+      void sendSlackSecurityAlert(
+        String(account.organizationId),
+        f.findingType,
+        f.severity,
+        f.description,
+        f.externalId
+      );
+    }
   }
 
   // 2) Convergence sweep over everything stored for this account.

@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface TopbarProps {
   /** Controlled search value — wiring lands in a later milestone. */
@@ -134,6 +135,9 @@ export default function Topbar({
           <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-accent-primary" />
           {syncLabel}
         </span>
+
+        {/* Theme toggle */}
+        <ThemeToggle className="h-9 w-auto px-3 text-sm" />
 
         {/* User menu */}
         <DropdownMenu>

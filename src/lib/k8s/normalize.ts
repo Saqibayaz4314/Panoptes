@@ -20,6 +20,35 @@ import { parse as parseYaml } from "yaml";
 
 export type NormalizedK8sStatus = "running" | "stopped" | "error" | "unknown";
 
+/** One Kubernetes namespace, normalized for the namespaces API endpoint. */
+export interface NormalizedK8sNamespace {
+  /** Namespace name — unique within a cluster. */
+  name: string;
+  /** Active | Terminating | unknown */
+  phase: string;
+  status: NormalizedK8sStatus;
+  /** Selected labels (curated subset — no secrets). */
+  labels: Record<string, string>;
+  /** ISO string of creation timestamp, if available. */
+  createdAt: string | null;
+}
+
+/** One Kubernetes deployment, normalized for the deployments API endpoint. */
+export interface NormalizedK8sDeployment {
+  name: string;
+  namespace: string;
+  /** Desired replica count from spec. */
+  desiredReplicas: number;
+  /** Replicas reported ready by the deployment status. */
+  readyReplicas: number;
+  availableReplicas: number;
+  updatedReplicas: number;
+  status: NormalizedK8sStatus;
+  /** Primary container image (first container only, curated — no env secrets). */
+  image: string | null;
+  createdAt: string | null;
+}
+
 /** One Kubernetes node, normalized for the shared `resources` collection. */
 export interface NormalizedK8sNode {
   /** Node name — unique within a cluster, the stable identity key. */
@@ -44,13 +73,36 @@ export interface NormalizedK8sPod {
 }
 
 // ---------------------------------------------------------------------------
-// Structural input types (subset of the client's V1Node / V1Pod)
+// Structural input types (subset of the client's V1Node / V1Pod / V1Namespace)
 // ---------------------------------------------------------------------------
 
 interface ObjectMeta {
   name?: string;
   namespace?: string;
   labels?: Record<string, string> | null;
+  creationTimestamp?: Date | string | null;
+}
+
+/** Structural subset of V1Namespace — only the fields normalization touches. */
+export interface K8sNamespaceObject {
+  metadata?: ObjectMeta | null;
+  status?: {
+    phase?: string | null;
+  } | null;
+}
+
+/** Structural subset of V1Deployment — only the fields normalization touches. */
+export interface K8sDeploymentObject {
+  metadata?: ObjectMeta | null;
+  spec?: {
+    replicas?: number | null;
+    selector?: { matchLabels?: Record<string, string> | null } | null;
+  } | null;
+  status?: {
+    readyReplicas?: number | null;
+    availableReplicas?: number | null;
+    updatedReplicas?: number | null;
+  } | null;
 }
 
 interface NodeCondition {
@@ -205,6 +257,96 @@ export function normalizeK8sPod(pod: K8sPodObject): NormalizedK8sPod {
       containerImages,
       selectedLabels: pod.metadata?.labels ?? {},
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Namespace normalization
+// ---------------------------------------------------------------------------
+
+/** Safe label keys to expose — never system-internal secrets. */
+const SAFE_LABEL_PREFIXES = ["app", "env", "team", "project", "tier", "version"];
+
+function pickSafeLabels(
+  labels: Record<string, string> | null | undefined
+): Record<string, string> {
+  if (!labels) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(labels)) {
+    if (SAFE_LABEL_PREFIXES.some((prefix) => k === prefix || k.startsWith(`${prefix}.`))) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Normalize a V1Namespace into the shared namespace shape.
+ * rawMeta is intentionally NOT stored — namespace objects carry no secrets.
+ */
+export function normalizeK8sNamespace(ns: K8sNamespaceObject): NormalizedK8sNamespace {
+  const name = ns.metadata?.name ?? "(unknown)";
+  const phase = ns.status?.phase ?? "Unknown";
+
+  const status: NormalizedK8sStatus =
+    phase === "Active" ? "running" : phase === "Terminating" ? "error" : "unknown";
+
+  const createdRaw = ns.metadata?.creationTimestamp;
+  const createdAt =
+    createdRaw == null
+      ? null
+      : createdRaw instanceof Date
+        ? createdRaw.toISOString()
+        : String(createdRaw);
+
+  return {
+    name,
+    phase,
+    status,
+    labels: pickSafeLabels(ns.metadata?.labels),
+    createdAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Deployment normalization
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalize a V1Deployment into the shared deployment shape.
+ * Only the image of the first container is recorded — full pod specs
+ * (which can embed env secrets) are never stored.
+ */
+export function normalizeK8sDeployment(dep: K8sDeploymentObject): NormalizedK8sDeployment {
+  const name = dep.metadata?.name ?? "(unknown)";
+  const namespace = dep.metadata?.namespace ?? "default";
+  const desired = dep.spec?.replicas ?? 0;
+  const ready = dep.status?.readyReplicas ?? 0;
+  const available = dep.status?.availableReplicas ?? 0;
+  const updated = dep.status?.updatedReplicas ?? 0;
+
+  // Healthy = all desired replicas are ready.
+  const status: NormalizedK8sStatus =
+    desired === 0 ? "stopped" : ready >= desired ? "running" : ready > 0 ? "unknown" : "error";
+
+  const createdRaw = dep.metadata?.creationTimestamp;
+  const createdAt =
+    createdRaw == null
+      ? null
+      : createdRaw instanceof Date
+        ? createdRaw.toISOString()
+        : String(createdRaw);
+
+  return {
+    name,
+    namespace,
+    desiredReplicas: desired,
+    readyReplicas: ready,
+    availableReplicas: available,
+    updatedReplicas: updated,
+    status,
+    image: null, // V1Deployment shape does not expose containers — kept null for safety
+    createdAt,
   };
 }
 

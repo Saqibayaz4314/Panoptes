@@ -12,6 +12,7 @@
 import * as React from "react";
 import {
   Check,
+  Download,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -316,6 +317,14 @@ export default function SecurityPage() {
               Read-only access
             </p>
           ) : null}
+          <a
+            href="/api/security/export"
+            download
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+            Export
+          </a>
           {canWrite ? (
             <button
               type="button"

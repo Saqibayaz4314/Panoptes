@@ -20,7 +20,8 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { Cloud, Loader2, Users } from "lucide-react";
+import { AlertCircle, Building2, Cloud, Eye, EyeOff, KeyRound, Loader2, Mail, ShieldCheck, User as UserIcon, Users } from "lucide-react";
+import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -271,23 +272,11 @@ function RegisterForm() {
 export default function RegisterPage() {
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-[#0B1120] px-4 py-12 text-[#E8ECF4]">
-      {/* ambient background: faint grid + teal glow */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(34,48,77,0.28)_1px,transparent_1px),linear-gradient(to_bottom,rgba(34,48,77,0.28)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_40%,black,transparent)]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute left-1/2 top-0 h-72 w-[36rem] -translate-x-1/2 rounded-full bg-[#2DD4BF]/10 blur-[110px]"
-      />
-
       <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-[#2DD4BF]/40 bg-[#131B2E] shadow-[0_0_28px_rgba(45,212,191,0.25)]">
-            <Cloud className="h-5 w-5 text-[#2DD4BF]" strokeWidth={1.75} />
-          </div>
+          <Logo className="w-11 h-11 rounded-xl shadow-sm" />
           <h1 className="text-xl font-semibold tracking-tight">
-            CloudUnify
+            Panoptes
           </h1>
           <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.22em] text-[#8B98B8]">
             Multi-cloud console

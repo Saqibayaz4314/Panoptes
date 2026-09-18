@@ -1,6 +1,6 @@
 /**
  * Next.js instrumentation hook — runs once at server startup (not per
- * request). This is where CloudUnify boots its background scheduler.
+ * request). This is where Panoptes boots its background scheduler.
  *
  * Requires `experimental.instrumentationHook: true` in next.config.mjs
  * (Next 14 spelling). The dynamic import keeps node-cron + mongoose out of

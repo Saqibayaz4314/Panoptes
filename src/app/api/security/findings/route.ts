@@ -14,11 +14,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount from "@/models/CloudAccount";
 import SecurityFinding, {
   FINDING_SEVERITIES,
   FINDING_STATUSES,
 } from "@/models/SecurityFinding";
+import { getOrgAccountIds } from "@/lib/orgCache";
 import { serializeFinding } from "./_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -36,11 +36,8 @@ export async function GET(req: NextRequest) {
     const session = await requireSession();
     await connectDB();
 
-    // Ownership root: findings are only visible through the user's accounts.
-    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const accountIds = accounts.map((a) => a._id);
+    // Phase 6: use orgCache — avoids an extra CloudAccount round-trip.
+    const accountIds = await getOrgAccountIds(session.organizationId);
 
     const statusParam = req.nextUrl.searchParams.get("status");
     const severityParam = req.nextUrl.searchParams.get("severity");

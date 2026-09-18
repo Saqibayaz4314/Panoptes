@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/db";
 import AuditLog from "@/models/AuditLog";
+import { dispatchWebhookEvent } from "./webhookDispatcher";
 
 /**
  * Append an entry to the audit trail. Awaited so callers can rely on the
@@ -19,6 +20,11 @@ export async function logAudit(
       action,
       details: details ?? {},
       resourceId: resourceId ?? null,
+    });
+
+    // Fire-and-forget webhook dispatch
+    dispatchWebhookEvent(userId, action, { action, details, resourceId }).catch((e) => {
+      console.error(`[audit] webhook dispatch failed for "${action}"`, e);
     });
   } catch (err) {
     console.error(`[audit] failed to record "${action}"`, err);

@@ -53,11 +53,11 @@ export interface K8sSyncSummary {
 // Per-cluster in-flight guard — same globalThis pattern as engine.ts so it
 // survives Next.js dev module reloads.
 const globalForK8sSync = globalThis as unknown as {
-  __cloudunifySyncingK8sClusters?: Set<string>;
+  __panoptesSyncingK8sClusters?: Set<string>;
 };
 const syncingClusters: Set<string> =
-  globalForK8sSync.__cloudunifySyncingK8sClusters ??
-  (globalForK8sSync.__cloudunifySyncingK8sClusters = new Set());
+  globalForK8sSync.__panoptesSyncingK8sClusters ??
+  (globalForK8sSync.__panoptesSyncingK8sClusters = new Set());
 
 // ---------------------------------------------------------------------------
 // Upsert payload construction

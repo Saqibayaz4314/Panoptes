@@ -16,6 +16,8 @@ import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
 import User from "@/models/User";
 import Organization from "@/models/Organization";
 import Invitation from "@/models/Invitation";
+import { sendNotificationEmail } from "@/lib/notify/email";
+import { welcomeEmail } from "@/lib/notify/emailTemplates";
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
@@ -167,6 +169,20 @@ export async function POST(req: NextRequest) {
         via: "invitation",
       });
 
+      // Best-effort welcome email
+      try {
+        const org = await Organization.findById(invite.organizationId).select("name").lean();
+        await sendNotificationEmail(
+          welcomeEmail({
+            to: user.email,
+            name: user.name,
+            orgName: org?.name || "Panoptes Organization",
+          })
+        );
+      } catch (emailErr) {
+        console.error("[register] welcome email error (ignored):", emailErr);
+      }
+
       return NextResponse.json(
         {
           id: String(user._id),
@@ -214,6 +230,19 @@ export async function POST(req: NextRequest) {
       organizationId: String(org._id),
       via: "new_organization",
     });
+
+    // Best-effort welcome email
+    try {
+      await sendNotificationEmail(
+        welcomeEmail({
+          to: user.email,
+          name: user.name,
+          orgName: org.name,
+        })
+      );
+    } catch (emailErr) {
+      console.error("[register] welcome email error (ignored):", emailErr);
+    }
 
     return NextResponse.json(
       {

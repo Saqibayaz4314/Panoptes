@@ -185,7 +185,7 @@ export const authOptions: NextAuthOptions = {
     },
   },
   callbacks: {
-    // Google sign-in is gated: only emails that already exist as CloudUnify
+    // Google sign-in is gated: only emails that already exist as Panoptes
     // users may log in. We also replace the Google `sub` with the Mongo
     // ObjectId and carry the DB role so the jwt callback stores our identity.
     async signIn({ user, account }) {

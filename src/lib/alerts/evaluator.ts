@@ -14,6 +14,7 @@
 import { connectDB } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { sendNotificationEmail } from "@/lib/notify/email";
+import { alertTriggeredEmail } from "@/lib/notify/emailTemplates";
 import Alert from "@/models/Alert";
 import CloudAccount from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
@@ -131,18 +132,20 @@ export async function evaluateBudgetAlerts(
           // Optional email — best effort, never fails the evaluation.
           const user = await User.findById(ownerId).select("email name").lean();
           if (user?.email) {
-            const scope = alert.provider
-              ? `${String(alert.provider).toUpperCase()} spend`
-              : "overall spend";
-            await sendNotificationEmail({
-              to: user.email,
-              subject: `[CloudUnify] Budget alert: ${scope} crossed $${alert.thresholdAmount}`,
-              text:
-                `Hi ${user.name},\n\n` +
-                `Your budget alert for ${scope} was triggered — current-month ` +
-                `spend ($${spend.toFixed(2)}) has crossed the $${alert.thresholdAmount} ` +
-                `threshold.\n\nReview it in CloudUnify under Alerts.\n`,
+            const month = new Date().toLocaleDateString("en-US", {
+              month: "long",
+              year: "numeric",
             });
+            await sendNotificationEmail(
+              alertTriggeredEmail({
+                to: user.email,
+                userName: user.name,
+                provider: alert.provider ?? null,
+                thresholdAmount: alert.thresholdAmount,
+                currentSpend: Math.round(spend * 100) / 100,
+                month,
+              })
+            );
           }
         } else if (decision === "recover") {
           // Same atomic pattern as the trigger path.

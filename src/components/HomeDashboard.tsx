@@ -155,7 +155,7 @@ export default function HomeDashboard() {
         <EmptyState
           icon={Cloud}
           title="Connect your first cloud account"
-          description="CloudUnify unifies AWS, GCP and Azure into one calm view. Connect an account to start seeing resources and spend here."
+          description="Panoptes unifies AWS, GCP and Azure into one calm view. Connect an account to start seeing resources and spend here."
           actionLabel="Start setup"
           actionHref="/onboarding"
           action={
@@ -276,6 +276,19 @@ export default function HomeDashboard() {
 
       {/* Cost anomaly banner — amber "heads up" below the budget banner */}
       <AnomalyBanner count={data.anomaliesNewCount ?? 0} />
+
+      {/* Syncing hint when onboarding finishes but data is 0 */}
+      {data.connectedAccounts > 0 && (data.totals?.resources ?? totals.resources) === 0 ? (
+        <div className="flex items-center gap-3 rounded-xl border border-accent-primary/20 bg-accent-primary/5 px-5 py-4">
+          <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-accent-primary" />
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Syncing in progress...</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Your cloud resources will appear here shortly. Feel free to explore other pages in the meantime.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {/* Stat cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">

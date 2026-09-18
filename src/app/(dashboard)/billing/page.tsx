@@ -55,6 +55,18 @@ interface ByServiceResponse {
   providers: { provider: ProviderKey; total: number; services: ServiceSlice[] }[];
 }
 
+/** Phase 4: spend projection response from /api/billing/forecast. */
+interface ForecastResponse {
+  periodStart: string;
+  daysElapsed: number;
+  daysInMonth: number;
+  currentSpend: number;
+  projectedSpend: number;
+  projectedDelta: number | null;
+  confidence: "low" | "medium" | "high";
+  byProvider: { provider: ProviderKey; currentSpend: number; projectedSpend: number }[];
+}
+
 // ---------------------------------------------------------------------------
 // CSV export — built entirely client-side from the fetched data
 // ---------------------------------------------------------------------------
@@ -71,7 +83,7 @@ function buildCsv(
 ): string {
   const lines: string[] = [];
 
-  lines.push("CloudUnify billing report");
+  lines.push("Panoptes billing report");
   lines.push(`Generated,${csvEscape(new Date().toISOString())}`);
   lines.push("");
 
@@ -123,7 +135,7 @@ function downloadReport(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `cloudunify-report-${stamp}.csv`;
+  a.download = `panoptes-report-${stamp}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -177,6 +189,7 @@ export default function BillingPage() {
   const [summary, setSummary] = React.useState<SummaryResponse | null>(null);
   const [trend, setTrend] = React.useState<TrendResponse | null>(null);
   const [byService, setByService] = React.useState<ByServiceResponse | null>(null);
+  const [forecast, setForecast] = React.useState<ForecastResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -184,14 +197,17 @@ export default function BillingPage() {
     setLoading(true);
     setError(null);
     try {
-      const [s, t, b] = await Promise.all([
+      const [s, t, b, f] = await Promise.all([
         apiGet<SummaryResponse>("/api/billing/summary"),
         apiGet<TrendResponse>("/api/billing/trend"),
         apiGet<ByServiceResponse>("/api/billing/by-service"),
+        // Phase 4: forecast is best-effort — page still works if it fails.
+        apiGet<ForecastResponse>("/api/billing/forecast").catch(() => null),
       ]);
       setSummary(s);
       setTrend(t);
       setByService(b);
+      setForecast(f);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load billing data");
     } finally {
@@ -254,7 +270,7 @@ export default function BillingPage() {
         <EmptyState
           icon={PieIcon}
           title="No cost data yet"
-          description="Once a cloud account syncs, CloudUnify collects monthly per-service spend and this page lights up with trends and breakdowns."
+          description="Once a cloud account syncs, Panoptes collects monthly per-service spend and this page lights up with trends and breakdowns."
           actionLabel="Go to Settings"
           actionHref="/settings"
         />
@@ -290,6 +306,21 @@ export default function BillingPage() {
               hint={`prev ${formatCurrency(row.previous)}`}
             />
           ))}
+          {/* Phase 4: Forecast card */}
+          {forecast ? (
+            <StatCard
+              label="Month-end forecast"
+              value={formatCurrency(forecast.projectedSpend)}
+              icon={<TrendingUp aria-hidden="true" className="h-4 w-4" />}
+              variant="cost"
+              trend={deltaTrend(forecast.projectedDelta)}
+              hint={
+                forecast.confidence === "low"
+                  ? `Day ${forecast.daysElapsed}/${forecast.daysInMonth} · low confidence`
+                  : `Day ${forecast.daysElapsed}/${forecast.daysInMonth} · ${forecast.confidence} confidence`
+              }
+            />
+          ) : null}
         </div>
       </section>
 
@@ -355,7 +386,7 @@ export default function BillingPage() {
   );
 }
 
-/** Page header with title + CSV export action. */
+/** Page header with title + CSV export actions. */
 function BillingHeader({ onExport }: { onExport: (() => void) | null }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -369,17 +400,30 @@ function BillingHeader({ onExport }: { onExport: (() => void) | null }) {
           every sync.
         </p>
       </div>
-      {onExport ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onExport}
-          className={cn("border-border bg-surface text-foreground hover:bg-surface-hover")}
+      <div className="flex items-center gap-2">
+        {/* Phase 4: server-side export (full 6-month raw data) */}
+        <a
+          href="/api/billing/export"
+          download
+          className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+          title="Export 6-month billing data as CSV (server-side)"
         >
-          <Download aria-hidden="true" className="mr-2 h-4 w-4" />
+          <Download aria-hidden="true" className="h-4 w-4" />
           Export CSV
-        </Button>
-      ) : null}
+        </a>
+        {onExport ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onExport}
+            className={cn("border-border bg-surface text-foreground hover:bg-surface-hover")}
+            title="Download summary report (current view only)"
+          >
+            <Download aria-hidden="true" className="mr-2 h-4 w-4" />
+            Summary report
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

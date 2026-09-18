@@ -1,5 +1,5 @@
 /**
- * CloudUnify vault key rotation.
+ * Panoptes vault key rotation.
  *
  * Re-encrypts EVERY stored ciphertext with the PRIMARY encryption key:
  *   1. cloudAccounts.encryptedCredentials   (cloud provider credentials)

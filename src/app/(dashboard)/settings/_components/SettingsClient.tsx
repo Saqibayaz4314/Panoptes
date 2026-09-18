@@ -19,6 +19,8 @@ import {
   AlertTriangle,
   CircleCheck,
   Cloud,
+  Copy,
+  CreditCard,
   KeyRound,
   Loader2,
   Lock,
@@ -69,6 +71,9 @@ import ProviderChip from "@/components/ProviderChip";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import EmptyState from "@/components/EmptyState";
 import ConnectCloudAccountModal from "@/components/ConnectCloudAccountModal";
+import WebhooksSection from "./WebhooksSection";
+import SlackSection from "./SlackSection";
+import BillingSection from "./BillingSection";
 
 /* ---------------------------------------------------------------------------
  * Shared types
@@ -82,6 +87,9 @@ interface AccountItem {
   isMock: boolean;
   status: "connected" | "error" | "reauth_required";
   lastSyncedAt: string | null;
+  /** Phase 2: sanitized last failure message from sync engine or test endpoint. */
+  lastError: string | null;
+  lastErrorAt: string | null;
   createdAt: string | null;
   hasCredentials: boolean;
 }
@@ -109,6 +117,8 @@ interface SettingsClientProps {
   role: UserRole;
   userName: string;
   userEmail: string;
+  plan: string;
+  accountsCount: number;
   allowMock: boolean;
 }
 
@@ -142,6 +152,57 @@ function relativeTime(iso: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Never";
   return formatDistanceToNow(d, { addSuffix: true });
+}
+
+/* ---------------------------------------------------------------------------
+ * Section 0 — Plan & Usage
+ * ------------------------------------------------------------------------- */
+
+function PlanSection({ plan, accountsCount }: { plan: string; accountsCount: number }) {
+  const LIMITS: Record<string, number> = {
+    free: 1,
+    starter: 3,
+    growth: 10,
+    enterprise: Infinity,
+  };
+  const limit = LIMITS[plan] || 1;
+  const planName = plan.charAt(0).toUpperCase() + plan.slice(1);
+
+  return (
+    <section aria-labelledby="settings-plan" className="space-y-4">
+      <SectionHeading
+        icon={CreditCard}
+        title="Plan & Usage"
+        description="View your current subscription plan and usage limits."
+      />
+      <div className="flex flex-col gap-6 rounded-lg border border-border bg-surface p-6 shadow-sm md:flex-row md:items-center md:justify-between">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">Current Plan</h3>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-accent-primary">{planName}</span>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {plan === "enterprise" ? "Unlimited cloud accounts." : `Up to ${limit} cloud account${limit === 1 ? "" : "s"}.`}
+          </p>
+        </div>
+        
+        <div className="w-full max-w-sm space-y-2">
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Cloud Accounts</span>
+            <span className="font-medium text-foreground">{accountsCount} / {plan === "enterprise" ? "∞" : limit}</span>
+          </div>
+          {plan !== "enterprise" && (
+            <div className="h-2 w-full overflow-hidden rounded-full bg-surface-hover">
+              <div 
+                className="h-full bg-accent-primary transition-all" 
+                style={{ width: `${Math.min(100, (accountsCount / limit) * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
 }
 
 /* ---------------------------------------------------------------------------
@@ -195,6 +256,7 @@ function AccountsSection({
   const [accounts, setAccounts] = React.useState<AccountItem[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [syncingIds, setSyncingIds] = React.useState<Set<string>>(new Set());
+  const [testingIds, setTestingIds] = React.useState<Set<string>>(new Set());
   const [connectOpen, setConnectOpen] = React.useState(false);
   const [reauthTarget, setReauthTarget] = React.useState<AccountItem | null>(null);
   const [removeTarget, setRemoveTarget] = React.useState<AccountItem | null>(null);
@@ -263,6 +325,41 @@ function AccountsSection({
     }
   }
 
+  async function handleTest(account: AccountItem) {
+    setTestingIds((prev) => new Set(prev).add(account.id));
+    try {
+      const res = await fetch(`/api/cloud-accounts/${account.id}/test`, {
+        method: "POST",
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || (body && body.ok === false)) {
+        const message =
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Test failed (${res.status})`;
+        toast.error(`Connection test failed for ${account.label}`, {
+          description: message,
+          action:
+            body && typeof body === "object" && (body as { reauthRequired?: boolean }).reauthRequired && !account.isMock
+              ? { label: "Re-authenticate", onClick: () => setReauthTarget(account) }
+              : undefined,
+        });
+      } else {
+        toast.success(`${account.label} — connection OK`, {
+          description: "Credentials verified successfully.",
+        });
+      }
+      // Reload to pick up updated status/lastError from DB.
+      await loadAccounts();
+    } finally {
+      setTestingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(account.id);
+        return next;
+      });
+    }
+  }
+
   async function handleRemove() {
     if (!removeTarget) return;
     if (twoFactorEnabled && !/^\d{6}$/.test(removeCode)) {
@@ -306,7 +403,7 @@ function AccountsSection({
       <SectionHeading
         icon={Cloud}
         title="Connected cloud accounts"
-        description="Credentials are encrypted at rest; read-only access is all CloudUnify uses."
+        description="Credentials are encrypted at rest; read-only access is all Panoptes uses."
         right={
           canWrite ? (
             <Button
@@ -372,6 +469,7 @@ function AccountsSection({
             <tbody>
               {accounts.map((account) => {
                 const syncing = syncingIds.has(account.id);
+                const testing = testingIds.has(account.id);
                 return (
                   <tr
                     key={account.id}
@@ -392,6 +490,13 @@ function AccountsSection({
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {account.region ?? "No default region"}
                           </p>
+                          {/* Phase 2: show sanitized last error under account name */}
+                          {account.lastError && account.status !== "connected" ? (
+                            <p className="mt-1 flex items-center gap-1 text-xs text-accent-error" title={account.lastError}>
+                              <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0" />
+                              <span className="line-clamp-1">{account.lastError}</span>
+                            </p>
+                          ) : null}
                         </div>
                       </div>
                     </td>
@@ -408,7 +513,7 @@ function AccountsSection({
                             variant="outline"
                             size="sm"
                             onClick={() => void handleSync(account)}
-                            disabled={syncing}
+                            disabled={syncing || testing}
                           >
                             {syncing ? (
                               <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -418,21 +523,37 @@ function AccountsSection({
                             Sync now
                           </Button>
                           {!account.isMock ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setReauthTarget(account)}
-                              disabled={syncing}
-                            >
-                              <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
-                              Re-auth
-                            </Button>
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleTest(account)}
+                                disabled={syncing || testing}
+                                title="Test connection without running a full sync"
+                              >
+                                {testing ? (
+                                  <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                                )}
+                                Test
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setReauthTarget(account)}
+                                disabled={syncing || testing}
+                              >
+                                <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
+                                Re-auth
+                              </Button>
+                            </>
                           ) : null}
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => setRemoveTarget(account)}
-                            disabled={syncing}
+                            disabled={syncing || testing}
                             className="text-accent-error hover:bg-accent-error/10 hover:text-accent-error"
                             aria-label={`Remove ${account.label}`}
                           >
@@ -697,7 +818,7 @@ function TwoFactorSection() {
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <p className="text-sm font-medium text-foreground">
-                  1. Add CloudUnify to your authenticator app
+                  1. Add Panoptes to your authenticator app
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Scan the QR code with any authenticator app (Google
@@ -1142,22 +1263,29 @@ function PendingInviteRow({
       : invite.role;
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-foreground">
-          {invite.email}
-        </p>
+    <li className="flex flex-wrap items-center justify-between gap-4 border-b border-border p-4 text-sm last:border-b-0">
+      <div>
+        <p className="font-medium text-foreground">{invite.email}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {roleLabel}
-          {invite.expiresAt
-            ? ` · expires ${relativeTime(invite.expiresAt)}`
-            : ""}
+          Invited as <span className="font-semibold text-foreground">{roleLabel}</span>
+          {" • "}
+          Expires {relativeTime(invite.expiresAt)}
         </p>
       </div>
+      
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => void copyLink()}>
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard.writeText(window.location.origin + invite.inviteLink);
+            toast.success("Invite link copied to clipboard");
+          }}
+          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          title="Copy manual invite link"
+        >
+          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
           Copy link
-        </Button>
+        </button>
         <Button
           type="button"
           variant="ghost"
@@ -1165,11 +1293,12 @@ function PendingInviteRow({
           disabled={busy}
           onClick={() => void revoke()}
           aria-label={`Revoke invitation for ${invite.email}`}
+          className="text-muted-foreground hover:bg-accent-error/10 hover:text-accent-error"
         >
           {busy ? (
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Trash2 aria-hidden="true" className="h-4 w-4" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           )}
         </Button>
       </div>
@@ -1381,6 +1510,8 @@ export default function SettingsClient({
   role,
   userName,
   userEmail,
+  plan,
+  accountsCount,
   allowMock,
 }: SettingsClientProps) {
   // Write access covers owner/admin/member; only owner/admin may manage the
@@ -1400,8 +1531,12 @@ export default function SettingsClient({
         </p>
       </div>
 
+      <PlanSection plan={plan} accountsCount={accountsCount} />
       <AccountsSection canWrite={canWrite} allowMock={allowMock} />
       <TwoFactorSection />
+      <WebhooksSection canWrite={canWrite} />
+      <SlackSection canWrite={canWrite} />
+      <BillingSection />
       <ProfileSection userName={userName} userEmail={userEmail} />
       {canManage ? <TeamSection currentUserEmail={userEmail} /> : null}
     </div>

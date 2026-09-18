@@ -1,5 +1,5 @@
 /**
- * Client-side fetch helper + shared DTO types for the CloudUnify API.
+ * Client-side fetch helper + shared DTO types for the Panoptes API.
  * All dashboard data flows through these endpoints — never live cloud calls.
  */
 
@@ -233,6 +233,42 @@ export interface K8sClusterListResponse {
   clusters: K8sClusterItem[];
 }
 
+/** One namespace as returned by GET /api/k8s-clusters/[id]/namespaces. */
+export interface K8sNamespaceItem {
+  name: string;
+  phase: string;
+  status: "running" | "stopped" | "error" | "unknown";
+  labels: Record<string, string>;
+  createdAt: string | null;
+}
+
+export interface K8sNamespacesResponse {
+  clusterId: string;
+  clusterName: string;
+  namespaces: K8sNamespaceItem[];
+  fetchedAt: string;
+}
+
+/** One deployment as returned by GET /api/k8s-clusters/[id]/deployments. */
+export interface K8sDeploymentItem {
+  name: string;
+  namespace: string;
+  desiredReplicas: number;
+  readyReplicas: number;
+  availableReplicas: number;
+  updatedReplicas: number;
+  status: "running" | "stopped" | "error" | "unknown";
+  image: string | null;
+  createdAt: string | null;
+}
+
+export interface K8sDeploymentsResponse {
+  clusterId: string;
+  clusterName: string;
+  deployments: K8sDeploymentItem[];
+  fetchedAt: string;
+}
+
 /** Kubernetes fleet summary embedded in the dashboard overview response. */
 export interface K8sOverviewSummary {
   clusters: number;
@@ -390,13 +426,13 @@ async function parseResponse<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-/** GET a CloudUnify API endpoint; throws ApiClientError on failure. */
+/** GET a Panoptes API endpoint; throws ApiClientError on failure. */
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(path, { method: "GET", cache: "no-store" });
   return parseResponse<T>(res);
 }
 
-/** POST (no body) to a CloudUnify API endpoint; throws ApiClientError on failure.
+/** POST (no body) to a Panoptes API endpoint; throws ApiClientError on failure.
  *  When the user has 2FA enabled, pass their one-time code via
  *  `twoFactorCode` (sent as the x-2fa-code header). */
 export async function apiPost<T>(path: string, twoFactorCode?: string): Promise<T> {
@@ -404,7 +440,7 @@ export async function apiPost<T>(path: string, twoFactorCode?: string): Promise<
   return parseResponse<T>(res);
 }
 
-/** POST a JSON body to a CloudUnify API endpoint; throws ApiClientError on failure. */
+/** POST a JSON body to a Panoptes API endpoint; throws ApiClientError on failure. */
 export async function apiPostJSON<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
@@ -414,7 +450,7 @@ export async function apiPostJSON<T>(path: string, body: unknown): Promise<T> {
   return parseResponse<T>(res);
 }
 
-/** PATCH a JSON body to a CloudUnify API endpoint; throws ApiClientError on failure. */
+/** PATCH a JSON body to a Panoptes API endpoint; throws ApiClientError on failure. */
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     method: "PATCH",
@@ -424,7 +460,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   return parseResponse<T>(res);
 }
 
-/** DELETE a CloudUnify API endpoint; throws ApiClientError on failure.
+/** DELETE a Panoptes API endpoint; throws ApiClientError on failure.
  *  When the user has 2FA enabled, pass their one-time code via
  *  `twoFactorCode` (sent as the x-2fa-code header). */
 export async function apiDelete<T>(path: string, twoFactorCode?: string): Promise<T> {

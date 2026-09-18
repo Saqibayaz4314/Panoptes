@@ -17,11 +17,13 @@
  * credential-free.
  */
 
-import { CoreV1Api, KubeConfig, type V1Node, type V1Pod } from "@kubernetes/client-node";
+import { AppsV1Api, CoreV1Api, KubeConfig, type V1Node, type V1Pod } from "@kubernetes/client-node";
 import { decryptJSON } from "@/lib/crypto";
 import { redact } from "@/lib/redact";
 import {
   validateKubeconfig,
+  type K8sDeploymentObject,
+  type K8sNamespaceObject,
   type K8sNodeObject,
   type K8sPodObject,
 } from "./normalize";
@@ -50,11 +52,15 @@ export interface ListPodsResult {
 
 export interface K8sProvider {
   testConnection(): Promise<void>;
+  listNamespaces(): Promise<K8sNamespaceObject[]>;
+  listDeployments(): Promise<K8sDeploymentObject[]>;
   listNodes(): Promise<K8sNodeObject[]>;
   listPods(maxItems?: number): Promise<ListPodsResult>;
   /** Delete the pod — its owning controller (Deployment etc.) recreates it. */
   restartPod(namespace: string, name: string): Promise<void>;
   getPodLogs(namespace: string, name: string, tailLines?: number): Promise<string>;
+  /** Scale a deployment to the given replica count (0–20). */
+  scaleDeployment(namespace: string, name: string, replicas: number): Promise<void>;
 }
 
 /** Factory — mock clusters never touch the crypto vault or the network. */
@@ -69,6 +75,7 @@ export function getK8sProvider(ctx: K8sClusterContext): K8sProvider {
 class LiveK8sProvider implements K8sProvider {
   private readonly ctx: K8sClusterContext;
   private core: CoreV1Api | null = null;
+  private apps: AppsV1Api | null = null;
 
   constructor(ctx: K8sClusterContext) {
     this.ctx = ctx;
@@ -100,13 +107,65 @@ class LiveK8sProvider implements K8sProvider {
     const kc = new KubeConfig();
     kc.loadFromString(kubeconfigYaml);
     this.core = kc.makeApiClient(CoreV1Api);
+    this.apps = kc.makeApiClient(AppsV1Api);
     return this.core;
+  }
+
+  /** Return the apps/v1 client (decrypts kubeconfig on first call, same as core). */
+  private appsClient(): AppsV1Api {
+    if (!this.apps) this.client(); // triggers decryption + both client inits
+    if (!this.apps) throw new Error(`Apps client not initialized for "${this.ctx.name}"`);
+    return this.apps;
   }
 
   async testConnection(): Promise<void> {
     // A minimal authenticated round-trip: listing one namespace proves the
     // credentials work without pulling any real data.
     await this.client().listNamespace({ limit: 1 });
+  }
+
+  async listNamespaces(): Promise<K8sNamespaceObject[]> {
+    const core = this.client();
+    const namespaces: K8sNamespaceObject[] = [];
+    let cont: string | undefined;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const res = await core.listNamespace(
+        cont ? { limit: LIST_PAGE_SIZE, _continue: cont } : { limit: LIST_PAGE_SIZE }
+      );
+      namespaces.push(...(res.items ?? []));
+      cont = res.metadata?._continue ?? undefined;
+      if (!cont) break;
+    }
+
+    return namespaces;
+  }
+
+  async listDeployments(): Promise<K8sDeploymentObject[]> {
+    const apps = this.appsClient();
+    const deployments: K8sDeploymentObject[] = [];
+    let cont: string | undefined;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const res = await apps.listDeploymentForAllNamespaces(
+        cont ? { limit: LIST_PAGE_SIZE, _continue: cont } : { limit: LIST_PAGE_SIZE }
+      );
+      deployments.push(...(res.items ?? []));
+      cont = res.metadata?._continue ?? undefined;
+      if (!cont) break;
+    }
+
+    return deployments;
+  }
+
+  async scaleDeployment(namespace: string, name: string, replicas: number): Promise<void> {
+    // Strategic merge patch — only the replicas field is updated.
+    // The K8s client-node SDK handles the Content-Type header automatically.
+    await this.appsClient().patchNamespacedDeploymentScale({
+      name,
+      namespace,
+      body: { spec: { replicas } },
+    });
   }
 
   async listNodes(): Promise<K8sNodeObject[]> {
@@ -229,11 +288,11 @@ interface MockPodState {
 }
 
 const globalForMockK8s = globalThis as unknown as {
-  __cloudunifyMockK8sPods?: Map<string, Map<string, MockPodState>>;
+  __panoptesMockK8sPods?: Map<string, Map<string, MockPodState>>;
 };
 const mockPodStore: Map<string, Map<string, MockPodState>> =
-  globalForMockK8s.__cloudunifyMockK8sPods ?? new Map();
-globalForMockK8s.__cloudunifyMockK8sPods = mockPodStore;
+  globalForMockK8s.__panoptesMockK8sPods ?? new Map();
+globalForMockK8s.__panoptesMockK8sPods = mockPodStore;
 
 class MockK8sProvider implements K8sProvider {
   private readonly ctx: K8sClusterContext;
@@ -260,6 +319,65 @@ class MockK8sProvider implements K8sProvider {
   async testConnection(): Promise<void> {
     await this.simulateLatency();
     // Mock clusters are always reachable.
+  }
+
+  async listNamespaces(): Promise<K8sNamespaceObject[]> {
+    await this.simulateLatency();
+    // Return the same fixed namespaces used by listPods for consistency.
+    return MOCK_NAMESPACES.map((name, i) => {
+      const labels: Record<string, string> =
+        name === "prod"
+          ? { env: "production" }
+          : name === "staging"
+            ? { env: "staging" }
+            : name === "monitoring"
+              ? { app: "monitoring" }
+              : {};
+      return {
+        metadata: {
+          name,
+          creationTimestamp: new Date(Date.now() - (30 - i * 5) * 86_400_000),
+          labels,
+        },
+        status: { phase: "Active" },
+      };
+    });
+  }
+
+  async listDeployments(): Promise<K8sDeploymentObject[]> {
+    await this.simulateLatency();
+    const deployments: K8sDeploymentObject[] = [];
+
+    MOCK_NAMESPACES.forEach((namespace, ni) => {
+      // 2-3 workloads per namespace deterministically.
+      const count = 2 + (ni % 2);
+      for (let i = 0; i < count; i += 1) {
+        const rand = seededRandom(`${this.seedInput}:deps:${namespace}:${i}`);
+        const workload = MOCK_WORKLOADS[Math.floor(rand() * MOCK_WORKLOADS.length)];
+        const desired = 1 + Math.floor(rand() * 3); // 1-3 replicas
+        const ready = rand() < 0.85 ? desired : Math.max(0, desired - 1);
+        deployments.push({
+          metadata: {
+            name: `${workload}-deploy`,
+            namespace,
+            creationTimestamp: new Date(Date.now() - (20 - ni * 3) * 86_400_000),
+          },
+          spec: { replicas: desired },
+          status: {
+            readyReplicas: ready,
+            availableReplicas: ready,
+            updatedReplicas: desired,
+          },
+        });
+      }
+    });
+
+    return deployments;
+  }
+
+  async scaleDeployment(_namespace: string, _name: string, _replicas: number): Promise<void> {
+    await this.simulateLatency();
+    // Mock: scale is a no-op — the next listDeployments returns fresh seeded values.
   }
 
   async listNodes(): Promise<K8sNodeObject[]> {

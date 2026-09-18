@@ -6,7 +6,7 @@ import { authOptions } from "@/lib/auth";
 import OnboardingWizard from "./_components/OnboardingWizard";
 
 export const metadata: Metadata = {
-  title: "Welcome — CloudUnify",
+  title: "Welcome — Panoptes",
 };
 
 /**

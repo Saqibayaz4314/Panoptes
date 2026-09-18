@@ -17,6 +17,7 @@ import {
 import { redact } from "@/lib/redact";
 import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import { buildProvider } from "@/lib/providers";
+import { invalidateOrgCache } from "@/lib/orgCache";
 import {
   serializeAccount,
   validateCredentialsShape,
@@ -149,6 +150,10 @@ export async function POST(req: NextRequest) {
       { provider, label, isMock, email: session.email },
       String(doc._id)
     );
+
+    // Invalidate the org-level account cache immediately so the next
+    // /api/resources or billing request picks up the new account.
+    invalidateOrgCache(session.organizationId);
 
     return NextResponse.json(
       { account: serializeAccount(doc.toObject()) },

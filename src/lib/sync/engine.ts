@@ -94,23 +94,31 @@ export function buildResourceUpserts(
   const ops: UpsertOp[] = [];
 
   for (const vm of vms) {
+    // Only $unset publicIpAddress when the provider no longer reports one,
+    // so stale values from previous syncs don't linger.
+    const vmUpdate: Record<string, unknown> = {
+      $set: {
+        type: "vm",
+        name: vm.name,
+        region: vm.region,
+        status: vm.status,
+        instanceType: vm.instanceType,
+        ipAddress: vm.ipAddress,
+        tags: vm.tags,
+        rawMeta: vm.rawMeta,
+        lastSyncedAt: scanStart,
+        // Phase 3: persist public/elastic IP when reported.
+        ...(vm.publicIpAddress ? { publicIpAddress: vm.publicIpAddress } : {}),
+      },
+      $setOnInsert: { provider },
+    };
+    if (!vm.publicIpAddress) {
+      vmUpdate["$unset"] = { publicIpAddress: "" };
+    }
     ops.push({
       updateOne: {
         filter: { cloudAccountId: accountId, provider, externalId: vm.externalId },
-        update: {
-          $set: {
-            type: "vm",
-            name: vm.name,
-            region: vm.region,
-            status: vm.status,
-            instanceType: vm.instanceType,
-            ipAddress: vm.ipAddress,
-            tags: vm.tags,
-            rawMeta: vm.rawMeta,
-            lastSyncedAt: scanStart,
-          },
-          $setOnInsert: { provider },
-        },
+        update: vmUpdate,
         upsert: true,
       },
     });
@@ -137,7 +145,7 @@ export function buildResourceUpserts(
           },
           // Clear VM-only fields in case this externalId previously
           // described a VM (identity is type-agnostic).
-          $unset: { instanceType: "", ipAddress: "" },
+          $unset: { instanceType: "", ipAddress: "", publicIpAddress: "" },
           $setOnInsert: { provider },
         },
         upsert: true,
@@ -268,11 +276,11 @@ export function isAuthError(err: unknown): boolean {
 // concurrently (manual sync + cron overlap). Stashed on globalThis so it
 // survives Next.js dev module reloads, matching the db/cron patterns.
 const globalForSync = globalThis as unknown as {
-  __cloudunifySyncingAccounts?: Set<string>;
+  __panoptesSyncingAccounts?: Set<string>;
 };
 const syncingAccounts: Set<string> =
-  globalForSync.__cloudunifySyncingAccounts ??
-  (globalForSync.__cloudunifySyncingAccounts = new Set());
+  globalForSync.__panoptesSyncingAccounts ??
+  (globalForSync.__panoptesSyncingAccounts = new Set());
 
 /**
  * Sync a single cloud account end-to-end. Throws after marking the account
@@ -375,9 +383,13 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     }
 
     const finishedAt = new Date();
+    // Phase 2: clear any previous error state on successful sync.
     await CloudAccount.updateOne(
       { _id: account._id },
-      { $set: { lastSyncedAt: finishedAt, status: "connected" } }
+      {
+        $set: { lastSyncedAt: finishedAt, status: "connected" },
+        $unset: { lastError: "", lastErrorAt: "" },
+      }
     );
 
     // Fresh cost data landed — re-check budget alerts for the account's
@@ -391,6 +403,18 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     } catch (err) {
       console.error(
         `[sync] anomaly detection failed for account ${account._id} (ignored):`,
+        redact(err)
+      );
+    }
+
+    // Cost optimization scan — refreshes idle/right-size/tag recommendations.
+    // Best-effort: a scan failure must NEVER fail the sync.
+    try {
+      const { runOptimizationScanSafe } = await import("@/lib/optimization/engine");
+      await runOptimizationScanSafe(String(account.organizationId));
+    } catch (err) {
+      console.error(
+        `[sync] optimization scan failed for org ${account.organizationId} (ignored):`,
         redact(err)
       );
     }
@@ -411,10 +435,18 @@ async function runSync(accountId: string): Promise<SyncSummary> {
 
     // Mark the account so the UI + scheduler react, but never leak the
     // failure into the caller's stack without context.
+    // Phase 2: persist a sanitized failure message so the UI can surface it
+    // without waiting for the next sync attempt.
     try {
       await CloudAccount.updateOne(
         { _id: account._id },
-        { $set: { status: authFailure ? "reauth_required" : "error" } }
+        {
+          $set: {
+            status: authFailure ? "reauth_required" : "error",
+            lastError: message,
+            lastErrorAt: new Date(),
+          },
+        }
       );
     } catch (markErr) {
       console.error(

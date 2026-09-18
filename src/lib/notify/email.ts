@@ -11,7 +11,12 @@ import nodemailer from "nodemailer";
 export interface NotifyEmail {
   to: string;
   subject: string;
+  /** Plain-text fallback (always required). */
   text: string;
+  /** Optional HTML body. When provided it is sent as the HTML part of a
+   *  multipart/alternative message so clients that can't render HTML still
+   *  get the plain-text version. */
+  html?: string;
 }
 
 /** True when SMTP delivery is configured (SMTP_HOST present). */
@@ -50,10 +55,11 @@ export async function sendNotificationEmail(
     if (!transporter) return false;
 
     await transporter.sendMail({
-      from: process.env.SMTP_FROM || "CloudUnify <alerts@cloudunify.local>",
+      from: process.env.SMTP_FROM || "Panoptes <alerts@panoptes.local>",
       to: email.to,
       subject: email.subject,
       text: email.text,
+      ...(email.html ? { html: email.html } : {}),
     });
     return true;
   } catch (err) {

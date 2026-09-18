@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "mongoose";
 
 /**
- * Kubernetes clusters connected to CloudUnify (Phase 2 Module B).
+ * Kubernetes clusters connected to Panoptes (Phase 2 Module B).
  *
  * The kubeconfig is vault-encrypted (same AES-256-GCM `enc:v1:` wire format
  * as cloudAccounts.encryptedCredentials) and `select: false` — it is only

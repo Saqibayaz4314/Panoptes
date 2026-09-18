@@ -7,8 +7,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
+import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
+import { getOrgAccountIds } from "@/lib/orgCache";
 import { round2, startOfCurrentMonth } from "../_lib/months";
 
 export const dynamic = "force-dynamic";
@@ -30,10 +31,7 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
 
-    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const accountIds = accounts.map((a) => a._id);
+    const accountIds = await getOrgAccountIds(session.organizationId);
     const currentStart = startOfCurrentMonth();
 
     const agg =
@@ -94,10 +92,12 @@ export async function GET(req: NextRequest) {
         };
       });
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       periodStart: currentStart.toISOString(),
       providers,
     });
+    res.headers.set("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
+    return res;
   } catch (err) {
     return toAuthErrorResponse(err);
   }

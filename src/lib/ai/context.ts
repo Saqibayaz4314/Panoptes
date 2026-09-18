@@ -149,7 +149,7 @@ export function renderContextText(data: AiContextData, now: Date): string {
     year: "numeric",
   });
 
-  lines.push(`CloudUnify estate snapshot (generated ${now.toISOString()}).`);
+  lines.push(`Panoptes estate snapshot (generated ${now.toISOString()}).`);
 
   lines.push("\nConnected cloud accounts:");
   if (data.accounts.length === 0) {

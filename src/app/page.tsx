@@ -1,25 +1,28 @@
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import DashboardShell from "@/components/layout/DashboardShell";
 import AppTopbar from "@/components/AppTopbar";
 import AiChatPanel from "@/components/AiChatPanel";
 import HomeDashboard from "@/components/HomeDashboard";
 import { requireDashboardContext } from "@/lib/dashboardContext";
+import LandingPage from "@/components/landing/LandingPage";
 
 /**
- * "/" — dashboard home.
+ * "/" — Root route.
  *
- * Routing decision (M5): the home page lives HERE rather than in the
- * (dashboard) route group, because (dashboard)/page.tsx would also resolve
- * to "/" and conflict with this file. The (dashboard) group hosts the
- * sub-pages (/vms, /storage) with the same session-guarded shell.
+ * Public visitors (unauthenticated) receive the marketing landing home page
+ * with navigation, features, pricing, docs, and Sign In / Sign Up buttons.
  *
- * Because home is OUTSIDE that group, it mounts its own AiChatPanel so the
- * AI launcher is visible on every dashboard page including this one.
- *
- * Server component: unauthenticated visitors are redirected to /login by
- * requireDashboardContext(); authenticated users get the shell + the client
- * HomeDashboard, which fetches /api/dashboard/overview.
+ * Authenticated team members get the unified multi-cloud DashboardShell
+ * with real-time overview analytics and the AI assistant.
  */
 export default async function Home() {
+  const session = await getServerSession(authOptions);
+
+  if (!session?.user?.userId) {
+    return <LandingPage isAuthenticated={false} />;
+  }
+
   const topbarData = await requireDashboardContext();
 
   return (

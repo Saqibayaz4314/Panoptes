@@ -172,7 +172,7 @@ describe("secret vault handling", () => {
   it("builds an otpauth URI carrying issuer + account + secret", () => {
     const uri = buildOtpauthUri(FIXED_SECRET, "admin@example.com");
     expect(uri.startsWith("otpauth://totp/")).toBe(true);
-    expect(uri).toContain("CloudUnify");
+    expect(uri).toContain("Panoptes");
     expect(uri).toContain(encodeURIComponent("admin@example.com"));
     expect(uri).toContain(`secret=${FIXED_SECRET}`);
   });

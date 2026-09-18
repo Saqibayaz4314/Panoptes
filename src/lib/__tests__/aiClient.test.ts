@@ -201,13 +201,13 @@ describe("answerCostQuestion (fetch-mocked)", () => {
     process.env.GROQ_API_KEY = "TEST_AI";
     // The client is cached on globalThis keyed by API key; clear it so each
     // test rebuilds the OpenAI client and captures THIS test's fetch stub.
-    delete (globalThis as { __cloudunifyAiClient?: unknown }).__cloudunifyAiClient;
+    delete (globalThis as { __panoptesAiClient?: unknown }).__panoptesAiClient;
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     delete process.env.GROQ_API_KEY;
-    delete (globalThis as { __cloudunifyAiClient?: unknown }).__cloudunifyAiClient;
+    delete (globalThis as { __panoptesAiClient?: unknown }).__panoptesAiClient;
   });
 
   it("returns the trimmed model answer and hits the Groq endpoint", async () => {

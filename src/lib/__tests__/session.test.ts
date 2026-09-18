@@ -13,7 +13,7 @@ import {
 } from "@/lib/session";
 
 function makeSession(role: SessionUser["role"]): SessionUser {
-  return { userId: "user-1", role, email: `${role}@demo.local` };
+  return { userId: "user-1", organizationId: "org-1", role, email: `${role}@demo.local` };
 }
 
 function expectForbidden(fn: () => void): void {
@@ -24,8 +24,7 @@ function expectForbidden(fn: () => void): void {
     expect((err as AuthApiError).status).toBe(403);
     // The 403 message is user-facing and must explain how to recover.
     expect((err as AuthApiError).message).toBe(
-      "Write access requires the admin role. Ask an organization admin to " +
-        "upgrade your account, or sign in with an admin account."
+      "Write access requires a member, admin, or owner role. Ask an organization admin to upgrade your account."
     );
     return;
   }

@@ -21,6 +21,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   FileText,
   GitCompareArrows,
   HardDrive,
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 
 import { cn, formatBytes, formatRelativeTime } from "@/lib/utils";
+import Link from "next/link";
 import {
   ApiClientError,
   apiGet,
@@ -516,6 +518,18 @@ export default function ResourceTable({
     setPage(1);
   };
 
+  /** Build the export URL for /api/resources/export with current filters. */
+  function buildExportUrl(): string {
+    const sp = new URLSearchParams();
+    sp.set("type", type);
+    if (provider !== "all") sp.set("provider", provider);
+    if (status !== "all") sp.set("status", status);
+    if (region !== "all") sp.set("region", region);
+    if (tag !== "all") sp.set("tag", tag);
+    if (q.trim()) sp.set("q", q.trim());
+    return `/api/resources/export?${sp.toString()}`;
+  }
+
   // ----------------------------------------------------------------------------
   return (
     <div className="space-y-3">
@@ -613,6 +627,19 @@ export default function ResourceTable({
             </Badge>
           </div>
         ) : null}
+
+        {/* Phase 3: CSV export — applies current filters */}
+        {(type === "vm" || type === "storage") ? (
+          <a
+            href={buildExportUrl()}
+            download
+            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-muted-foreground shadow-sm transition-colors hover:bg-surface-hover hover:text-foreground"
+            title="Export current view as CSV"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+            Export CSV
+          </a>
+        ) : null}
       </div>
 
       {/* Table */}
@@ -696,13 +723,19 @@ export default function ResourceTable({
                         hasActiveFilters ? (
                           <Button
                             variant="outline"
-                            size="sm"
                             onClick={clearFilters}
                             className="mt-5 border-border"
                           >
                             Clear filters
                           </Button>
-                        ) : undefined
+                        ) : (
+                          <Button
+                            asChild
+                            className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                          >
+                            <Link href="/onboarding">Connect account</Link>
+                          </Button>
+                        )
                       }
                     />
                   </TableCell>

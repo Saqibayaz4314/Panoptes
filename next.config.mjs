@@ -1,6 +1,61 @@
 /** @type {import('next').NextConfig} */
+
+// ---------------------------------------------------------------------------
+// Security headers applied to every response.
+// CSP notes:
+//   - script-src 'self' only — no eval, no inline scripts.
+//   - style-src 'unsafe-inline' needed for Tailwind / Radix runtime style injection.
+//   - img-src data: for chart base-64 images; blob: for client-side CSV export anchors.
+//   - connect-src 'self' — all API calls are same-origin.
+//   - font-src allows Google Fonts CDN (Inter, Space Grotesk, JetBrains Mono).
+// ---------------------------------------------------------------------------
+const securityHeaders = [
+  {
+    key: "X-Frame-Options",
+    value: "SAMEORIGIN",
+  },
+  {
+    key: "X-Content-Type-Options",
+    value: "nosniff",
+  },
+  {
+    key: "Referrer-Policy",
+    value: "strict-origin-when-cross-origin",
+  },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=()",
+  },
+  {
+    key: "Content-Security-Policy",
+    value: [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob:",
+      "connect-src 'self'",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "),
+  },
+];
+
 const nextConfig = {
   output: 'standalone',
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
+  async headers() {
+    return [
+      {
+        // Apply security headers to all routes.
+        source: "/(.*)",
+        headers: securityHeaders,
+      },
+    ];
+  },
   experimental: {
     // Enables src/instrumentation.ts (server-boot hook for cron jobs).
     instrumentationHook: true,

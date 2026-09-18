@@ -6,7 +6,7 @@
  * A single unified horizontal bar split into AWS / GCP / Azure segments,
  * each sized proportionally to resource count (falling back to spend).
  * Provider brand colors appear only as dots + soft tints — the bar itself
- * belongs to CloudUnify, not to three consoles stitched together.
+ * belongs to Panoptes, not to three consoles stitched together.
  */
 
 import * as React from "react";
@@ -144,9 +144,7 @@ export default function ResourceMapStrip({
                     aria-hidden="true"
                     className={cn(
                       "h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/10",
-                      styles.dot,
-                      "shadow-[0_0_10px_1px]",
-                      styles.glow
+                      styles.dot
                     )}
                   />
                   <span className="hidden truncate text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground sm:inline">

@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+Allow: /docs
+Allow: /pricing
+Disallow: /api/
+Disallow: /alerts/
+Disallow: /billing/
+Disallow: /security/
+Disallow: /vms/
+Disallow: /storage/
+Disallow: /drift/
+Disallow: /team/
+Disallow: /settings/
+Disallow: /copilot/
+Disallow: /audit/
+
+Sitemap: https://app.panoptes.dev/sitemap.xml

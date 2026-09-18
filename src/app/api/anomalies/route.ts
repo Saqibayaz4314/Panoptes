@@ -7,8 +7,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount from "@/models/CloudAccount";
 import CostAnomaly, { ANOMALY_STATUSES } from "@/models/CostAnomaly";
+import { getOrgAccountIds } from "@/lib/orgCache";
 import { serializeAnomaly } from "./_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -18,11 +18,8 @@ export async function GET(req: NextRequest) {
     const session = await requireSession();
     await connectDB();
 
-    // Ownership root: anomalies are only visible through the user's accounts.
-    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const accountIds = accounts.map((a) => a._id);
+    // Phase 4: use orgCache to avoid an extra CloudAccount round-trip.
+    const accountIds = await getOrgAccountIds(session.organizationId);
 
     const statusParam = req.nextUrl.searchParams.get("status");
     const statusFilter = ANOMALY_STATUSES.includes(

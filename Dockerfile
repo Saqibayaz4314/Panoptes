@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------------------------------------------------------------------------
-# CloudUnify — production image (Next.js standalone output)
+# Panoptes — production image (Next.js standalone output)
 # Multi-stage: deps -> build -> runner. Final image contains only the
 # self-contained .next/standalone server, static assets and public/.
 # ---------------------------------------------------------------------------

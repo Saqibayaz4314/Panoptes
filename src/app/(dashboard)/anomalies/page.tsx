@@ -232,7 +232,7 @@ export default function AnomaliesPage() {
               ? "No cost anomalies detected"
               : `No ${filter} anomalies`
           }
-          description="CloudUnify watches every service's spend against its recent baseline and flags significant upward jumps here."
+          description="Panoptes watches every service's spend against its recent baseline and flags significant upward jumps here."
         />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border bg-surface">

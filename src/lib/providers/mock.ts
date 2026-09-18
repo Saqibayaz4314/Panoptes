@@ -1,5 +1,5 @@
 /**
- * MockProvider — deterministic, seeded demo data for CloudUnify.
+ * MockProvider — deterministic, seeded demo data for Panoptes.
  *
  * Used when a cloud account has `isMock: true`, so the full dashboard
  * (VMs, storage, billing, actions) can be demoed without real cloud
@@ -170,12 +170,12 @@ interface MockAccountState {
 }
 
 const globalForMock = globalThis as unknown as {
-  cloudunifyMockStore?: Map<string, MockAccountState>;
+  panoptesMockStore?: Map<string, MockAccountState>;
 };
 
 const store: Map<string, MockAccountState> =
-  globalForMock.cloudunifyMockStore ?? new Map<string, MockAccountState>();
-globalForMock.cloudunifyMockStore = store;
+  globalForMock.panoptesMockStore ?? new Map<string, MockAccountState>();
+globalForMock.panoptesMockStore = store;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -211,7 +211,7 @@ interface GeneratedCostBase {
 
 function generateFleet(accountKey: string, provider: string) {
   const profile = PROFILES[provider] ?? PROFILES.aws;
-  const rand = seededRandom(`cloudunify:${provider}:${accountKey}`);
+  const rand = seededRandom(`panoptes:${provider}:${accountKey}`);
 
   const pick = <T,>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
   const intBetween = (min: number, max: number) =>

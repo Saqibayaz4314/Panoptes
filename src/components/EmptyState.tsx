@@ -46,8 +46,7 @@ export default function EmptyState({
         aria-hidden="true"
         className={cn(
           "flex h-12 w-12 items-center justify-center rounded-full border",
-          "border-accent-primary/25 bg-accent-primary/10 text-accent-primary",
-          "shadow-[0_0_28px_-6px] shadow-accent-primary/30"
+          "border-accent-primary/25 bg-accent-primary/10 text-accent-primary"
         )}
       >
         <Icon className="h-5 w-5" strokeWidth={2} />

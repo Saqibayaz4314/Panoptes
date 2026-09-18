@@ -142,7 +142,7 @@ function addBanner(ws: Worksheet, lastCol: number, subtitle: string): void {
   ws.mergeCells(`A1:${colLetter(lastCol)}1`);
   title.height = 34;
   const tcell = title.getCell(1);
-  tcell.value = "☁  CloudUnify — Billing Report";
+  tcell.value = "☁  Panoptes — Billing Report";
   tcell.font = { name: FONT, size: 18, bold: true, color: { argb: C.white } };
   tcell.fill = solid(C.navy);
   tcell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
@@ -481,7 +481,7 @@ export async function buildBillingExcelBlob(
   }
 
   const wb = new WorkbookCtor();
-  wb.creator = "CloudUnify";
+  wb.creator = "Panoptes";
   wb.created = new Date();
 
   buildOverviewSheet(wb, summary);

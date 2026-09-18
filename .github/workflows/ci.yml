@@ -43,7 +43,7 @@ jobs:
 
       # Final gate: the production image must build, not just the Next output.
       - name: Docker build
-        run: docker build -t cloudunify:ci .
+        run: docker build -t panoptes:ci .
 
   audit:
     # Supply-chain advisory scan. NON-BLOCKING on purpose: known next@14 /

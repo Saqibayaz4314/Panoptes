@@ -16,7 +16,11 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
   FileJson,
   GitCompareArrows,
   Loader2,
@@ -409,11 +413,21 @@ export default function IacDriftPage() {
             unmanaged, missing and modified infrastructure at a glance.
           </p>
         </div>
-        {isReadOnly(role) ? (
-          <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
-            Read-only access
-          </p>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {isReadOnly(role) ? (
+            <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
+              Read-only access
+            </p>
+          ) : null}
+          <a
+            href="/api/iac-drift/export"
+            download
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+            Export
+          </a>
+        </div>
       </div>
 
       {/* how it works */}

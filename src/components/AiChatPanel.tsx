@@ -131,9 +131,9 @@ export default function AiChatPanel() {
         aria-haspopup="dialog"
         className={cn(
           "fixed bottom-5 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full",
-          "border border-accent-primary/40 bg-surface text-accent-primary",
-          "shadow-[0_8px_30px_-6px] shadow-accent-primary/30",
-          "transition-all hover:scale-105 hover:border-accent-primary/70 hover:text-accent-primary-hover",
+          "border border-[#22304D] bg-[#131B2E] text-accent-primary",
+          "shadow-lg shadow-black/50",
+          "transition-colors hover:border-[#2DD4BF]/50 hover:text-accent-primary-hover hover:bg-[#1B2540]",
           "focus-visible:ring-2 focus-visible:ring-ring"
         )}
       >
@@ -169,7 +169,7 @@ export default function AiChatPanel() {
             <div className="flex flex-1 flex-col justify-center gap-4 px-6 py-4 text-center">
               <span
                 aria-hidden="true"
-                className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-accent-cost/25 bg-accent-cost/10 text-accent-cost shadow-[0_0_28px_-6px] shadow-accent-cost/30"
+                className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-accent-cost/25 bg-accent-cost/10 text-accent-cost"
               >
                 <TriangleAlert className="h-5 w-5" />
               </span>
@@ -196,7 +196,7 @@ export default function AiChatPanel() {
               <div className="flex h-full flex-col justify-center gap-4 text-center">
                 <span
                   aria-hidden="true"
-                  className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-accent-primary/25 bg-accent-primary/10 text-accent-primary shadow-[0_0_28px_-6px] shadow-accent-primary/30"
+                  className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-accent-primary/25 bg-accent-primary/10 text-accent-primary"
                 >
                   <Sparkles className="h-5 w-5" />
                 </span>

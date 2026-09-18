@@ -165,7 +165,7 @@ describe("buildResourceUpserts", () => {
     }
   });
 
-  it("storage ops unset VM-only fields", () => {
+  it("storage ops unset VM-only fields including publicIpAddress", () => {
     const ops = buildResourceUpserts(
       ACCOUNT_ID,
       "azure",
@@ -182,10 +182,30 @@ describe("buildResourceUpserts", () => {
       scanStart
     );
     expect(updateOf(ops[0]).$set.type).toBe("storage");
+    // Phase 3: publicIpAddress must be cleared when a storage bucket
+    // replaces a VM externalId (or just never set for storage).
     expect(updateOf(ops[0]).$unset).toEqual({
       instanceType: "",
       ipAddress: "",
+      publicIpAddress: "",
     });
+  });
+
+  it("VM with publicIpAddress stores it in $set", () => {
+    const vm = fakeVm({ publicIpAddress: "54.1.2.3" });
+    const [op] = buildResourceUpserts(ACCOUNT_ID, "aws", [vm], [], scanStart);
+    expect(updateOf(op).$set).toMatchObject({ publicIpAddress: "54.1.2.3" });
+    // $unset should NOT contain publicIpAddress when the field is present.
+    expect(updateOf(op).$unset).toBeUndefined();
+  });
+
+  it("VM without publicIpAddress gets publicIpAddress $unset to clear stale data", () => {
+    const vm = fakeVm(); // no publicIpAddress
+    const [op] = buildResourceUpserts(ACCOUNT_ID, "aws", [vm], [], scanStart);
+    // publicIpAddress not in $set
+    expect((updateOf(op).$set as Record<string, unknown>).publicIpAddress).toBeUndefined();
+    // Must be unset so a previous value doesn't linger.
+    expect(updateOf(op).$unset).toEqual({ publicIpAddress: "" });
   });
 
   it("returns an empty op list for an empty fleet", () => {

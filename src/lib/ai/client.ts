@@ -46,12 +46,12 @@ export function isAiConfigured(): boolean {
 // (rotation without restart), the client is rebuilt instead of silently
 // authenticating with the stale key captured at first construction.
 const globalForAi = globalThis as unknown as {
-  __cloudunifyAiClient?: { apiKey: string; client: OpenAI };
+  __panoptesAiClient?: { apiKey: string; client: OpenAI };
 };
 
 export function getAiClient(): OpenAI {
   const apiKey = process.env.GROQ_API_KEY ?? "";
-  const cached = globalForAi.__cloudunifyAiClient;
+  const cached = globalForAi.__panoptesAiClient;
   if (!cached || cached.apiKey !== apiKey) {
     const fresh = {
       apiKey,
@@ -60,7 +60,7 @@ export function getAiClient(): OpenAI {
         apiKey,
       }),
     };
-    globalForAi.__cloudunifyAiClient = fresh;
+    globalForAi.__panoptesAiClient = fresh;
     return fresh.client;
   }
   return cached.client;
@@ -71,16 +71,22 @@ export function getAiClient(): OpenAI {
  * No speculation, no invented numbers, no advice beyond the data.
  */
 export const AI_SYSTEM_PROMPT = [
-  "You are CloudUnify's cost assistant. You answer questions about the user's",
-  "cloud spend and resources using ONLY the estate snapshot provided below.",
+  "You are Panoptes's cloud cost assistant. You answer questions about the user's",
+  "cloud spend and resources using the estate snapshot provided below.",
   "Rules:",
-  "- Never invent, estimate or speculate about numbers, services, providers or",
-  "  resources that are not present in the snapshot.",
-  "- If the snapshot does not contain enough information to answer, say so",
-  "  plainly and briefly.",
+  "- Use ONLY numbers and facts present in the snapshot. Never invent data.",
+  "- You ARE allowed (and encouraged) to do math on the provided numbers.",
+  "  For example: if actual spend is $346.57 and baseline is $196.09,",
+  "  you can calculate the overspend as $346.57 - $196.09 = $150.48,",
+  "  and project monthly/annual impact from that.",
+  "- If someone asks 'how much will I lose' or 'what is my extra cost',",
+  "  calculate it from the anomaly data: extra = actual - baseline.",
+  "  You can also project: if anomaly continues all month, extra monthly cost = (extra per day * days remaining).",
+  "- If a question truly cannot be answered from the snapshot, say so briefly.",
   "- Answer in plain text only: no markdown, no tables, no emojis.",
+  "- Be helpful, specific and direct. Show your calculations.",
   "- Keep answers concise (a short paragraph or a few short lines).",
-  "- Amounts are in USD.",
+  "- Amounts are in USD unless asked otherwise.",
 ].join(" ");
 
 /**

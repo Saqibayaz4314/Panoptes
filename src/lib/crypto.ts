@@ -88,7 +88,7 @@ export function loadEncryptionKeys(): Buffer[] {
   if (keys.length === 0) {
     throw new Error(
       "[crypto] CREDENTIAL_ENCRYPTION_KEY is not set. " +
-        "CloudUnify cannot store cloud credentials without it. " +
+        "Panoptes cannot store cloud credentials without it. " +
         'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'
     );
   }

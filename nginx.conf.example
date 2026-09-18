@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
-# CloudUnify — nginx TLS-termination template.
+# Panoptes — nginx TLS-termination template.
 #
-# Copy to /etc/nginx/sites-available/cloudunify, symlink into sites-enabled,
+# Copy to /etc/nginx/sites-available/panoptes, symlink into sites-enabled,
 # replace the cert paths + server_name, then: nginx -t && systemctl reload nginx
 #
 # Certificates: use certbot (Let's Encrypt):
@@ -38,7 +38,7 @@ server {
     ssl_ciphers         HIGH:!aNULL:!MD5;
     ssl_session_cache   shared:SSL:10m;
 
-    # --- Reverse proxy to the CloudUnify container ---------------------------
+    # --- Reverse proxy to the Panoptes container ---------------------------
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;

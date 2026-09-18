@@ -333,7 +333,7 @@ export default function ConnectCloudAccountModal({
           <DialogDescription>
             {isReauth
               ? "Rotate the stored credentials for this account. They are verified before saving and encrypted at rest."
-              : "Credentials are tested live before saving and stored encrypted at rest. Read-only access is all CloudUnify needs."}
+              : "Credentials are tested live before saving and stored encrypted at rest. Read-only access is all Panoptes needs."}
           </DialogDescription>
         </DialogHeader>
 
@@ -404,7 +404,7 @@ export default function ConnectCloudAccountModal({
                     Use demo data
                   </span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">
-                    Skip credentials entirely — CloudUnify seeds realistic mock
+                    Skip credentials entirely — Panoptes seeds realistic mock
                     resources and costs for this account.
                   </span>
                 </span>

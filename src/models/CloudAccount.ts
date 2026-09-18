@@ -38,12 +38,19 @@ const cloudAccountSchema = new Schema(
     region: { type: String, trim: true },
     status: { type: String, enum: ACCOUNT_STATUSES, default: "connected" },
     lastSyncedAt: { type: Date },
+    /**
+     * Phase 2 — Connection Reliability: brief sanitized failure message from
+     * the last failed sync or connection test. Cleared on success.
+     * NEVER store raw provider error text — strip via lib/redact before saving.
+     */
+    lastError: { type: String },
+    /** Timestamp of the most recent failure — paired with lastError. */
+    lastErrorAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
   },
   { versionKey: false }
 );
 
-cloudAccountSchema.index({ organizationId: 1 });
 cloudAccountSchema.index({ status: 1, lastSyncedAt: 1 });
 
 export type CloudAccountDoc = InferSchemaType<typeof cloudAccountSchema>;

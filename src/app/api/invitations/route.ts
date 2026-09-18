@@ -25,7 +25,10 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import { INVITE_TTL_DAYS, generateInviteToken } from "@/lib/tenancy";
+import { sendNotificationEmail } from "@/lib/notify/email";
+import { invitationEmail } from "@/lib/notify/emailTemplates";
 import Invitation, { INVITABLE_ROLES } from "@/models/Invitation";
+import Organization from "@/models/Organization";
 import User from "@/models/User";
 
 export const dynamic = "force-dynamic";
@@ -161,6 +164,25 @@ export async function POST(req: NextRequest) {
       role,
       organizationId: String(session.organizationId),
     });
+
+    // Best-effort email delivery (delivers rich HTML + plain-text fallback)
+    try {
+      const [inviter, org] = await Promise.all([
+        User.findById(session.userId).select("name").lean(),
+        Organization.findById(session.organizationId).select("name").lean(),
+      ]);
+      await sendNotificationEmail(
+        invitationEmail({
+          to: email,
+          inviterName: inviter?.name || "A team member",
+          orgName: org?.name || "Panoptes Organization",
+          role,
+          inviteToken: invite.token,
+        })
+      );
+    } catch (emailErr) {
+      console.error("[invitations] send email error (ignored):", emailErr);
+    }
 
     return NextResponse.json(
       { invitation: serializeInvite(invite.toObject()) },

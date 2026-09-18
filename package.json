@@ -1,5 +1,5 @@
 {
-  "name": "cloudunify",
+  "name": "panoptes",
   "version": "0.1.0",
   "description": "Multi-cloud dashboard: unified AWS/GCP/Azure resources, spend, VM controls, alerts and audit log.",
   "private": true,

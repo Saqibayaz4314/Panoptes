@@ -20,9 +20,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
-import CloudAccount, { CLOUD_PROVIDERS } from "@/models/CloudAccount";
+import { CLOUD_PROVIDERS } from "@/models/CloudAccount";
 import { buildResourceFilter } from "./_lib/filter";
-import K8sCluster from "@/models/K8sCluster";
+import { getOrgAccountIds, getOrgClusterIds } from "@/lib/orgCache";
 import Resource, {
   RESOURCE_STATUSES,
   RESOURCE_TYPES,
@@ -53,6 +53,8 @@ interface SerializedResource {
   instanceType: string | null;
   sizeBytes: number | null;
   ipAddress: string | null;
+  /** Phase 3: public/elastic IP when reported by the provider. */
+  publicIpAddress: string | null;
   tags: string[];
   lastSyncedAt: string | null;
   rawMeta?: Record<string, unknown> | null;
@@ -73,6 +75,7 @@ function serializeResource(
     instanceType: doc.instanceType ?? null,
     sizeBytes: doc.sizeBytes ?? null,
     ipAddress: doc.ipAddress ?? null,
+    publicIpAddress: (doc as ResourceDoc & { publicIpAddress?: string }).publicIpAddress ?? null,
     tags: doc.tags ?? [],
     lastSyncedAt: doc.lastSyncedAt?.toISOString() ?? null,
     ...(includeRaw ? { rawMeta: doc.rawMeta ?? null } : {}),
@@ -123,18 +126,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Ownership: pre-fetch the user's account + cluster ids, then filter
-    // by them. Cloud resources (vm/storage) are owned via cloudAccountId;
-    // kubernetes resources (k8s-*) via k8sClusterId.
-    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const accountIds = accounts.map((a) => a._id);
-
-    const clusters = await K8sCluster.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const clusterIds = clusters.map((c) => c._id);
+    // Ownership IDs come from a 30-second in-memory cache (orgCache.ts) to
+    // avoid re-querying CloudAccount + K8sCluster on every page navigation.
+    const [accountIds, clusterIds] = await Promise.all([
+      getOrgAccountIds(session.organizationId),
+      getOrgClusterIds(session.organizationId),
+    ]);
 
     // Ownership + user filters are composed by buildResourceFilter
     // (_lib/filter.ts): the search `$or` is AND-ed onto ownership, never
@@ -162,7 +159,7 @@ export async function GET(req: NextRequest) {
       Resource.countDocuments(filter),
     ]);
 
-    return NextResponse.json({
+    const body = {
       items: items.map((doc) =>
         serializeResource(
           doc as ResourceDoc & { _id: unknown; rawMeta?: Record<string, unknown> },
@@ -172,7 +169,16 @@ export async function GET(req: NextRequest) {
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
-    });
+    };
+
+    // Allow Next.js shared cache to serve this response for 15s on repeated
+    // navigations (stale-while-revalidate=30 gives a further 30s background
+    // refresh window). Search queries are excluded from caching.
+    const res = NextResponse.json(body);
+    if (!q) {
+      res.headers.set("Cache-Control", "s-maxage=15, stale-while-revalidate=30");
+    }
+    return res;
   } catch (err) {
     return toAuthErrorResponse(err);
   }

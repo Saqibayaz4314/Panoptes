@@ -12,11 +12,11 @@ import { syncAllK8s } from "@/lib/sync/k8s";
 import { processDueSchedules } from "@/lib/sync/schedules";
 import { scanAllAccounts } from "@/lib/sync/securityScan";
 
-const FLAG_KEY = "__cloudunifyCronRegistered";
+const FLAG_KEY = "__panoptesCronRegistered";
 
 const globalForCron = globalThis as unknown as {
   [FLAG_KEY]?: boolean;
-  __cloudunifyCronTasks?: ScheduledTask[];
+  __panoptesCronTasks?: ScheduledTask[];
 };
 
 /**
@@ -111,5 +111,5 @@ export function registerCronJobs(): void {
   );
   console.log("[cron] registered processDueSchedules every minute");
 
-  globalForCron.__cloudunifyCronTasks = tasks;
+  globalForCron.__panoptesCronTasks = tasks;
 }

@@ -45,7 +45,7 @@ import User from "@/models/User";
 import type { SessionUser } from "@/lib/session";
 
 /** Issuer label shown inside authenticator apps. */
-export const TWO_FACTOR_ISSUER = "CloudUnify";
+export const TWO_FACTOR_ISSUER = "Panoptes";
 
 /** A TOTP code is exactly six digits (no spaces). */
 export const TOTP_CODE_REGEX = /^\d{6}$/;

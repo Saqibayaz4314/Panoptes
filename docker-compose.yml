@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# CloudUnify — one-command production-ish stack: MongoDB 7 + app.
+# Panoptes — one-command production-ish stack: MongoDB 7 + app.
 #
 #   docker compose up --build
 #
@@ -33,7 +33,7 @@ services:
       - "3000:3000"
     environment:
       # Point the app at the compose-managed MongoDB.
-      MONGODB_URI: mongodb://mongo:27017/cloudunify
+      MONGODB_URI: mongodb://mongo:27017/panoptes
       # Public URL of the app (NextAuth callback URLs).
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
       # Session signing secret. Default is a demo-only placeholder —
