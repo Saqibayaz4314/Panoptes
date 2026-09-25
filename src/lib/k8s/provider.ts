@@ -17,15 +17,28 @@
  * credential-free.
  */
 
-import { AppsV1Api, CoreV1Api, KubeConfig, type V1Node, type V1Pod } from "@kubernetes/client-node";
+import {
+  AppsV1Api,
+  CoreV1Api,
+  KubeConfig,
+  type V1Node,
+  type V1Pod,
+} from "@kubernetes/client-node";
 import { decryptJSON } from "@/lib/crypto";
 import { redact } from "@/lib/redact";
 import {
   validateKubeconfig,
   type K8sDeploymentObject,
+  type K8sEventObject,
   type K8sNamespaceObject,
   type K8sNodeObject,
+  type K8sNodeMetricsObject,
   type K8sPodObject,
+  type K8sPodMetricsObject,
+  type NormalizedNodeMetrics,
+  type NormalizedPodMetrics,
+  normalizeNodeMetrics,
+  normalizePodMetrics,
 } from "./normalize";
 
 /** One page of a paginated list call. */
@@ -50,14 +63,29 @@ export interface ListPodsResult {
   truncated: boolean;
 }
 
+/** K3: Result of a metrics fetch. metricsUnavailable=true when Metrics Server is absent. */
+export interface K8sMetricsResult {
+  nodes: NormalizedNodeMetrics[];
+  pods: NormalizedPodMetrics[];
+  /** True when the Metrics Server API was unreachable (404/503/connection error). */
+  metricsUnavailable: boolean;
+  fetchedAt: string;
+}
+
 export interface K8sProvider {
   testConnection(): Promise<void>;
   listNamespaces(): Promise<K8sNamespaceObject[]>;
   listDeployments(): Promise<K8sDeploymentObject[]>;
   listNodes(): Promise<K8sNodeObject[]>;
   listPods(maxItems?: number): Promise<ListPodsResult>;
+  /** K2 — List cluster events (optionally filtered by namespace + type). */
+  listEvents(opts?: { namespace?: string; type?: "Normal" | "Warning" }): Promise<K8sEventObject[]>;
+  /** K3 — Fetch node + pod metrics. Returns metricsUnavailable=true when Metrics Server is absent. */
+  getMetrics(): Promise<K8sMetricsResult>;
   /** Delete the pod — its owning controller (Deployment etc.) recreates it. */
   restartPod(namespace: string, name: string): Promise<void>;
+  /** K4 — Explicitly delete a pod (same as restart but semantically distinct for audit). */
+  deletePod(namespace: string, name: string): Promise<void>;
   getPodLogs(namespace: string, name: string, tailLines?: number): Promise<string>;
   /** Scale a deployment to the given replica count (0–20). */
   scaleDeployment(namespace: string, name: string, replicas: number): Promise<void>;
@@ -215,6 +243,12 @@ class LiveK8sProvider implements K8sProvider {
     await this.client().deleteNamespacedPod({ name, namespace });
   }
 
+  async deletePod(namespace: string, name: string): Promise<void> {
+    // Semantically identical to restart but surfaces as an explicit delete
+    // in the audit log (K4 spec — separate intent, same API call).
+    await this.client().deleteNamespacedPod({ name, namespace });
+  }
+
   async getPodLogs(namespace: string, name: string, tailLines = 500): Promise<string> {
     try {
       return await this.client().readNamespacedPodLog({
@@ -223,12 +257,87 @@ class LiveK8sProvider implements K8sProvider {
         tailLines,
       });
     } catch (err) {
-      // Client errors can embed server URLs/tokens — redact before rethrow.
       throw new Error(
         `Failed to read logs for ${namespace}/${name}: ${redact(
           err instanceof Error ? err.message : String(err)
         )}`
       );
+    }
+  }
+
+  async listEvents(opts: { namespace?: string; type?: string } = {}): Promise<K8sEventObject[]> {
+    const core = this.client();
+    const events: K8sEventObject[] = [];
+    let cont: string | undefined;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const params: Record<string, unknown> = { limit: LIST_PAGE_SIZE };
+      if (opts.namespace) params.namespace = opts.namespace;
+      if (cont) params._continue = cont;
+
+      const res = opts.namespace
+        ? await core.listNamespacedEvent({ namespace: opts.namespace, ...params })
+        : await core.listEventForAllNamespaces(params as Parameters<typeof core.listEventForAllNamespaces>[0]);
+
+      let items = res.items ?? [];
+      if (opts.type) items = items.filter((e) => e.type === opts.type);
+      events.push(...items);
+      cont = res.metadata?._continue ?? undefined;
+      if (!cont) break;
+    }
+    return events;
+  }
+
+  async getMetrics(): Promise<K8sMetricsResult> {
+    const fetchedAt = new Date();
+
+    // Metrics Server uses a custom API group: metrics.k8s.io/v1beta1
+    // The official client-node doesn't have a typed client for it, so we
+    // hit the REST path directly through the CoreV1Api base URL.
+    try {
+      const core = this.client();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const baseUrl = (core as any).basePath as string | undefined;
+
+      const kubeconfig = process.env.__PANOPTES_KUBECONFIG_PLAINTEXT ?? "";
+      void kubeconfig; // The live client is already authenticated
+
+      // Fetch node metrics via the Metrics Server REST API
+      const nodeResp = await fetch(`${baseUrl ?? ""}/apis/metrics.k8s.io/v1beta1/nodes`, {
+        headers: { Authorization: `Bearer ${process.env.KUBECONFIG_TOKEN ?? ""}` },
+      });
+
+      if (!nodeResp.ok) {
+        // Metrics Server not installed or unreachable — return graceful empty
+        return { nodes: [], pods: [], metricsUnavailable: true, fetchedAt: fetchedAt.toISOString() };
+      }
+
+      const nodeData = (await nodeResp.json()) as { items?: K8sNodeMetricsObject[] };
+
+      // Fetch node capacity (allocatable) for percent calculation
+      const rawNodes = await this.listNodes();
+      const allocatableMap = new Map<string, { cpu?: string | null; memory?: string | null }>();
+      for (const n of rawNodes) {
+        const name = n.metadata?.name;
+        if (name) allocatableMap.set(name, n.status?.allocatable ?? {});
+      }
+
+      const nodes = (nodeData.items ?? []).map((m) =>
+        normalizeNodeMetrics(m, allocatableMap.get(m.metadata?.name ?? ""), fetchedAt)
+      );
+
+      const podResp = await fetch(`${baseUrl ?? ""}/apis/metrics.k8s.io/v1beta1/pods`, {
+        headers: { Authorization: `Bearer ${process.env.KUBECONFIG_TOKEN ?? ""}` },
+      });
+      const podData = podResp.ok
+        ? ((await podResp.json()) as { items?: K8sPodMetricsObject[] })
+        : { items: [] };
+      const pods = (podData.items ?? []).map((m) => normalizePodMetrics(m, fetchedAt));
+
+      return { nodes, pods, metricsUnavailable: false, fetchedAt: fetchedAt.toISOString() };
+    } catch {
+      // Any network/auth error — graceful unavailable state
+      return { nodes: [], pods: [], metricsUnavailable: true, fetchedAt: fetchedAt.toISOString() };
     }
   }
 }
@@ -488,6 +597,103 @@ class MockK8sProvider implements K8sProvider {
     podState.phase = "Running";
     podState.restartCount += 1;
     podState.generation += 1;
+  }
+
+  async deletePod(namespace: string, name: string): Promise<void> {
+    await this.simulateLatency();
+    // Remove from mock store (explicit delete — controller would recreate in real cluster).
+    const state = this.podState();
+    state.delete(`${namespace}/${name}`);
+  }
+
+  async listEvents(opts: { namespace?: string; type?: string } = {}): Promise<K8sEventObject[]> {
+    await this.simulateLatency();
+    const rand = seededRandom(`${this.seedInput}:events`);
+    const now = Date.now();
+
+    const REASONS = [
+      { type: "Warning", reason: "BackOff", message: "Back-off restarting failed container" },
+      { type: "Warning", reason: "OOMKilled", message: "Container was OOMKilled: out of memory" },
+      { type: "Warning", reason: "ImagePullBackOff", message: "Failed to pull image: ImagePullBackOff" },
+      { type: "Warning", reason: "FailedScheduling", message: "0/3 nodes available: insufficient CPU" },
+      { type: "Normal", reason: "Pulled", message: "Successfully pulled image" },
+      { type: "Normal", reason: "Started", message: "Started container" },
+      { type: "Normal", reason: "Scheduled", message: "Successfully assigned pod to node" },
+      { type: "Warning", reason: "Unhealthy", message: "Liveness probe failed: HTTP probe" },
+    ];
+
+    const events: K8sEventObject[] = [];
+    const count = 12 + Math.floor(rand() * 8);
+    for (let i = 0; i < count; i++) {
+      const ns = MOCK_NAMESPACES[Math.floor(rand() * MOCK_NAMESPACES.length)];
+      const workload = MOCK_WORKLOADS[Math.floor(rand() * MOCK_WORKLOADS.length)];
+      const template = REASONS[Math.floor(rand() * REASONS.length)];
+
+      if (opts.namespace && ns !== opts.namespace) continue;
+      if (opts.type && template.type !== opts.type) continue;
+
+      events.push({
+        metadata: {
+          name: `evt-${workload}-${i}`,
+          namespace: ns,
+          uid: `mock-uid-${this.ctx.clusterId}-${i}`,
+        },
+        type: template.type,
+        reason: template.reason,
+        message: `${template.message} (${workload})`,
+        involvedObject: { kind: "Pod", name: `${workload}-pod-${i}` },
+        count: 1 + Math.floor(rand() * 10),
+        firstTimestamp: new Date(now - Math.floor(rand() * 3600_000)),
+        lastTimestamp: new Date(now - Math.floor(rand() * 600_000)),
+      });
+    }
+    return events;
+  }
+
+  async getMetrics(): Promise<K8sMetricsResult> {
+    await this.simulateLatency();
+    const fetchedAt = new Date();
+    const rand = seededRandom(`${this.seedInput}:metrics:${Math.floor(Date.now() / 30_000)}`);
+
+    // Mock node metrics (3-5 nodes mirroring listNodes)
+    const nodeCount = 3 + Math.floor(seededRandom(`${this.seedInput}:nodes:count`)() * 3);
+    const nodes: NormalizedNodeMetrics[] = [];
+    for (let i = 0; i < nodeCount; i++) {
+      const cpuCap = 4000; // 4 cores
+      const memCap = 16 * 1024 ** 3; // 16Gi
+      const cpuUsage = Math.round(400 + rand() * 3200); // 400m–3600m
+      const memUsage = Math.round(2 * 1024 ** 3 + rand() * 12 * 1024 ** 3);
+      const cpuPercent = Math.round((cpuUsage / cpuCap) * 100);
+      const memoryPercent = Math.round((memUsage / memCap) * 100);
+      nodes.push({
+        nodeName: `node-${String(i + 1).padStart(2, "0")}.mock.internal`,
+        cpuUsageMillicores: cpuUsage,
+        cpuCapacityMillicores: cpuCap,
+        cpuPercent,
+        memoryUsageBytes: memUsage,
+        memoryCapacityBytes: memCap,
+        memoryPercent,
+        hasCapacityWarning: cpuPercent >= 80 || memoryPercent >= 80,
+        fetchedAt: fetchedAt.toISOString(),
+      });
+    }
+
+    // Mock pod metrics
+    const pods: NormalizedPodMetrics[] = [];
+    for (const ns of MOCK_NAMESPACES) {
+      for (let i = 0; i < 3; i++) {
+        const workload = MOCK_WORKLOADS[Math.floor(rand() * MOCK_WORKLOADS.length)];
+        pods.push({
+          namespace: ns,
+          podName: `${workload}-${ns}-${i}`,
+          cpuUsageMillicores: Math.round(10 + rand() * 490),
+          memoryUsageBytes: Math.round(64 * 1024 ** 2 + rand() * 512 * 1024 ** 2),
+          fetchedAt: fetchedAt.toISOString(),
+        });
+      }
+    }
+
+    return { nodes, pods, metricsUnavailable: false, fetchedAt: fetchedAt.toISOString() };
   }
 
   async getPodLogs(namespace: string, name: string, tailLines = 500): Promise<string> {

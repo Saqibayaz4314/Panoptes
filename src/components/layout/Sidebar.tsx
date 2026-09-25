@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   Bell,
   Boxes,
+  ClipboardList,
   Cloud,
   CreditCard,
   DollarSign,
@@ -18,6 +20,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
 } from "lucide-react";
 
@@ -42,6 +45,9 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/anomalies", label: "Cost Anomalies", icon: TrendingUp },
   { href: "/security", label: "Security", icon: ShieldCheck },
+  { href: "/executive", label: "Executive Report", icon: BarChart3 },
+  { href: "/action-requests", label: "Action Requests", icon: ClipboardList },
+  { href: "/copilot", label: "AI Copilot", icon: Sparkles },
   { href: "/iac-drift", label: "IaC Drift", icon: GitCompareArrows },
   { href: "/audit-log", label: "Audit Log", icon: ScrollText },
   { href: "/plans", label: "Plans & Pricing", icon: CreditCard },
@@ -150,10 +156,12 @@ export default function Sidebar() {
     <>
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-surface lg:flex">
-        <div className="px-3 pb-4 pt-4">
+        <div className="shrink-0 px-3 pb-4 pt-4">
           <BrandMark />
         </div>
-        <NavLinks pathname={pathname} />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <NavLinks pathname={pathname} />
+        </div>
         <SidebarFooter />
       </aside>
 
@@ -175,10 +183,12 @@ export default function Sidebar() {
         <SheetContent side="left" className="w-72 border-r border-border bg-surface p-0">
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <div className="flex h-full flex-col">
-            <div className="px-3 pb-4 pt-4">
+            <div className="shrink-0 px-3 pb-4 pt-4">
               <BrandMark />
             </div>
-            <NavLinks pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <NavLinks pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+            </div>
             <SidebarFooter />
           </div>
         </SheetContent>

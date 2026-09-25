@@ -1,5 +1,5 @@
 /**
- * Kubernetes normalization + validation helpers (Phase 2 Module B).
+ * Kubernetes normalization + validation helpers (Phase 2 Module B + Phase 10 K2/K3/K4).
  *
  * PURE module — no Mongo, no `@kubernetes/client-node` import — so every
  * function here is unit-testable without a cluster or a database. The
@@ -70,6 +70,275 @@ export interface NormalizedK8sPod {
   status: NormalizedK8sStatus;
   /** CURATED raw metadata — never the full pod spec. */
   rawMeta: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// K2 — Events
+// ---------------------------------------------------------------------------
+
+/** Recognized crash pattern types (K2 spec). */
+export type CrashPattern =
+  | "OOMKilled"
+  | "CrashLoopBackOff"
+  | "ImagePullBackOff"
+  | "SchedulingFailure"
+  | null;
+
+/** Normalized Kubernetes event (K2). */
+export interface NormalizedK8sEvent {
+  uid: string;
+  namespace: string;
+  /** Warning | Normal */
+  type: string;
+  reason: string;
+  message: string;
+  /** Object kind (Pod, Node, Deployment, etc.) */
+  involvedObjectKind: string;
+  involvedObjectName: string;
+  /** Total count of this event. */
+  count: number;
+  /** Recognized crash pattern if any. */
+  crashPattern: CrashPattern;
+  firstTimestamp: string | null;
+  lastTimestamp: string | null;
+}
+
+/** Structural subset of a Kubernetes Event object. */
+export interface K8sEventObject {
+  metadata?: {
+    name?: string;
+    namespace?: string;
+    uid?: string;
+  } | null;
+  type?: string | null;
+  reason?: string | null;
+  message?: string | null;
+  involvedObject?: {
+    kind?: string;
+    name?: string;
+  } | null;
+  count?: number | null;
+  firstTimestamp?: Date | string | null;
+  lastTimestamp?: Date | string | null;
+}
+
+/**
+ * Detect a crash pattern from an event reason + message.
+ * Order matters: CrashLoopBackOff check before generic OOMKilled.
+ */
+export function detectCrashPattern(
+  reason: string | null | undefined,
+  message: string | null | undefined
+): CrashPattern {
+  const r = (reason ?? "").toLowerCase();
+  const m = (message ?? "").toLowerCase();
+
+  if (r.includes("crashloopbackoff") || m.includes("crashloopbackoff")) return "CrashLoopBackOff";
+  if (r.includes("backoff") && m.includes("restarting")) return "CrashLoopBackOff";
+  if (r.includes("oomkilled") || m.includes("oomkilled") || m.includes("out of memory")) return "OOMKilled";
+  if (
+    r.includes("imagepullbackoff") ||
+    r.includes("errimagepull") ||
+    m.includes("imagepullbackoff") ||
+    m.includes("failed to pull image")
+  )
+    return "ImagePullBackOff";
+  if (
+    r.includes("failedscheduling") ||
+    m.includes("insufficient cpu") ||
+    m.includes("insufficient memory") ||
+    m.includes("no nodes are available")
+  )
+    return "SchedulingFailure";
+
+  return null;
+}
+
+/** Normalize a raw K8s event object. */
+export function normalizeK8sEvent(ev: K8sEventObject): NormalizedK8sEvent {
+  const uid = ev.metadata?.uid ?? `${ev.metadata?.namespace ?? ""}-${ev.metadata?.name ?? Date.now()}`;
+  const reason = ev.reason ?? "";
+  const message = ev.message ?? "";
+
+  function isoOrNull(raw: Date | string | null | undefined): string | null {
+    if (raw == null) return null;
+    return raw instanceof Date ? raw.toISOString() : String(raw);
+  }
+
+  return {
+    uid,
+    namespace: ev.metadata?.namespace ?? "default",
+    type: ev.type ?? "Normal",
+    reason,
+    message,
+    involvedObjectKind: ev.involvedObject?.kind ?? "Unknown",
+    involvedObjectName: ev.involvedObject?.name ?? "",
+    count: ev.count ?? 1,
+    crashPattern: detectCrashPattern(reason, message),
+    firstTimestamp: isoOrNull(ev.firstTimestamp),
+    lastTimestamp: isoOrNull(ev.lastTimestamp),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// K3 — Metrics
+// ---------------------------------------------------------------------------
+
+/** Node metrics summary (K3). */
+export interface NormalizedNodeMetrics {
+  nodeName: string;
+  /** Millicores */
+  cpuUsageMillicores: number | null;
+  cpuCapacityMillicores: number | null;
+  /** Percentage 0–100, null when capacity unknown */
+  cpuPercent: number | null;
+  /** Bytes */
+  memoryUsageBytes: number | null;
+  memoryCapacityBytes: number | null;
+  memoryPercent: number | null;
+  /** True when CPU or memory exceeds the warning threshold (80%). */
+  hasCapacityWarning: boolean;
+  fetchedAt: string;
+}
+
+/** Pod metrics summary (K3). */
+export interface NormalizedPodMetrics {
+  namespace: string;
+  podName: string;
+  cpuUsageMillicores: number | null;
+  memoryUsageBytes: number | null;
+  fetchedAt: string;
+}
+
+/** Capacity warning threshold (80%). */
+export const CAPACITY_WARNING_THRESHOLD = 0.8;
+
+/**
+ * Parse a Kubernetes quantity string to a numeric value.
+ * Supports:
+ *   CPU: "250m" → 250 (millicores), "2" → 2000 (millicores)
+ *   Memory: "512Mi" → 536870912 (bytes), "1Gi" → 1073741824 (bytes),
+ *           "512M" → 512000000, "1G" → 1000000000
+ */
+export function parseQuantity(raw: string | null | undefined, unit: "cpu" | "memory"): number | null {
+  if (!raw || typeof raw !== "string") return null;
+  const s = raw.trim();
+
+  if (unit === "cpu") {
+    if (s.endsWith("m")) {
+      const n = parseFloat(s.slice(0, -1));
+      return isNaN(n) ? null : Math.round(n);
+    }
+    const n = parseFloat(s);
+    return isNaN(n) ? null : Math.round(n * 1000);
+  }
+
+  // Memory
+  const SUFFIXES: [string, number][] = [
+    ["Ki", 1024],
+    ["Mi", 1024 ** 2],
+    ["Gi", 1024 ** 3],
+    ["Ti", 1024 ** 4],
+    ["K", 1000],
+    ["M", 1000 ** 2],
+    ["G", 1000 ** 3],
+    ["T", 1000 ** 4],
+  ];
+  for (const [suffix, factor] of SUFFIXES) {
+    if (s.endsWith(suffix)) {
+      const n = parseFloat(s.slice(0, -suffix.length));
+      return isNaN(n) ? null : Math.round(n * factor);
+    }
+  }
+  const n = parseFloat(s);
+  return isNaN(n) ? null : Math.round(n);
+}
+
+/** Metrics Server node metrics object shape. */
+export interface K8sNodeMetricsObject {
+  metadata?: { name?: string } | null;
+  usage?: {
+    cpu?: string | null;
+    memory?: string | null;
+  } | null;
+}
+
+/** Metrics Server pod metrics object shape. */
+export interface K8sPodMetricsObject {
+  metadata?: { name?: string; namespace?: string } | null;
+  containers?: {
+    name?: string;
+    usage?: { cpu?: string | null; memory?: string | null } | null;
+  }[] | null;
+}
+
+/**
+ * Normalize a Metrics Server node metrics object.
+ * Capacity comes from the node's allocatable fields (passed in separately).
+ */
+export function normalizeNodeMetrics(
+  metrics: K8sNodeMetricsObject,
+  allocatable: { cpu?: string | null; memory?: string | null } | null | undefined,
+  fetchedAt: Date = new Date()
+): NormalizedNodeMetrics {
+  const nodeName = metrics.metadata?.name ?? "(unknown)";
+  const cpuUsage = parseQuantity(metrics.usage?.cpu, "cpu");
+  const memUsage = parseQuantity(metrics.usage?.memory, "memory");
+  const cpuCap = parseQuantity(allocatable?.cpu, "cpu");
+  const memCap = parseQuantity(allocatable?.memory, "memory");
+
+  const cpuPercent =
+    cpuUsage !== null && cpuCap !== null && cpuCap > 0
+      ? Math.round((cpuUsage / cpuCap) * 100)
+      : null;
+  const memoryPercent =
+    memUsage !== null && memCap !== null && memCap > 0
+      ? Math.round((memUsage / memCap) * 100)
+      : null;
+
+  const hasCapacityWarning =
+    (cpuPercent !== null && cpuPercent / 100 >= CAPACITY_WARNING_THRESHOLD) ||
+    (memoryPercent !== null && memoryPercent / 100 >= CAPACITY_WARNING_THRESHOLD);
+
+  return {
+    nodeName,
+    cpuUsageMillicores: cpuUsage,
+    cpuCapacityMillicores: cpuCap,
+    cpuPercent,
+    memoryUsageBytes: memUsage,
+    memoryCapacityBytes: memCap,
+    memoryPercent,
+    hasCapacityWarning,
+    fetchedAt: fetchedAt.toISOString(),
+  };
+}
+
+/** Normalize a Metrics Server pod metrics object. */
+export function normalizePodMetrics(
+  metrics: K8sPodMetricsObject,
+  fetchedAt: Date = new Date()
+): NormalizedPodMetrics {
+  const namespace = metrics.metadata?.namespace ?? "default";
+  const podName = metrics.metadata?.name ?? "(unknown)";
+
+  // Sum CPU + memory across all containers.
+  let cpuTotal: number | null = null;
+  let memTotal: number | null = null;
+
+  for (const container of metrics.containers ?? []) {
+    const cpu = parseQuantity(container.usage?.cpu, "cpu");
+    const mem = parseQuantity(container.usage?.memory, "memory");
+    if (cpu !== null) cpuTotal = (cpuTotal ?? 0) + cpu;
+    if (mem !== null) memTotal = (memTotal ?? 0) + mem;
+  }
+
+  return {
+    namespace,
+    podName,
+    cpuUsageMillicores: cpuTotal,
+    memoryUsageBytes: memTotal,
+    fetchedAt: fetchedAt.toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------------------

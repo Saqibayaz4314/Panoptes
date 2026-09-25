@@ -21,8 +21,8 @@ import {
   readJsonBody,
   toHttpErrorResponse,
 } from "@/lib/http";
-import CloudAccount from "@/models/CloudAccount";
 import SecurityFinding from "@/models/SecurityFinding";
+import { getOrgAccountIds } from "@/lib/orgCache";
 import { serializeFinding } from "../_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -78,12 +78,13 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Finding not found" }, { status: 404 });
     }
 
-    // Ownership: the finding's account must belong to the session's org.
-    const owned = await CloudAccount.exists({
-      _id: doc.cloudAccountId,
-      organizationId: session.organizationId,
-    });
-    if (!owned) {
+    // Phase 6: verify ownership via orgCache rather than a live CloudAccount.exists()
+    // call — avoids an extra Mongo round-trip on every finding PATCH.
+    const accountIds = await getOrgAccountIds(session.organizationId);
+    const isOwned = accountIds.some(
+      (id) => String(id) === String(doc.cloudAccountId)
+    );
+    if (!isOwned) {
       // Same 404 as a missing doc — never reveal foreign findings exist.
       return NextResponse.json({ error: "Finding not found" }, { status: 404 });
     }

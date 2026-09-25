@@ -18,7 +18,9 @@ import { connectDB } from "@/lib/db";
 import CloudAccount from "@/models/CloudAccount";
 import CostAnomaly from "@/models/CostAnomaly";
 import CostRecord from "@/models/CostRecord";
+import CostRecommendation from "@/models/CostRecommendation";
 import Resource from "@/models/Resource";
+import SecurityFinding from "@/models/SecurityFinding";
 
 /** Hard character budget ≈ 3k tokens at ~4 chars/token. */
 export const CONTEXT_CHAR_BUDGET = 12_000;
@@ -131,6 +133,19 @@ export interface AiContextData {
     status: string;
   }[];
   resourceCounts: { provider: string; type: string; count: number }[];
+  /** Open security findings grouped by severity (Phase 9 enrichment). */
+  securityFindings: {
+    severity: string;
+    findingType: string;
+    provider: string;
+    resourceId: string;
+  }[];
+  /** Open cost-saving recommendations (Phase 9 enrichment). */
+  savingsOpportunities: {
+    type: string;
+    estimatedMonthlySavings: number;
+    resourceName: string | null;
+  }[];
 }
 
 function money(n: number): string {
@@ -211,6 +226,31 @@ export function renderContextText(data: AiContextData, now: Date): string {
     }
   }
 
+  // Phase 9 enrichments -------------------------------------------------
+
+  lines.push("\nOpen security findings (up to 10, sorted by severity):");
+  if (data.securityFindings.length === 0) {
+    lines.push("- none");
+  } else {
+    for (const f of data.securityFindings) {
+      lines.push(
+        `- [${f.severity.toUpperCase()}] ${f.findingType} on ${f.provider.toUpperCase()} resource ${f.resourceId}`
+      );
+    }
+  }
+
+  lines.push("\nCost savings opportunities (open recommendations):");
+  if (data.savingsOpportunities.length === 0) {
+    lines.push("- none");
+  } else {
+    for (const s of data.savingsOpportunities) {
+      const label = s.resourceName ? ` (${s.resourceName})` : "";
+      lines.push(
+        `- ${s.type.replace(/_/g, " ")}${label}: estimated ${money(s.estimatedMonthlySavings)}/mo savings`
+      );
+    }
+  }
+
   const text = lines.join("\n");
   return text.length > CONTEXT_CHAR_BUDGET
     ? text.slice(0, CONTEXT_CHAR_BUDGET)
@@ -248,6 +288,8 @@ export async function buildContext(organizationId: string): Promise<string> {
         monthlyTotals: [],
         anomalies: [],
         resourceCounts: [],
+        securityFindings: [],
+        savingsOpportunities: [],
       },
       now
     );
@@ -257,18 +299,43 @@ export async function buildContext(organizationId: string): Promise<string> {
   const currentMonthStart = startOfCurrentMonth(now);
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
-  const [spendAgg, topServicesAgg, monthlyAgg, anomalyDocs, resourceAgg] =
-    await Promise.all([
-      CostRecord.aggregate(spendByProviderPipeline(accountIds, currentMonthStart)),
-      CostRecord.aggregate(topServicesPipeline(accountIds, currentMonthStart, 10)),
-      CostRecord.aggregate(monthlyTotalsPipeline(accountIds, sixMonthsAgo)),
-      CostAnomaly.find(openAnomaliesFilter(accountIds))
-        .sort({ detectedAt: -1 })
-        .limit(5)
-        .select("provider service baselineAmount actualAmount deviationPercent status")
-        .lean(),
-      Resource.aggregate(resourceCountsPipeline(accountIds)),
-    ]);
+  const [
+    spendAgg,
+    topServicesAgg,
+    monthlyAgg,
+    anomalyDocs,
+    resourceAgg,
+    securityDocs,
+    savingsDocs,
+  ] = await Promise.all([
+    CostRecord.aggregate(spendByProviderPipeline(accountIds, currentMonthStart)),
+    CostRecord.aggregate(topServicesPipeline(accountIds, currentMonthStart, 10)),
+    CostRecord.aggregate(monthlyTotalsPipeline(accountIds, sixMonthsAgo)),
+    CostAnomaly.find(openAnomaliesFilter(accountIds))
+      .sort({ detectedAt: -1 })
+      .limit(5)
+      .select("provider service baselineAmount actualAmount deviationPercent status")
+      .lean(),
+    Resource.aggregate(resourceCountsPipeline(accountIds)),
+    // Phase 9: open security findings — critical/high first, up to 10
+    SecurityFinding.find({
+      cloudAccountId: { $in: accountIds },
+      status: "open",
+    })
+      .sort({ severity: 1, detectedAt: -1 }) // critical < high < medium < low alphabetically
+      .limit(10)
+      .select("severity findingType provider resourceExternalId")
+      .lean(),
+    // Phase 9: open savings recommendations
+    CostRecommendation.find({
+      organizationId,
+      status: "open",
+    })
+      .sort({ estimatedMonthlySavings: -1 })
+      .limit(8)
+      .select("type estimatedMonthlySavings resourceName")
+      .lean(),
+  ]);
 
   const data: AiContextData = {
     accounts: accounts.map((a) => ({
@@ -314,6 +381,21 @@ export async function buildContext(organizationId: string): Promise<string> {
         provider: row._id.provider,
         type: row._id.type,
         count: row.count,
+      })
+    ),
+    securityFindings: securityDocs.map(
+      (f: { severity: string; findingType: string; provider: string; resourceExternalId: string }) => ({
+        severity: f.severity,
+        findingType: f.findingType,
+        provider: f.provider,
+        resourceId: f.resourceExternalId,
+      })
+    ),
+    savingsOpportunities: savingsDocs.map(
+      (r: { type: string; estimatedMonthlySavings?: number; resourceName?: string | null }) => ({
+        type: r.type,
+        estimatedMonthlySavings: r.estimatedMonthlySavings ?? 0,
+        resourceName: r.resourceName ?? null,
       })
     ),
   };

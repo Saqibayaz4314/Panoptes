@@ -1,22 +1,36 @@
-import mongoose, { Schema, Document, Model } from "mongoose";
+import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "mongoose";
 
-export type PlanTier = "free" | "pro" | "enterprise";
-export type SubscriptionStatus = "active" | "trialing" | "cancelled" | "past_due";
+/**
+ * Organization subscription — Phase 11 (Billing & Commercial Readiness).
+ *
+ * Plan tiers match the entitlements matrix in lib/billing/entitlements.ts:
+ *   free | starter | growth | enterprise
+ *
+ * Status lifecycle:
+ *   trialing → active  (trial converted)
+ *   active   → past_due (payment failed, grace period)
+ *   past_due → active  (payment recovered) | cancelled (grace expired)
+ *   active   → cancelled (user cancels)
+ *
+ * stripeCustomerId + stripeSubscriptionId are only populated when Stripe is
+ * wired. The webhook route (/api/billing/webhook) keeps these in sync.
+ *
+ * Backwards-compatibility: old "pro" records are aliased to "starter" at
+ * read time by the GET /api/subscription route.
+ */
 
-export interface ISubscription extends Document {
-  organizationId: mongoose.Types.ObjectId;
-  plan: PlanTier;
-  status: SubscriptionStatus;
-  /** Stripe customer ID — populated when real Stripe is wired up */
-  stripeCustomerId?: string;
-  /** Stripe subscription ID */
-  stripeSubscriptionId?: string;
-  currentPeriodEnd?: Date;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export const PLAN_TIERS = ["free", "starter", "growth", "enterprise"] as const;
+export type PlanTier = (typeof PLAN_TIERS)[number];
 
-const SubscriptionSchema = new Schema<ISubscription>(
+export const SUBSCRIPTION_STATUSES = [
+  "active",
+  "trialing",
+  "past_due",
+  "cancelled",
+] as const;
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+
+const subscriptionSchema = new Schema(
   {
     organizationId: {
       type: Schema.Types.ObjectId,
@@ -27,20 +41,39 @@ const SubscriptionSchema = new Schema<ISubscription>(
     },
     plan: {
       type: String,
-      enum: ["free", "pro", "enterprise"],
+      enum: [...PLAN_TIERS, "pro"], // "pro" kept for old records
       default: "free",
     },
     status: {
       type: String,
-      enum: ["active", "trialing", "cancelled", "past_due"],
+      enum: SUBSCRIPTION_STATUSES,
       default: "active",
     },
+    /** ISO date when the free trial ends (null = not on trial). */
+    trialEndsAt: { type: Date, default: null },
+    /** Stripe customer ID — populated only when Stripe is wired. */
     stripeCustomerId: { type: String },
+    /** Stripe subscription ID. */
     stripeSubscriptionId: { type: String },
-    currentPeriodEnd: { type: Date },
+    /** End of the current billing period (null for free/manual). */
+    currentPeriodEnd: { type: Date, default: null },
+    /** Stripe event ID of the last webhook processed (idempotency). */
+    lastStripeEventId: { type: String },
+    /** Human-readable note (e.g. reason for cancellation). */
+    note: { type: String, trim: true, maxlength: 500 },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
-export default (mongoose.models.Subscription as Model<ISubscription>) ||
-  mongoose.model<ISubscription>("Subscription", SubscriptionSchema);
+subscriptionSchema.index({ organizationId: 1 }, { unique: true });
+subscriptionSchema.index({ stripeCustomerId: 1 }, { sparse: true });
+subscriptionSchema.index({ stripeSubscriptionId: 1 }, { sparse: true });
+
+export type SubscriptionDoc = InferSchemaType<typeof subscriptionSchema>;
+export type SubscriptionHydrated = HydratedDocument<SubscriptionDoc>;
+
+const Subscription =
+  mongoose.models.Subscription ??
+  mongoose.model<SubscriptionDoc>("Subscription", subscriptionSchema);
+
+export default Subscription as mongoose.Model<SubscriptionDoc>;

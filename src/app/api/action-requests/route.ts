@@ -1,0 +1,225 @@
+/**
+ * POST /api/action-requests — create a new approval request.
+ *
+ * Body:
+ * {
+ *   actionType: ActionType,
+ *   cloudAccountId: string,
+ *   resourceId?: string,         (optional — some actions are account-level)
+ *   reason: string,              (requester justification)
+ *   payload: ActionPayload,      (action-specific params, no credentials)
+ * }
+ *
+ * Guards:
+ *   - requireSession + requireWriteAccess (viewers → 403)
+ *   - cloudAccountId must belong to the session's org
+ *   - payload is validated per actionType
+ *   - crossOriginGuard (CSRF)
+ *
+ * On success: 201 with the created ActionRequest.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
+import { z } from "zod";
+import { connectDB } from "@/lib/db";
+import {
+  requireSession,
+  requireWriteAccess,
+  toAuthErrorResponse,
+} from "@/lib/session";
+import { logAudit } from "@/lib/audit";
+import {
+  JSON_BODY_LIMIT,
+  crossOriginGuard,
+  readJsonBody,
+  toHttpErrorResponse,
+} from "@/lib/http";
+import { rateLimit } from "@/lib/rateLimit";
+import ActionRequest, { ACTION_TYPES } from "@/models/ActionRequest";
+import CloudAccount from "@/models/CloudAccount";
+import Resource from "@/models/Resource";
+import {
+  classifyRisk,
+  validatePayload,
+  buildExpectedEffect,
+  type ActionPayload,
+} from "@/lib/approval/engine";
+
+export const dynamic = "force-dynamic";
+
+const createSchema = z.object({
+  actionType: z.enum(ACTION_TYPES),
+  cloudAccountId: z.string().min(1),
+  resourceId: z.string().optional(),
+  reason: z.string().trim().min(10, { message: "Reason must be at least 10 characters" }).max(1000),
+  payload: z.record(z.string(), z.unknown()).default({}),
+});
+
+export async function POST(req: NextRequest) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
+  try {
+    const session = await requireSession();
+    requireWriteAccess(session, "POST");
+
+    // Rate-limit: max 10 requests per user per minute.
+    const rl = rateLimit(`action-request:${session.userId}`, 10, 60_000);
+    if (rl.limited) {
+      return NextResponse.json(
+        { error: "Too many action requests — try again shortly" },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await readJsonBody(req, JSON_BODY_LIMIT);
+    } catch (err) {
+      return toHttpErrorResponse(err);
+    }
+
+    const parsed = createSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid request body", details: parsed.error.issues.map((i) => i.message) },
+        { status: 400 }
+      );
+    }
+
+    const { actionType, cloudAccountId, resourceId, reason, payload } = parsed.data;
+
+    if (!mongoose.isValidObjectId(cloudAccountId)) {
+      return NextResponse.json({ error: "Cloud account not found" }, { status: 404 });
+    }
+
+    await connectDB();
+
+    // Ownership: cloudAccountId must belong to the session's org.
+    const account = await CloudAccount.findOne({
+      _id: cloudAccountId,
+      organizationId: session.organizationId,
+    })
+      .select("_id provider label")
+      .lean();
+    if (!account) {
+      return NextResponse.json({ error: "Cloud account not found" }, { status: 404 });
+    }
+
+    // Optionally resolve the resource for display fields.
+    let resourceName: string | null = null;
+    let resourceExternalId: string | null = null;
+    let region: string | null = null;
+    let resolvedResourceId: string | undefined = undefined;
+
+    if (resourceId) {
+      if (!mongoose.isValidObjectId(resourceId)) {
+        return NextResponse.json({ error: "Resource not found" }, { status: 404 });
+      }
+      const resource = await Resource.findOne({
+        _id: resourceId,
+        cloudAccountId,
+      })
+        .select("name externalId region")
+        .lean();
+      if (!resource) {
+        return NextResponse.json({ error: "Resource not found" }, { status: 404 });
+      }
+      resourceName = resource.name ?? null;
+      resourceExternalId = resource.externalId ?? null;
+      region = resource.region ?? null;
+      resolvedResourceId = String(resource._id);
+    }
+
+    // Validate action-specific payload fields.
+    const payloadValidation = validatePayload(actionType, payload as ActionPayload);
+    if (!payloadValidation.valid) {
+      return NextResponse.json(
+        { error: "Invalid payload", details: payloadValidation.errors },
+        { status: 400 }
+      );
+    }
+
+    const risk = classifyRisk(actionType);
+    const expectedEffect = buildExpectedEffect(
+      actionType,
+      resourceName ?? (payload as ActionPayload).externalId ?? cloudAccountId,
+      payload as ActionPayload
+    );
+
+    const doc = await ActionRequest.create({
+      organizationId: session.organizationId,
+      cloudAccountId,
+      resourceId: resolvedResourceId,
+      resourceName,
+      resourceExternalId,
+      provider: account.provider,
+      region,
+      actionType,
+      risk,
+      status: "pending",
+      requestedBy: session.userId,
+      reason,
+      payload,
+      expectedEffect,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await logAudit(session.userId, "action_request_created", {
+      actionType,
+      risk,
+      cloudAccountId,
+      resourceName,
+      reason,
+    });
+
+    return NextResponse.json({ actionRequest: doc.toObject() }, { status: 201 });
+  } catch (err) {
+    return toAuthErrorResponse(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GET — list action requests for the session's org.
+// ---------------------------------------------------------------------------
+
+export async function GET(req: NextRequest) {
+  try {
+    const session = await requireSession();
+    await connectDB();
+
+    const params = req.nextUrl.searchParams;
+    const status = params.get("status");
+    const page = Math.max(1, parseInt(params.get("page") ?? "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(params.get("limit") ?? "25", 10) || 25));
+
+    const filter: Record<string, unknown> = {
+      organizationId: session.organizationId,
+    };
+
+    const VALID_STATUSES = ["pending", "approved", "rejected", "executing", "completed", "failed"];
+    if (status && VALID_STATUSES.includes(status)) {
+      filter.status = status;
+    }
+
+    const [items, total] = await Promise.all([
+      ActionRequest.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      ActionRequest.countDocuments(filter),
+    ]);
+
+    return NextResponse.json({
+      actionRequests: items.map((r) => ({ ...r, id: String(r._id) })),
+      total,
+      page,
+      totalPages: Math.ceil(total / limit),
+    });
+  } catch (err) {
+    return toAuthErrorResponse(err);
+  }
+}

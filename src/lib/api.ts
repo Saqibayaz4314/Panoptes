@@ -173,9 +173,25 @@ export interface AiConfigResponse {
   configured: boolean;
 }
 
-/** Answer payload from POST /api/ai/query. */
+/** Answer payload from POST /api/ai/query (Phase 9 — full CopilotResponse). */
+export interface AiDataSource {
+  type: string;
+  count: number;
+  lastUpdated?: string;
+}
+
+export interface AiSuggestedAction {
+  label: string;
+  actionType: string;
+  requiresApproval: boolean;
+}
+
 export interface AiQueryResponse {
   answer: string;
+  confidence?: "low" | "medium" | "high";
+  dataSources: AiDataSource[];
+  suggestedActions?: AiSuggestedAction[];
+  limitations?: string[];
 }
 
 /** A VM auto-stop schedule (M8) as returned by /api/schedules. */

@@ -55,6 +55,25 @@ function fixtureData(): AiContextData {
       { provider: "aws", type: "vm", count: 12 },
       { provider: "aws", type: "storage", count: 5 },
     ],
+    // Phase 9 enrichments
+    securityFindings: [
+      {
+        severity: "critical",
+        findingType: "sg_open_ssh",
+        provider: "aws",
+        resourceId: "sg-0abc",
+      },
+      {
+        severity: "high",
+        findingType: "bucket_public",
+        provider: "aws",
+        resourceId: "my-bucket",
+      },
+    ],
+    savingsOpportunities: [
+      { type: "idle_resource", estimatedMonthlySavings: 150.0, resourceName: "old-test-vm" },
+      { type: "right_size", estimatedMonthlySavings: 80.0, resourceName: null },
+    ],
   };
 }
 
@@ -85,6 +104,8 @@ describe("renderContextText", () => {
         monthlyTotals: [],
         anomalies: [],
         resourceCounts: [],
+        securityFindings: [],
+        savingsOpportunities: [],
       },
       NOW
     );

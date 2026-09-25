@@ -16,6 +16,7 @@ import {
 } from "@/lib/http";
 import { redact } from "@/lib/redact";
 import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
+import Subscription from "@/models/Subscription";
 import { buildProvider } from "@/lib/providers";
 import { invalidateOrgCache } from "@/lib/orgCache";
 import {
@@ -23,6 +24,11 @@ import {
   validateCredentialsShape,
   type CredentialsShape,
 } from "./_lib/serializers";
+import {
+  checkUsageLimit,
+  getEffectiveTier,
+  type SubscriptionStatus,
+} from "@/lib/billing/entitlements";
 
 // ---------------------------------------------------------------------------
 // GET /api/cloud-accounts — list the current user's connected accounts
@@ -88,6 +94,28 @@ export async function POST(req: NextRequest) {
     }
 
     const { provider, label, region, isMock, credentials } = parsed.data;
+
+    await connectDB();
+
+    // -----------------------------------------------------------------------
+    // Plan limit check — must run before any write.
+    // -----------------------------------------------------------------------
+    const [sub, currentAccountCount] = await Promise.all([
+      Subscription.findOne({ organizationId: session.organizationId }).lean(),
+      CloudAccount.countDocuments({ organizationId: session.organizationId }),
+    ]);
+
+    const effectiveTier = getEffectiveTier(
+      sub?.plan ?? "free",
+      (sub?.status ?? "active") as SubscriptionStatus
+    );
+    const limitCheck = checkUsageLimit(effectiveTier, "maxCloudAccounts", currentAccountCount);
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { error: limitCheck.reason, upgradeToTier: limitCheck.upgradeToTier },
+        { status: limitCheck.status }
+      );
+    }
 
     let encryptedCredentials: string | undefined;
 
