@@ -30,6 +30,8 @@ import { invitationEmail } from "@/lib/notify/emailTemplates";
 import Invitation, { INVITABLE_ROLES } from "@/models/Invitation";
 import Organization from "@/models/Organization";
 import User from "@/models/User";
+import Subscription from "@/models/Subscription";
+import { checkUsageLimit, getEffectiveTier, SubscriptionStatus } from "@/lib/billing/entitlements";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +113,24 @@ export async function POST(req: NextRequest) {
     const { role } = parsed.data;
 
     await connectDB();
+
+    // Enforce maxMembers limit
+    const [sub, currentMembers] = await Promise.all([
+      Subscription.findOne({ organizationId: session.organizationId }).lean(),
+      User.countDocuments({ organizationId: session.organizationId }),
+    ]);
+
+    const effectiveTier = getEffectiveTier(
+      (sub?.plan as string) ?? "free",
+      (sub?.status as SubscriptionStatus) ?? "active"
+    );
+    const limitCheck = checkUsageLimit(effectiveTier, "maxMembers", currentMembers);
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { error: limitCheck.reason, upgradeToTier: limitCheck.upgradeToTier },
+        { status: limitCheck.status }
+      );
+    }
 
     // Already a member of THIS org? Nothing to invite.
     const alreadyMember = await User.findOne({

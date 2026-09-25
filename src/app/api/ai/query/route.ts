@@ -30,6 +30,8 @@ import {
 } from "@/lib/ai/client";
 import { buildContext, type AiContextData } from "@/lib/ai/context";
 import AiQueryLog from "@/models/AiQueryLog";
+import Subscription from "@/models/Subscription";
+import { getEffectiveTier, planHasFeature, SubscriptionStatus } from "@/lib/billing/entitlements";
 
 export const dynamic = "force-dynamic";
 
@@ -189,6 +191,21 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = await requireSession();
+    await connectDB();
+
+    // Enforce AI Copilot feature entitlement
+    const sub = await Subscription.findOne({ organizationId: session.organizationId }).lean();
+    const effectiveTier = getEffectiveTier(
+      (sub?.plan as string) ?? "free",
+      (sub?.status as SubscriptionStatus) ?? "active"
+    );
+    
+    if (!planHasFeature(effectiveTier, "ai_copilot")) {
+      return NextResponse.json(
+        { error: "AI Copilot requires the Growth plan or higher.", upgradeToTier: "growth" },
+        { status: 403 }
+      );
+    }
 
     // 128 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
