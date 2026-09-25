@@ -432,9 +432,9 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
           <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.04] pt-6 text-[11px] text-[#334155]">
             <span>&copy; {new Date().getFullYear()} Panoptes Inc. All rights reserved.</span>
             <div className="flex gap-5">
-              <Link href="#" className="hover:text-white">Privacy Policy</Link>
-              <Link href="#" className="hover:text-white">Terms of Service</Link>
-              <Link href="#" className="hover:text-white">System Status</Link>
+              <Link href="/privacy" className="hover:text-white">Privacy Policy</Link>
+              <Link href="/terms" className="hover:text-white">Terms of Service</Link>
+              <Link href="/status" className="hover:text-white">System Status</Link>
             </div>
           </div>
         </div>

@@ -72,7 +72,7 @@ function requiredEnvVarsMissing(): string[] {
     "MONGODB_URI",
     "NEXTAUTH_SECRET",
     "NEXTAUTH_URL",
-    "ENCRYPTION_KEY",
+    "CREDENTIAL_ENCRYPTION_KEY",
   ];
   return required.filter((k) => !process.env[k]);
 }

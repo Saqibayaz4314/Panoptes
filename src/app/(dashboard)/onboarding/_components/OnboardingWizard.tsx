@@ -404,7 +404,7 @@ export default function OnboardingWizard({
       {/* Header -------------------------------------------------------------- */}
       <header className="mb-8">
         <p className="text-xs font-medium uppercase tracking-[0.14em] text-accent-primary">
-          Setup · step {Math.min(step + 1, 4)} of 4
+          Setup · {step === "select" ? "Step 1 of 2" : step === "finish" ? "Finished" : "Step 2 of 2"}
         </p>
         <h1 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-foreground">
           {userName ? `Welcome, ${userName.split(" ")[0]}. ` : ""}
@@ -500,7 +500,7 @@ export default function OnboardingWizard({
             <Button variant="ghost" onClick={goToFinish}>Skip for now</Button>
           </div>
         </section>
-      ) : step !== "finish" ? (
+      ) : provider !== null ? (
         <section
           aria-labelledby={`onboarding-${provider}`}
           className="rounded-xl border border-border bg-surface p-5 sm:p-6"
@@ -676,7 +676,6 @@ export default function OnboardingWizard({
               </div>
             </div>
           </div>
-        </section>
         </section>
       ) : step === "finish" ? (
         /* Final step ---------------------------------------------------------- */
