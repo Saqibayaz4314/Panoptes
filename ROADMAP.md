@@ -1,4 +1,4 @@
-﻿# Panoptes — Enterprise Roadmap & Task Tracker
+# Panoptes — Enterprise Roadmap & Task Tracker
 
 > **How to use:** Har session mein jo implement karo, usse `[x]` mark karo.
 > Status: `[ ]` Todo · `[/]` In Progress · `[x]` Done
@@ -195,7 +195,7 @@ SMTP_HOST=
 SMTP_PORT=587
 SMTP_USER=
 SMTP_PASS=
-SMTP_FROM=                         # "Panoptes <noreply@panoptes.dev>"
+SMTP_FROM=                         # "Panoptes <noreply@panoptes.software>"
 
 # Stripe (defer — implement baad mein)
 STRIPE_SECRET_KEY=

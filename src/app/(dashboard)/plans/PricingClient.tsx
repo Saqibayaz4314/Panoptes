@@ -90,7 +90,7 @@ export default function PricingClient() {
   function handleUpgrade(planId: string) {
     if (planId === "enterprise") {
       toast.info("Our sales team will reach out shortly!", {
-        description: "Enterprise plan requires a custom quote. Contact us at sales@panoptes.io",
+        description: "Enterprise plan requires a custom quote. Contact us at panoptes.cloud@gmail.com",
       });
     } else {
       toast.info("Stripe integration coming soon!", {
@@ -205,7 +205,7 @@ export default function PricingClient() {
         All plans include a 14-day free trial. No credit card required.
         <br />
         Questions?{" "}
-        <a href="mailto:support@panoptes.io" className="text-accent-primary hover:underline">
+        <a href="mailto:panoptes.cloud@gmail.com" className="text-accent-primary hover:underline">
           Contact our team
         </a>
       </p>

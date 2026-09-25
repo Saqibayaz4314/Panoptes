@@ -222,7 +222,7 @@ export default function DocsClient() {
           <Section id="quickstart" icon={Zap} color="#F0B429" title="Quick Start">
             <Para>Get your first cloud account connected and see live data in under 5 minutes.</Para>
             <div className="space-y-3">
-              <StepCard n="1" title="Create your free account" desc="Go to panoptes.dev/register — no credit card needed. Your organization workspace is created automatically." />
+              <StepCard n="1" title="Create your free account" desc="Go to panoptes.software/register — no credit card needed. Your organization workspace is created automatically." />
               <StepCard n="2" title="Connect a cloud account" desc="Go to Settings → Cloud Accounts → Add Account. Choose your provider (AWS, GCP, or Azure) and follow the IAM setup wizard." />
               <StepCard n="3" title="Wait for the first sync" desc="Panoptes fetches your resources and cost data. This takes 30–90 seconds for a typical account with 50–200 resources." />
               <StepCard n="4" title="Explore your dashboard" desc="Your Overview shows total resources, monthly spend, security score, and AI-powered cost insights right away." />
@@ -429,6 +429,8 @@ export default function DocsClient() {
             <Para>Set a monthly spend threshold (e.g. $2,500/month). When your total cloud bill crosses that amount, you get an in-dashboard alert. You can set separate thresholds per provider.</Para>
             <H3>Anomaly detection</H3>
             <Para>Panoptes compares your current month&apos;s spend against the previous 3 months. If any service spikes more than 30% above its baseline, an anomaly finding is created automatically — no configuration needed.</Para>
+            <H3>Slack & Webhook Integrations</H3>
+            <Para>Receive instant notifications for high severity security drift, cost anomalies, or manual action requests. Navigate to Settings → Notifications to configure custom Slack channels or arbitrary JSON webhooks.</Para>
           </Section>
 
           {/* TEAM */}
@@ -468,6 +470,8 @@ export default function DocsClient() {
             <Para>Change your password from Settings → Security → Change Password. Panoptes uses bcrypt hashing — passwords are never stored in plaintext.</Para>
             <H3>Credential vault</H3>
             <Para>All cloud provider credentials are encrypted at rest with AES-256-GCM before being stored in the database. The encryption key is rotated automatically. Credentials are never returned in any API response.</Para>
+            <H3>Audit Logs (SOC 2 Ready)</H3>
+            <Para>Panoptes maintains a detailed, immutable audit log of all organizational activity. This includes user logins, password changes, infra state uploads, and credential modifications. Pro and Enterprise teams can export this log as CSV/Excel for compliance reporting.</Para>
             <Callout type="tip">Enable 2FA before inviting team members to ensure your organization meets SOC 2 baseline requirements.</Callout>
           </Section>
 

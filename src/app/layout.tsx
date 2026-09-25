@@ -3,6 +3,7 @@ import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
+import { Analytics } from "@vercel/analytics/react";
 import "./globals.css";
 
 const displayFont = Space_Grotesk({
@@ -30,19 +31,22 @@ export const metadata: Metadata = {
     default: "Panoptes",
     template: "%s | Panoptes",
   },
+  applicationName: "Panoptes",
+  authors: [{ name: "Panoptes Software", url: "https://panoptes.software" }],
+  keywords: ["cloud management", "aws", "gcp", "azure", "finops", "cloud cost optimization", "kubernetes", "iac drift", "cloud security", "cspm", "terraform"],
   description:
     "Manage AWS, GCP and Azure from one calm dashboard — resources, storage and spend in a single view.",
   icons: {
-    icon: "/icon.jpg",
+    icon: "/icon.png",
   },
   openGraph: {
     title: "Panoptes — Multi-Cloud Management Console",
     description: "Manage AWS, GCP and Azure from one calm dashboard.",
-    url: "https://app.panoptes.dev",
+    url: "https://app.panoptes.software",
     siteName: "Panoptes",
     images: [
       {
-        url: "/logo.jpg",
+        url: "/logo.png",
         width: 800,
         height: 800,
         alt: "Panoptes Logo",
@@ -68,7 +72,33 @@ export default function RootLayout({
         <ThemeProvider nonce={nonce}>
           {children}
           <Toaster position="bottom-right" richColors />
+          <Analytics />
         </ThemeProvider>
+        {/* Structured Data for SEO / AI Search Engines */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "SoftwareApplication",
+              "name": "Panoptes",
+              "applicationCategory": "BusinessApplication",
+              "operatingSystem": "Web",
+              "url": "https://app.panoptes.software",
+              "description": "Multi-Cloud Management Console for AWS, GCP, and Azure. Unifies FinOps, Security Scanning, and Kubernetes.",
+              "offers": {
+                "@type": "Offer",
+                "price": "0",
+                "priceCurrency": "USD"
+              },
+              "publisher": {
+                "@type": "Organization",
+                "name": "Panoptes Software",
+                "url": "https://panoptes.software"
+              }
+            })
+          }}
+        />
       </body>
     </html>
   );

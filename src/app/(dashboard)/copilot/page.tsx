@@ -104,20 +104,20 @@ export default function CopilotPage() {
     try {
       const res = await apiPostJSON<{
         answer: string;
-        sources?: string[];
-        warning?: string;
-      }>("/api/ai/query", { query: text.trim() });
+        dataSources?: { type: string }[];
+        limitations?: string[];
+      }>("/api/ai/query", { question: text.trim() });
 
       const assistantMsg: Message = {
         role: "assistant",
         text: res.answer,
         timestamp: new Date(),
-        sources: res.sources,
+        sources: res.dataSources?.map((s) => s.type),
       };
       setMessages((m) => [...m, assistantMsg]);
 
-      if (res.warning) {
-        toast.warning(res.warning);
+      if (res.limitations?.length) {
+        toast.warning(res.limitations[0]);
       }
     } catch (e: unknown) {
       const errMsg: Message = {

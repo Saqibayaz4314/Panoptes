@@ -55,7 +55,7 @@ export async function sendNotificationEmail(
     if (!transporter) return false;
 
     await transporter.sendMail({
-      from: process.env.SMTP_FROM || "Panoptes <alerts@panoptes.local>",
+      from: process.env.SMTP_FROM || "Panoptes <panoptes.cloud@gmail.com>",
       to: email.to,
       subject: email.subject,
       text: email.text,

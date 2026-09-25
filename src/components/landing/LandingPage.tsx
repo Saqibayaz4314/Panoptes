@@ -37,7 +37,7 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
   const [faq, setFaq] = React.useState<number|null>(null);
 
   const SNIPPETS: Record<"curl"|"ts"|"tf", string> = {
-    curl: "# 1. Authenticate\ncurl -X POST https://api.panoptes.dev/api/auth/login \\\n  -d '{\"email\":\"you@co.com\",\"password\":\"...\"}'\n\n# 2. List resources\ncurl https://api.panoptes.dev/api/resources \\\n  -H \"Authorization: Bearer <token>\"\n\n# 3. Run optimization scan\ncurl -X POST https://api.panoptes.dev/api/optimization/scan \\\n  -H \"Authorization: Bearer <token>\"",
+    curl: "# 1. Authenticate\ncurl -X POST https://api.panoptes.software/api/auth/login \\\n  -d '{\"email\":\"you@co.com\",\"password\":\"...\"}'\n\n# 2. List resources\ncurl https://api.panoptes.software/api/resources \\\n  -H \"Authorization: Bearer <token>\"\n\n# 3. Run optimization scan\ncurl -X POST https://api.panoptes.software/api/optimization/scan \\\n  -H \"Authorization: Bearer <token>\"",
     ts: "import { PanoptesClient } from \"@panoptes/sdk\";\n\nconst cu = new PanoptesClient({\n  apiKey: process.env.CU_API_KEY,\n});\n\nconst report = await cu.optimization.getRecommendations({\n  status: \"active\",\n  minSavings: 50,\n});\n\nconsole.log(`Savings: $${report.potentialMonthlySavings}`);",
     tf: "terraform {\n  required_providers {\n    panoptes = {\n      source  = \"panoptes/panoptes\"\n      version = \"~> 2.1\"\n    }\n  }\n}\n\nresource \"panoptes_iac_state\" \"prod\" {\n  name       = \"production\"\n  backend    = \"s3\"\n  bucket     = \"my-tfstate-bucket\"\n  auto_check = true\n}",
   };
@@ -117,7 +117,7 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
               <div className="flex items-center gap-2 border-b border-white/[0.06] bg-[#111827] px-4 py-3">
                 <span className="h-3 w-3 rounded-full bg-[#FF5F57]" /><span className="h-3 w-3 rounded-full bg-[#FEBC2E]" /><span className="h-3 w-3 rounded-full bg-[#28C840]" />
                 <div className="ml-3 flex items-center gap-1.5 rounded border border-white/[0.06] bg-[#0D1525] px-3 py-0.5 text-[11px] font-mono text-[#475569]">
-                  <Lock className="h-3 w-3" /> app.panoptes.dev/overview
+                  <Lock className="h-3 w-3" /> app.panoptes.software/overview
                 </div>
                 <div className="ml-auto flex items-center gap-1.5 text-[11px] text-[#34D399]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" /> Live sync
@@ -353,9 +353,9 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
             </div>
             <div className="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-3">
               {[
-                { name: "Starter", price: "$0", period: "/mo forever", desc: "For individual engineers exploring a single cloud.", cta: "Get started free", href: "/register", highlight: false, features: ["1 cloud provider", "Up to 50 resources", "Daily sync", "Basic inventory & costs", "Community support"] },
-                { name: "Pro Team", price: `$${annual ? "39" : "49"}`, period: "/mo", desc: "For teams managing multi-cloud infrastructure.", cta: "Start 14-day free trial", href: "/register", highlight: true, features: ["Unlimited cloud accounts", "Up to 1,000 resources", "Hourly real-time sync", "AI FinOps engine + Excel export", "IaC Drift detection", "Kubernetes visibility", "2FA & audit log", "Email support < 4h"] },
-                { name: "Enterprise", price: "$299", period: "/mo or custom", desc: "For compliance-critical organizations.", cta: "Contact Sales", href: "mailto:sales@panoptes.dev", highlight: false, features: ["Unlimited accounts & resources", "5-min sync cadence", "SSO / SAML / Okta", "Self-hosted VPC option", "Dedicated FinOps Architect", "99.99% uptime SLA", "Custom contract", "Priority Slack channel"] },
+                { name: "Free", price: "$0", period: "/mo forever", desc: "Perfect for solo developers and small projects exploring cloud management.", cta: "Get started free", href: "/register", highlight: false, features: ["Up to 2 cloud accounts", "50 resources tracked", "Basic security scanning", "7-day audit log retention", "Community support"] },
+                { name: "Pro", price: `$${annual ? "39" : "49"}`, period: "/mo", desc: "For growing teams that need full visibility and automation across their cloud.", cta: "Start 14-day free trial", href: "/register", highlight: true, features: ["Unlimited cloud accounts", "Unlimited resources", "Advanced security & IaC drift", "AI Copilot (unlimited queries)", "Slack + Webhook notifications", "90-day audit log retention", "Priority email support", "Team collaboration (up to 10 seats)"] },
+                { name: "Enterprise", price: "Custom", period: "/mo", desc: "Tailored solutions for large organizations with advanced security and compliance needs.", cta: "Contact Sales", href: "mailto:panoptes.cloud@gmail.com", highlight: false, features: ["Everything in Pro", "SSO / SAML 2.0", "Custom data retention", "Dedicated SLA & uptime guarantee", "On-prem deployment option", "Advanced RBAC & audit controls", "Unlimited team seats", "24/7 dedicated support"] },
               ].map((plan) => (
                 <div key={plan.name} className={cn("relative flex flex-col rounded-2xl p-8", plan.highlight ? "border border-[#2DD4BF]/30 bg-[#0D1525] ring-1 ring-[#2DD4BF]/10" : "border border-white/[0.08] bg-[#0D1525]")}>
                   {plan.highlight && <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#2DD4BF] px-3 py-0.5 text-[11px] font-bold text-[#060A14]">MOST POPULAR</div>}
@@ -419,7 +419,7 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
             {[
               { title: "Product", links: [{ l: "Inventory", h: "#features" }, { l: "FinOps Optimization", h: "#features" }, { l: "IaC Drift", h: "#features" }, { l: "Security Scans", h: "#features" }, { l: "Kubernetes", h: "#features" }, { l: "AI Copilot", h: "#features" }] },
               { title: "Developers", links: [{ l: "Documentation", h: "/docs" }, { l: "API Reference", h: "/docs" }, { l: "Quick Start", h: "/docs" }, { l: "Changelog", h: "#" }] },
-              { title: "Company", links: [{ l: "Sign in", h: "/login" }, { l: "Create account", h: "/register" }, { l: "Pricing", h: "#pricing" }, { l: "Support", h: "mailto:support@panoptes.dev" }] },
+              { title: "Company", links: [{ l: "Sign in", h: "/login" }, { l: "Create account", h: "/register" }, { l: "Pricing", h: "#pricing" }, { l: "Support", h: "mailto:panoptes.cloud@gmail.com" }] },
             ].map((col) => (
               <div key={col.title}>
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">{col.title}</h4>

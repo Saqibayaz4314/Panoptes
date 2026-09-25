@@ -22,7 +22,7 @@ const BRAND_SURFACE = "#131B2E";
 const TEXT_MUTED = "#8B98B8";
 
 const appUrl = () =>
-  process.env.NEXTAUTH_URL?.replace(/\/$/, "") ?? "https://app.panoptes.dev";
+  process.env.NEXTAUTH_URL?.replace(/\/$/, "") ?? "https://app.panoptes.software";
 
 // ---------------------------------------------------------------------------
 // Shared HTML wrapper
