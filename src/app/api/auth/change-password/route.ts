@@ -89,6 +89,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
+    if (!user.passwordHash) {
+      return NextResponse.json(
+        { error: "Password change is not available for accounts signed in with Google." },
+        { status: 400 }
+      );
+    }
+
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) {
       return NextResponse.json(

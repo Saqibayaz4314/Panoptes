@@ -78,6 +78,11 @@ const providers: NextAuthOptions["providers"] = [
         return null;
       }
 
+      // Google OAuth users have no passwordHash — reject credentials login.
+      if (!user.passwordHash) {
+        return null;
+      }
+
       const passwordValid = await bcrypt.compare(
         credentials.password,
         user.passwordHash
