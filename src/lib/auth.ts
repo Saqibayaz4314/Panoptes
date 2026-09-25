@@ -223,6 +223,7 @@ export const authOptions: NextAuthOptions = {
             email: user.email?.toLowerCase().trim(),
             role: "owner",
             organizationId: org._id,
+            authProvider: "google",
           });
         }
         user.id = String(dbUser._id);
@@ -230,8 +231,9 @@ export const authOptions: NextAuthOptions = {
         user.organizationId = String(dbUser.organizationId);
         return true;
       } catch (err) {
-        console.error("[auth] Google sign-in DB lookup failed:", err);
-        return false;
+        console.error("[auth] Google sign-in error:", err);
+        // Return error message so NextAuth shows it (instead of "Access Denied")
+        return `/login?error=${encodeURIComponent(err instanceof Error ? err.message : "google_signin_failed")}`;
       }
     },
     async jwt({ token, user }) {

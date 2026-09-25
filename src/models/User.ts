@@ -33,7 +33,10 @@ const userSchema = new Schema(
       lowercase: true,
       trim: true,
     },
-    passwordHash: { type: String, required: true, select: false },
+    // null for Google-OAuth users who have no password.
+    passwordHash: { type: String, required: false, select: false },
+    // Track how the user registered so we can block password login for OAuth users.
+    authProvider: { type: String, enum: ["credentials", "google"], default: "credentials" },
     // Tenant this user belongs to. Required for all users created after the
     // Phase 3 migration; the migration backfills it for pre-existing users.
     organizationId: {

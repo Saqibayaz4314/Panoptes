@@ -15,6 +15,8 @@
  * No personal data from other organizations is ever returned.
  */
 
+export const dynamic = "force-dynamic";
+
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
