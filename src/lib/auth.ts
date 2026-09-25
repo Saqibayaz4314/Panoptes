@@ -13,6 +13,10 @@ import {
 } from "@/lib/lockout";
 import User from "@/models/User";
 import type { UserRole } from "@/models/User";
+import mongoose from "mongoose";
+import Organization from "@/models/Organization";
+import Subscription from "@/models/Subscription";
+import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
 
 /**
  * Best-effort client IP inside `authorize()` — NextAuth runs the callback
@@ -194,12 +198,32 @@ export const authOptions: NextAuthOptions = {
       }
       try {
         await connectDB();
-        const dbUser = await User.findOne({
+        let dbUser = await User.findOne({
           email: user.email?.toLowerCase().trim(),
         });
         if (!dbUser) {
-          // Unknown Google account — deny sign-in.
-          return false;
+          // Unknown Google account — auto-register them
+          const userId = new mongoose.Types.ObjectId();
+          const name = user.name || (user.email?.split("@")[0] ?? "User");
+          const orgName = defaultOrgName(name);
+          const base = slugify(orgName);
+          const slug = `${base}-${slugSuffix()}`;
+          
+          const org = await Organization.create({ name: orgName, slug, ownerId: userId });
+          
+          await Subscription.create({
+            organizationId: org._id,
+            plan: "free",
+            status: "active",
+          });
+          
+          dbUser = await User.create({
+            _id: userId,
+            name,
+            email: user.email?.toLowerCase().trim(),
+            role: "owner",
+            organizationId: org._id,
+          });
         }
         user.id = String(dbUser._id);
         user.role = dbUser.role;

@@ -243,8 +243,7 @@ export default function OnboardingWizard({
 }: OnboardingWizardProps) {
   const router = useRouter();
 
-  /** 0 = AWS, 1 = GCP, 2 = Azure, 3 = finish. */
-  const [step, setStep] = React.useState(0);
+  const [step, setStep] = React.useState<"select" | ProviderKey | "finish">("select");
   const [statuses, setStatuses] = React.useState<Record<ProviderKey, StepStatus>>({
     aws: "pending",
     gcp: "pending",
@@ -273,17 +272,18 @@ export default function OnboardingWizard({
     (p) => statuses[p] === "connected"
   ).length;
 
-  function goToStep(next: number) {
+  function goToFinish() {
     setFieldError(null);
     setServerError(null);
     setServerDetails([]);
-    setStep(Math.max(0, Math.min(3, next)));
+    setStep("finish");
   }
 
   function skipCurrent() {
-    const provider = PROVIDERS[step];
-    setStatuses((prev) => ({ ...prev, [provider]: "skipped" }));
-    goToStep(step + 1);
+    if (step !== "select" && step !== "finish") {
+      setStatuses((prev) => ({ ...prev, [step]: "skipped" }));
+    }
+    goToFinish();
   }
 
   /** Client-side credential validation, mirroring ConnectCloudAccountModal. */
@@ -346,7 +346,7 @@ export default function OnboardingWizard({
         description: "Credentials verified and stored encrypted.",
       });
       if (id) void triggerSync(id, label);
-      goToStep(step + 1);
+      goToFinish();
     } catch (err) {
       const e = err as Error & { details?: string[] };
       setServerError(e.message ?? "Connection failed — try again.");
@@ -397,7 +397,7 @@ export default function OnboardingWizard({
     reader.readAsText(file);
   }
 
-  const provider = step < 3 ? PROVIDERS[step] : null;
+  const provider = step !== "select" && step !== "finish" ? step : null;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -417,100 +417,32 @@ export default function OnboardingWizard({
         </p>
       </header>
 
-      {/* Progress indicator --------------------------------------------------- */}
-      <ol aria-label="Onboarding progress" className="mb-8 flex items-center gap-0">
-        {PROVIDERS.map((p, i) => {
-          const status = statuses[p];
-          const isCurrent = step === i;
-          const reachable = i < step || status !== "pending" || isCurrent;
-          return (
-            <React.Fragment key={p}>
-              {i > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "mx-2 h-px flex-1 transition-colors",
-                    step > i - 1 || statuses[PROVIDERS[i - 1]] !== "pending"
-                      ? "bg-accent-primary/50"
-                      : "bg-border"
-                  )}
-                />
-              ) : null}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => reachable && goToStep(i)}
-                  disabled={!reachable}
-                  aria-current={isCurrent ? "step" : undefined}
-                  className={cn(
-                    "group flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-xs font-medium transition-colors",
-                    "focus-visible:ring-2 focus-visible:ring-ring",
-                    isCurrent ? "text-foreground" : "text-muted-foreground",
-                    reachable && !isCurrent && "hover:text-foreground"
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex h-7 w-7 items-center justify-center rounded-full border text-[11px] transition-colors",
-                      status === "connected"
-                        ? "border-accent-success/50 bg-accent-success/15 text-accent-success"
-                        : status === "skipped"
-                          ? "border-dashed border-border bg-surface text-muted-foreground"
-                          : isCurrent
-                            ? cn(
-                                "border-transparent text-background",
-                                PROVIDER_META[p].dotClass
-                              )
-                            : "border-border bg-surface text-muted-foreground"
-                    )}
-                  >
-                    {status === "connected" ? (
-                      <Check aria-hidden="true" className="h-3.5 w-3.5" />
-                    ) : status === "skipped" ? (
-                      <SkipForward aria-hidden="true" className="h-3 w-3" />
-                    ) : (
-                      i + 1
-                    )}
-                  </span>
-                  <span className="hidden sm:inline">
-                    {PROVIDER_META[p].name}
-                    {status === "connected" ? " · connected" : ""}
-                    {status === "skipped" ? " · skipped" : ""}
-                  </span>
-                </button>
-              </li>
-            </React.Fragment>
-          );
-        })}
-        <span
-          aria-hidden="true"
-          className={cn(
-            "mx-2 h-px flex-1 transition-colors",
-            step >= 3 ? "bg-accent-primary/50" : "bg-border"
-          )}
-        />
-        <li
-          className={cn(
-            "flex items-center gap-2 rounded-full py-1 pl-1 pr-1 text-xs font-medium",
-            step === 3 ? "text-foreground" : "text-muted-foreground"
-          )}
-        >
-          <span
-            className={cn(
-              "flex h-7 w-7 items-center justify-center rounded-full border text-[11px]",
-              step === 3
-                ? "border-accent-primary/60 bg-accent-primary/15 text-accent-primary"
-                : "border-border bg-surface"
-            )}
-          >
-            <Check aria-hidden="true" className="h-3.5 w-3.5" />
+      {/* Progress indicator / Header --------------------------------------------------- */}
+      <ol aria-label="Onboarding progress" className="mb-8 flex items-center justify-center gap-0">
+        <li className="flex flex-col items-center gap-2">
+          <span className={cn("flex h-8 w-8 items-center justify-center rounded-full border text-xs font-bold", step === "select" ? "border-accent-primary bg-accent-primary/10 text-accent-primary" : "border-accent-success bg-accent-success/10 text-accent-success")}>
+            {step === "select" ? "1" : <Check className="h-4 w-4" />}
           </span>
-          <span className="hidden sm:inline">Finish</span>
+          <span className="text-xs font-medium text-foreground">Select Cloud</span>
+        </li>
+        <div className={cn("h-px w-16 mx-4", step !== "select" ? "bg-accent-success" : "bg-border")} />
+        <li className="flex flex-col items-center gap-2">
+          <span className={cn("flex h-8 w-8 items-center justify-center rounded-full border text-xs font-bold", step !== "select" && step !== "finish" ? "border-accent-primary bg-accent-primary/10 text-accent-primary" : step === "finish" ? "border-accent-success bg-accent-success/10 text-accent-success" : "border-border bg-surface text-muted-foreground")}>
+            {step === "finish" ? <Check className="h-4 w-4" /> : "2"}
+          </span>
+          <span className="text-xs font-medium text-foreground">Connect</span>
+        </li>
+        <div className={cn("h-px w-16 mx-4", step === "finish" ? "bg-accent-success" : "bg-border")} />
+        <li className="flex flex-col items-center gap-2">
+          <span className={cn("flex h-8 w-8 items-center justify-center rounded-full border text-xs font-bold", step === "finish" ? "border-accent-primary bg-accent-primary/10 text-accent-primary" : "border-border bg-surface text-muted-foreground")}>
+            3
+          </span>
+          <span className="text-xs font-medium text-foreground">Finish</span>
         </li>
       </ol>
 
       {/* Demo shortcut — prominent on step 1 ---------------------------------- */}
-      {allowMock && step === 0 ? (
+      {allowMock && step === "select" ? (
         <div className="mb-6 flex flex-col gap-3 rounded-lg border border-accent-primary/30 bg-accent-primary/5 px-4 py-4 sm:flex-row sm:items-center">
           <div className="flex-1">
             <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
@@ -543,13 +475,32 @@ export default function OnboardingWizard({
         </div>
       ) : null}
 
-      {/* Shared inline errors (demo flow errors also surface here) ------------ */}
-      {serverError && !provider ? (
-        <ServerErrorBox error={serverError} details={serverDetails} />
-      ) : null}
-
       {/* Provider steps -------------------------------------------------------- */}
-      {provider ? (
+      {step === "select" ? (
+        <section aria-labelledby="select-provider" className="rounded-xl border border-border bg-surface p-6 sm:p-10 text-center">
+          <h2 id="select-provider" className="font-display text-2xl font-semibold tracking-tight text-foreground mb-6">
+            Which cloud provider would you like to connect?
+          </h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {PROVIDERS.map((p) => (
+              <button
+                key={p}
+                onClick={() => setStep(p)}
+                className="group relative flex flex-col items-center justify-center gap-4 rounded-xl border border-border bg-background p-8 transition-all hover:border-accent-primary hover:bg-accent-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+              >
+                <span className={cn("absolute right-4 top-4 h-2.5 w-2.5 rounded-full opacity-50 group-hover:opacity-100 transition-opacity", PROVIDER_META[p].dotClass)} />
+                <h3 className="text-xl font-bold text-foreground">{PROVIDER_META[p].name}</h3>
+                <p className="text-xs text-muted-foreground group-hover:text-foreground/80 transition-colors">
+                  Connect your {PROVIDER_META[p].name} infrastructure
+                </p>
+              </button>
+            ))}
+          </div>
+          <div className="mt-8">
+            <Button variant="ghost" onClick={goToFinish}>Skip for now</Button>
+          </div>
+        </section>
+      ) : step !== "finish" ? (
         <section
           aria-labelledby={`onboarding-${provider}`}
           className="rounded-xl border border-border bg-surface p-5 sm:p-6"
@@ -726,7 +677,8 @@ export default function OnboardingWizard({
             </div>
           </div>
         </section>
-      ) : (
+        </section>
+      ) : step === "finish" ? (
         /* Final step ---------------------------------------------------------- */
         <section
           aria-labelledby="onboarding-finish"
@@ -794,25 +746,25 @@ export default function OnboardingWizard({
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Button>
             {connectedCount < 3 ? (
-              <Button type="button" variant="ghost" onClick={() => goToStep(0)}>
-                Back to connect
+              <Button type="button" variant="ghost" onClick={() => setStep("select")}>
+                Connect another account
               </Button>
             ) : null}
           </div>
         </section>
-      )}
+      ) : null}
 
       {/* Back navigation -------------------------------------------------------- */}
-      {step > 0 && step < 3 ? (
+      {step !== "select" && step !== "finish" ? (
         <div className="mt-4">
           <button
             type="button"
-            onClick={() => goToStep(step - 1)}
+            onClick={() => setStep("select")}
             disabled={submitting}
             className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-            Back to {PROVIDER_META[PROVIDERS[step - 1]].name}
+            Back to provider selection
           </button>
         </div>
       ) : null}
