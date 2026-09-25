@@ -29,9 +29,10 @@ export async function POST(
     );
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    if (error.status) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error !== null && "status" in error) {
+      const e = error as { status: number; message: string };
+      return NextResponse.json({ error: e.message }, { status: e.status });
     }
     return NextResponse.json({ error: "Failed to send test message" }, { status: 500 });
   }

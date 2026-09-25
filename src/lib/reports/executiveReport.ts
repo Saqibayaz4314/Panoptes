@@ -219,9 +219,7 @@ function esc(s: string | number | null | undefined): string {
     .replace(/'/g, "&apos;");
 }
 
-function usd(n: number): string {
-  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+
 
 export function buildExecutiveXmlSpreadsheet(report: ExecutiveReport): string {
   const gen = report.generatedAt.toISOString();

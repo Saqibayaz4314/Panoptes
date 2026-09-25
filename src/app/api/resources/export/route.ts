@@ -29,7 +29,6 @@ import Resource, {
   RESOURCE_TYPES,
   type ResourceDoc,
 } from "@/models/Resource";
-import { escapeRegExp } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 

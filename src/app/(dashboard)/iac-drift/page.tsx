@@ -16,10 +16,7 @@
 
 import * as React from "react";
 import {
-  AlertTriangle,
   Check,
-  ChevronDown,
-  ChevronRight,
   Download,
   FileJson,
   GitCompareArrows,

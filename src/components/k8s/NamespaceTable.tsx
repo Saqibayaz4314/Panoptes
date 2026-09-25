@@ -14,7 +14,6 @@ import { Loader2, RefreshCw, LayoutGrid } from "lucide-react";
 import {
   apiGet,
   type K8sClusterItem,
-  type K8sNamespaceItem,
   type K8sNamespacesResponse,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";

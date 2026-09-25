@@ -484,7 +484,8 @@ class MockK8sProvider implements K8sProvider {
     return deployments;
   }
 
-  async scaleDeployment(_namespace: string, _name: string, _replicas: number): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async scaleDeployment(namespace: string, name: string, replicas: number): Promise<void> {
     await this.simulateLatency();
     // Mock: scale is a no-op — the next listDeployments returns fresh seeded values.
   }

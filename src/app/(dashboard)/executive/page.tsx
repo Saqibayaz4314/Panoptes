@@ -26,7 +26,6 @@ import {
   Lightbulb,
   Minus,
   Shield,
-  TrendingDown,
   TrendingUp,
   Zap,
 } from "lucide-react";

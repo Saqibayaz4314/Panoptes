@@ -1276,10 +1276,7 @@ function PendingInviteRow({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => {
-            navigator.clipboard.writeText(window.location.origin + invite.inviteLink);
-            toast.success("Invite link copied to clipboard");
-          }}
+          onClick={() => void copyLink()}
           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface-hover hover:text-foreground"
           title="Copy manual invite link"
         >

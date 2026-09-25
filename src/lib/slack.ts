@@ -4,7 +4,7 @@ import { connectDB } from "./db";
 /**
  * Sends a raw text message to a Slack Webhook URL.
  */
-async function sendToWebhook(webhookUrl: string, payload: any) {
+async function sendToWebhook(webhookUrl: string, payload: Record<string, unknown>) {
   const response = await fetch(webhookUrl, {
     method: "POST",
     headers: {

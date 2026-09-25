@@ -8,7 +8,7 @@
  */
 
 import * as React from "react";
-import { Layers, Minus, Plus, RefreshCw, Loader2, ChevronUp } from "lucide-react";
+import { Layers, Minus, RefreshCw, Loader2, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import { apiGet, apiPostJSON } from "@/lib/api";
 import { Button } from "@/components/ui/button";

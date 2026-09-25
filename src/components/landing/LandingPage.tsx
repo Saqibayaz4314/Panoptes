@@ -10,7 +10,6 @@ import {
 import { cn } from "@/lib/utils";
 import ProviderIcon from "@/components/ProviderIcon";
 import Logo from "@/components/Logo";
-import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface LandingPageProps { isAuthenticated?: boolean; userName?: string; }
 

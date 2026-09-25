@@ -184,7 +184,7 @@ export default function WebhooksSection({ canWrite }: { canWrite: boolean }) {
             <DialogHeader>
               <DialogTitle>Add Webhook</DialogTitle>
               <DialogDescription>
-                We'll send a POST request to this URL whenever an event occurs.
+                We&apos;ll send a POST request to this URL whenever an event occurs.
               </DialogDescription>
             </DialogHeader>
             <div className="py-4">

@@ -16,7 +16,7 @@
  *
  * Security:
  *   - Stripe-Signature header verified (HMAC-SHA256 with 5-minute tolerance).
- *   - Raw body required — Next.js body parsing DISABLED via config.
+ *   - Raw body required — read via req.text() (App Router reads raw body natively).
  *   - Organization isolation: stripeCustomerId matched to org.
  *   - No secrets in error responses.
  *   - All operations are idempotent (lastStripeEventId guard).
@@ -30,9 +30,8 @@ import { connectDB } from "@/lib/db";
 import Subscription from "@/models/Subscription";
 import type { PlanTier, SubscriptionStatus } from "@/lib/billing/entitlements";
 
-export const config = {
-  api: { bodyParser: false },
-};
+// App Router: raw body is read via req.text() — no bodyParser config needed.
+export const dynamic = "force-dynamic";
 
 // ---------------------------------------------------------------------------
 // Stripe price ID → plan tier mapping

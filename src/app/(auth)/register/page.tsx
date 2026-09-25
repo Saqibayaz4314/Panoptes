@@ -20,7 +20,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { AlertCircle, Building2, Cloud, Eye, EyeOff, KeyRound, Loader2, Mail, ShieldCheck, User as UserIcon, Users } from "lucide-react";
+import { Loader2, Users } from "lucide-react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

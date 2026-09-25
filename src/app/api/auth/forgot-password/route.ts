@@ -14,7 +14,7 @@ import { createHash, randomBytes } from "crypto";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { rateLimit } from "@/lib/rateLimit";
-import { clientIp, crossOriginGuard, JSON_BODY_LIMIT, readJsonBody, toHttpErrorResponse } from "@/lib/http";
+import { crossOriginGuard, JSON_BODY_LIMIT, readJsonBody, toHttpErrorResponse } from "@/lib/http";
 import { sendNotificationEmail } from "@/lib/notify/email";
 import { passwordResetEmail } from "@/lib/notify/emailTemplates";
 import User from "@/models/User";
@@ -69,9 +69,6 @@ export async function POST(req: NextRequest) {
       user.resetTokenExpiry = new Date(Date.now() + TOKEN_TTL_MS);
       user.resetTokenUsed = false;
       await user.save();
-
-      const appUrl = process.env.NEXTAUTH_URL ?? "http://localhost:3000";
-      const resetUrl = `${appUrl}/reset-password?token=${rawToken}&email=${encodeURIComponent(email)}`;
 
       // Best-effort email — delivers responsive HTML + plain text fallback (never throws)
       await sendNotificationEmail(

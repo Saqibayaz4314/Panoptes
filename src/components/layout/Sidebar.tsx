@@ -8,7 +8,6 @@ import {
   Bell,
   Boxes,
   ClipboardList,
-  Cloud,
   CreditCard,
   DollarSign,
   GitCompareArrows,

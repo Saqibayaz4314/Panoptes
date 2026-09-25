@@ -2,10 +2,10 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Cloud, ChevronRight, Globe, TrendingDown, GitCompareArrows,
-  ShieldCheck, Boxes, Bot, Check, BookOpen, Zap, Lock,
-  AlertTriangle, Users, Settings, Menu, X, ChevronDown,
-  ArrowRight, Search, Play, FileSpreadsheet, Bell, Key,
+  Cloud, Globe, TrendingDown, GitCompareArrows,
+  ShieldCheck, Boxes, Bot, BookOpen, Zap,
+  AlertTriangle, Users, Settings, Menu, X,
+  ArrowRight, Search, FileSpreadsheet, Bell,
   Activity, BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -299,7 +299,7 @@ export default function DocsClient() {
             <Para>
               The Inventory page shows every resource across all connected accounts in a single, searchable list. Resources are synced automatically every 30 minutes, or you can trigger a manual sync anytime.
             </Para>
-            <H3>What's included</H3>
+            <H3>What&apos;s included</H3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {[
                 { p: "aws" as const, label: "EC2, RDS, S3, Lambda, ELB, EBS" },
@@ -322,7 +322,7 @@ export default function DocsClient() {
           {/* FINOPS */}
           <Section id="finops" icon={TrendingDown} color="#F0B429" title="FinOps & Cost Optimization">
             <Para>
-              Panoptes's FinOps engine automatically scans your cloud accounts for waste and generates actionable recommendations. No manual configuration required — it runs on every sync.
+              Panoptes&apos;s FinOps engine automatically scans your cloud accounts for waste and generates actionable recommendations. No manual configuration required — it runs on every sync.
             </Para>
             <H3>Types of recommendations</H3>
             <div className="space-y-3">
@@ -343,7 +343,7 @@ export default function DocsClient() {
           {/* DRIFT */}
           <Section id="drift" icon={GitCompareArrows} color="#38BDF8" title="IaC Drift Detection">
             <Para>
-              Upload your Terraform <code className="rounded bg-white/[0.06] px-1 text-[#2DD4BF]">.tfstate</code> files and Panoptes continuously compares your declared infrastructure against what's actually running in your cloud accounts.
+              Upload your Terraform <code className="rounded bg-white/[0.06] px-1 text-[#2DD4BF]">.tfstate</code> files and Panoptes continuously compares your declared infrastructure against what&apos;s actually running in your cloud accounts.
             </Para>
             <H3>How to upload a state file</H3>
             <div className="space-y-3">
@@ -428,7 +428,7 @@ export default function DocsClient() {
             <H3>Budget alerts</H3>
             <Para>Set a monthly spend threshold (e.g. $2,500/month). When your total cloud bill crosses that amount, you get an in-dashboard alert. You can set separate thresholds per provider.</Para>
             <H3>Anomaly detection</H3>
-            <Para>Panoptes compares your current month's spend against the previous 3 months. If any service spikes more than 30% above its baseline, an anomaly finding is created automatically — no configuration needed.</Para>
+            <Para>Panoptes compares your current month&apos;s spend against the previous 3 months. If any service spikes more than 30% above its baseline, an anomaly finding is created automatically — no configuration needed.</Para>
           </Section>
 
           {/* TEAM */}

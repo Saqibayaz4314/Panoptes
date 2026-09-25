@@ -9,15 +9,16 @@ const createSchema = z.object({
   channelName: z.string().optional(),
 });
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     const session = await requireSession();
     await connectDB();
     const integrations = await SlackIntegration.find({ organizationId: session.organizationId }).sort({ createdAt: -1 }).lean();
     return NextResponse.json({ integrations });
-  } catch (error: any) {
-    if (error.status) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error !== null && "status" in error) {
+      const e = error as { status: number; message: string };
+      return NextResponse.json({ error: e.message }, { status: e.status });
     }
     return NextResponse.json({ error: "Failed to fetch Slack integrations" }, { status: 500 });
   }
@@ -37,12 +38,13 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ integration }, { status: 201 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
     }
-    if (error.status) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+    if (typeof error === "object" && error !== null && "status" in error) {
+      const e = error as { status: number; message: string };
+      return NextResponse.json({ error: e.message }, { status: e.status });
     }
     return NextResponse.json({ error: "Failed to create Slack integration" }, { status: 500 });
   }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Home, BookOpen, Server, Database, DollarSign, ShieldAlert, Bell } from "lucide-react";
+import { Home, BookOpen, Server, Database, DollarSign, ShieldAlert, Bell } from "lucide-react";
 import Logo from "@/components/Logo";
 
 export const metadata = {

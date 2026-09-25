@@ -18,9 +18,10 @@ export async function DELETE(
       return NextResponse.json({ error: "Integration not found" }, { status: 404 });
     }
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    if (error.status) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error !== null && "status" in error) {
+      const e = error as { status: number; message: string };
+      return NextResponse.json({ error: e.message }, { status: e.status });
     }
     return NextResponse.json({ error: "Failed to delete Slack integration" }, { status: 500 });
   }

@@ -46,7 +46,9 @@ export function isValidTransition(
  */
 export function canApprove(
   actorRole: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   actorId: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   requestedBy: string
 ): boolean {
   if (actorRole === "admin") return true;
@@ -56,7 +58,9 @@ export function canApprove(
 
 export function canReject(
   actorRole: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   actorId: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   requestedBy: string
 ): boolean {
   if (actorRole === "admin") return true;

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, AlertTriangle, XCircle, Clock, Database, Server, Activity } from "lucide-react";
+import { ArrowLeft, CheckCircle2, AlertTriangle, XCircle, Clock, Database, Server } from "lucide-react";
 import Logo from "@/components/Logo";
 import SkeletonLoader from "@/components/SkeletonLoader";
 

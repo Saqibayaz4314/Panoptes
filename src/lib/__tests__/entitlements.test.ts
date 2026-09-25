@@ -19,7 +19,6 @@ import {
   checkFeatureAccess,
   getEffectiveTier,
   PLAN_TIERS,
-  type PlanTier,
   type FeatureKey,
 } from "@/lib/billing/entitlements";
 

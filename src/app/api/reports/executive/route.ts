@@ -47,7 +47,6 @@ export async function GET() {
     const now = new Date();
     const currentMonthStart = monthStartAgo(0, now);
     const previousMonthStart = monthStartAgo(1, now);
-    const twoMonthsAgoStart = monthStartAgo(2, now);
 
     const [
       currentSpendAgg,
