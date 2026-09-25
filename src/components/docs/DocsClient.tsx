@@ -6,7 +6,7 @@ import {
   ShieldCheck, Boxes, Bot, BookOpen, Zap,
   AlertTriangle, Users, Settings, Menu, X,
   ArrowRight, Search, FileSpreadsheet, Bell,
-  Activity, BarChart3,
+  Activity, BarChart3, Clock, PieChart, Download, CheckCircle2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ProviderIcon from "@/components/ProviderIcon";
@@ -24,6 +24,7 @@ const NAV = [
     group: "Core Features",
     items: [
       { id: "inventory", label: "Cloud Inventory", icon: Globe },
+      { id: "billing", label: "Billing & Forecasts", icon: PieChart },
       { id: "finops", label: "FinOps & Cost Optimization", icon: TrendingDown },
       { id: "drift", label: "IaC Drift Detection", icon: GitCompareArrows },
       { id: "security", label: "Security Scanning", icon: ShieldCheck },
@@ -35,6 +36,7 @@ const NAV = [
     group: "Management",
     items: [
       { id: "alerts", label: "Alerts & Anomalies", icon: Bell },
+      { id: "reports", label: "Reports & Automation", icon: Clock },
       { id: "team", label: "Team & Roles", icon: Users },
       { id: "settings", label: "Settings & Security", icon: Settings },
     ],
@@ -319,6 +321,19 @@ export default function DocsClient() {
             <Para>Click the sync icon next to any cloud account in Settings → Cloud Accounts to trigger an immediate refresh. Per-account syncs take 10–30 seconds.</Para>
           </Section>
 
+          {/* BILLING */}
+          <Section id="billing" icon={PieChart} color="#A78BFA" title="Billing & Forecasts">
+            <Para>
+              Track your cloud spend across AWS, GCP, and Azure in a unified dashboard. Panoptes breaks down costs by service, region, and custom tags.
+            </Para>
+            <H3>Cost by Service & Trends</H3>
+            <Para>View your daily and monthly spend trends. The dashboard automatically categorizes costs (Compute, Storage, Database, Networking) so you can easily spot where your money is going.</Para>
+            <H3>Predictive Forecasting</H3>
+            <Para>Panoptes uses historical spend data to forecast your end-of-month bill, helping you avoid budget overruns before they happen.</Para>
+            <H3>Exporting Data</H3>
+            <Para>Almost all tables in Panoptes (including Billing, Resources, and Optimization) feature an "Export to Excel/CSV" button. This generates a structured, VIP-styled XML Spreadsheet ready for financial reporting.</Para>
+          </Section>
+
           {/* FINOPS */}
           <Section id="finops" icon={TrendingDown} color="#F0B429" title="FinOps & Cost Optimization">
             <Para>
@@ -392,9 +407,11 @@ export default function DocsClient() {
               <StepCard n="2" title="Paste your kubeconfig" desc="Paste the kubeconfig YAML for the cluster. Panoptes validates the format and tests the connection before saving." />
               <StepCard n="3" title="Browse pods and nodes" desc="Go to the Kubernetes page to see all pods, node pressure metrics, and deployment status in real time." />
             </div>
-            <H3>Pod logs</H3>
-            <Para>Click any pod in the Kubernetes view to tail its last 100 lines of logs directly in the browser. No kubectl required.</Para>
-            <Callout type="note">Panoptes uses read-only Kubernetes RBAC. It cannot exec into pods, apply changes, or delete workloads.</Callout>
+            <H3>Live Metrics (CPU & RAM)</H3>
+            <Para>Panoptes integrates natively with your cluster's Metrics Server. You can monitor live CPU and Memory (RAM) utilization for every Node and Pod. If a node crosses 80% utilization, Panoptes flags it with a capacity warning.</Para>
+            <H3>Pod logs & Scaling</H3>
+            <Para>Click any pod in the Kubernetes view to tail its last 100 lines of logs directly in the browser. You can also easily Scale Up or Scale Down your Deployment replicas directly from the dashboard.</Para>
+            <Callout type="note">Panoptes requires proper RBAC permissions in your kubeconfig to read metrics and scale deployments. However, it cannot exec into pods or delete core cluster workloads.</Callout>
           </Section>
 
           {/* AI COPILOT */}
@@ -431,6 +448,15 @@ export default function DocsClient() {
             <Para>Panoptes compares your current month&apos;s spend against the previous 3 months. If any service spikes more than 30% above its baseline, an anomaly finding is created automatically — no configuration needed.</Para>
             <H3>Slack & Webhook Integrations</H3>
             <Para>Receive instant notifications for high severity security drift, cost anomalies, or manual action requests. Navigate to Settings → Notifications to configure custom Slack channels or arbitrary JSON webhooks.</Para>
+          </Section>
+
+          {/* REPORTS */}
+          <Section id="reports" icon={Clock} color="#38BDF8" title="Reports & Automation">
+            <Para>Panoptes allows you to automate repetitive tasks and generate high-level summaries for stakeholders.</Para>
+            <H3>Executive Reports</H3>
+            <Para>Generate a comprehensive, board-ready executive summary encompassing your global cloud spend, security posture, and infrastructure drift. These reports can be exported to styled Excel files for offline review.</Para>
+            <H3>Scheduled Jobs</H3>
+            <Para>Configure recurring cron schedules to automatically trigger cloud account syncs, Kubernetes metric pulls, or security scans during off-peak hours.</Para>
           </Section>
 
           {/* TEAM */}

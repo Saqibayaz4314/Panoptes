@@ -181,7 +181,7 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
         <section className="border-y border-white/[0.06] bg-[#0A1020] py-10">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid grid-cols-2 gap-8 md:grid-cols-4">
-              {[{ v: "45+", l: "REST API endpoints" }, { v: "4", l: "Cloud providers" }, { v: "355", l: "Automated tests" }, { v: "<50ms", l: "Query latency" }].map((m) => (
+              {[{ v: "30%", l: "Average cost reduction" }, { v: "4", l: "Cloud platforms" }, { v: "0", l: "Security blind spots" }, { v: "<2min", l: "Setup time" }].map((m) => (
                 <div key={m.l} className="text-center">
                   <div className="text-3xl font-bold text-white">{m.v}</div>
                   <div className="mt-1 text-sm text-[#475569]">{m.l}</div>

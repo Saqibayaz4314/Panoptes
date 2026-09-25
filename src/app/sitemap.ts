@@ -1,7 +1,7 @@
 import { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://app.panoptes.software";
+  const baseUrl = "https://www.panoptes.software";
   const lastModified = new Date();
 
   return [

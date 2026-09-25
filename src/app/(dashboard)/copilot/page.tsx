@@ -40,8 +40,9 @@ interface Message {
 }
 
 interface HistoryItem {
-  _id: string;
-  query: string;
+  id: string;
+  question: string;
+  answerPreview: string;
   createdAt: string;
 }
 
@@ -80,8 +81,8 @@ export default function CopilotPage() {
 
   // Load query history
   React.useEffect(() => {
-    apiGet<{ history: HistoryItem[] }>("/api/ai/history")
-      .then((d) => setHistory(d.history ?? []))
+    apiGet<{ entries: HistoryItem[] }>("/api/ai/history")
+      .then((d) => setHistory(d.entries ?? []))
       .catch(() => {});
   }, [messages]); // refresh after each message
 
@@ -222,11 +223,11 @@ export default function CopilotPage() {
             ) : (
               history.map((h) => (
                 <button
-                  key={h._id}
-                  onClick={() => sendMessage(h.query)}
+                  key={h.id}
+                  onClick={() => sendMessage(h.question)}
                   className="w-full rounded-md px-3 py-2 text-left text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground transition-colors line-clamp-2"
                 >
-                  {h.query}
+                  {h.question}
                 </button>
               ))
             )}
