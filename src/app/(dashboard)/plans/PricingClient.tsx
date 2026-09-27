@@ -35,7 +35,7 @@ const PLANS = [
     id: "pro" as const,
     name: "Pro",
     icon: Sparkles,
-    price: "$49",
+    price: "$29",
     period: "per month",
     description: "For growing teams that need full visibility and automation across their cloud.",
     color: "border-accent-primary ring-2 ring-accent-primary/30",

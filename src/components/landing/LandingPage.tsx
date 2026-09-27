@@ -31,7 +31,6 @@ const FEATURES = [
 
 export default function LandingPage({ isAuthenticated = false, userName }: LandingPageProps) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const [annual, setAnnual] = React.useState(true);
   const [tab, setTab] = React.useState<"curl"|"ts"|"tf">("curl");
   const [copied, setCopied] = React.useState(false);
   const [faq, setFaq] = React.useState<number|null>(null);
@@ -191,17 +190,6 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
           </div>
         </section>
 
-        <section className="border-b border-white/[0.06] py-10">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <p className="text-center text-xs font-medium uppercase tracking-widest text-[#475569]">Trusted by engineering teams at</p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-10 gap-y-3">
-              {["Stripe", "Vercel", "Linear", "Notion", "Figma", "Retool", "Supabase", "PlanetScale"].map((l) => (
-                <span key={l} className="text-sm font-semibold text-[#2E3A50]">{l}</span>
-              ))}
-            </div>
-          </div>
-        </section>
-
         <section id="features" className="scroll-mt-20 py-24">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-2xl text-center">
@@ -271,30 +259,6 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
           </div>
         </section>
 
-        <section className="border-y border-white/[0.06] bg-[#0A1020] py-20">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <h2 className="text-center text-3xl font-bold tracking-tight text-white">Loved by platform engineers</h2>
-            <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-3">
-              {[
-                { q: "Panoptes replaced three separate vendor dashboards. Cloud review went from 3 hours to 20 minutes.", a: "Sarah Chen", r: "Platform Engineering Lead · Series B SaaS", i: "SC", c: "#2DD4BF" },
-                { q: "The IaC drift detection caught a misconfigured security group before prod. That alone was worth the subscription.", a: "Marcus Thompson", r: "Senior DevOps Engineer · FinTech startup", i: "MT", c: "#4285F4" },
-                { q: "The Excel FinOps reports go straight to our CFO. Professional formatting, color-coded severity.", a: "Priya Nair", r: "FinOps Manager · E-commerce scale-up", i: "PN", c: "#F0B429" },
-              ].map((t) => (
-                <div key={t.a} className="flex flex-col gap-5 rounded-xl border border-white/[0.06] bg-[#0D1525] p-6">
-                  <p className="text-sm leading-relaxed text-[#94A3B8]">&ldquo;{t.q}&rdquo;</p>
-                  <div className="flex items-center gap-3 border-t border-white/[0.06] pt-4">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: t.c + "20", border: `1px solid ${t.c}30` }}>{t.i}</div>
-                    <div>
-                      <div className="text-sm font-semibold text-white">{t.a}</div>
-                      <div className="text-[11px] text-[#475569]">{t.r}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
         <section id="docs" className="scroll-mt-20 py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
@@ -344,17 +308,11 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
             <div className="mx-auto max-w-xl text-center">
               <span className="text-xs font-semibold uppercase tracking-widest text-[#2DD4BF]">Transparent Pricing</span>
               <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">Simple, predictable plans</h2>
-              <div className="mt-6 inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#0D1525] p-1">
-                <button type="button" onClick={() => setAnnual(false)} className={cn("rounded-full px-4 py-1.5 text-xs font-medium transition-colors", !annual ? "bg-white text-[#060A14]" : "text-[#475569] hover:text-white")}>Monthly</button>
-                <button type="button" onClick={() => setAnnual(true)} className={cn("flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors", annual ? "bg-white text-[#060A14]" : "text-[#475569] hover:text-white")}>
-                  Annual <span className="rounded-full bg-[#34D399]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#34D399]">-20%</span>
-                </button>
-              </div>
             </div>
             <div className="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-3">
               {[
                 { name: "Free", price: "$0", period: "/mo forever", desc: "Perfect for solo developers and small projects exploring cloud management.", cta: "Get started free", href: "/register", highlight: false, features: ["Up to 2 cloud accounts", "50 resources tracked", "Basic security scanning", "7-day audit log retention", "Community support"] },
-                { name: "Pro", price: `$${annual ? "39" : "49"}`, period: "/mo", desc: "For growing teams that need full visibility and automation across their cloud.", cta: "Start 14-day free trial", href: "/register", highlight: true, features: ["Unlimited cloud accounts", "Unlimited resources", "Advanced security & IaC drift", "AI Copilot (unlimited queries)", "Slack + Webhook notifications", "90-day audit log retention", "Priority email support", "Team collaboration (up to 10 seats)"] },
+                { name: "Pro", price: "$29", period: "/mo", desc: "For growing teams that need full visibility and automation across their cloud.", cta: "Start 14-day free trial", href: "/register", highlight: true, features: ["Unlimited cloud accounts", "Unlimited resources", "Advanced security & IaC drift", "AI Copilot (unlimited queries)", "Slack + Webhook notifications", "90-day audit log retention", "Priority email support", "Team collaboration (up to 10 seats)"] },
                 { name: "Enterprise", price: "Custom", period: "/mo", desc: "Tailored solutions for large organizations with advanced security and compliance needs.", cta: "Contact Sales", href: "mailto:panoptes.cloud@gmail.com", highlight: false, features: ["Everything in Pro", "SSO / SAML 2.0", "Custom data retention", "Dedicated SLA & uptime guarantee", "On-prem deployment option", "Advanced RBAC & audit controls", "Unlimited team seats", "24/7 dedicated support"] },
               ].map((plan) => (
                 <div key={plan.name} className={cn("relative flex flex-col rounded-2xl p-8", plan.highlight ? "border border-[#2DD4BF]/30 bg-[#0D1525] ring-1 ring-[#2DD4BF]/10" : "border border-white/[0.08] bg-[#0D1525]")}>
