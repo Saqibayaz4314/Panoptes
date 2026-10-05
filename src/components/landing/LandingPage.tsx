@@ -56,6 +56,7 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
           <Link href="/" className="flex items-center gap-2.5">
             <Logo className="w-8 h-8 rounded-lg shadow-sm" />
             <span className="text-[15px] font-semibold tracking-tight text-white">Panoptes</span>
+            <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">Beta</span>
           </Link>
           <nav className="hidden items-center gap-6 md:flex">
             {NAV.map((l) => <Link key={l.label} href={l.href} className="text-[13px] font-medium text-[#94A3B8] hover:text-white">{l.label}</Link>)}
@@ -88,6 +89,9 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
       </header>
 
       <main>
+        <p className="border-b border-amber-400/20 bg-amber-400/10 px-4 py-3 text-center text-sm leading-relaxed text-amber-100">
+          Panoptes is in beta. Features are still being validated and may change. Cloud coverage and workflows have known limitations.
+        </p>
         <section className="pb-20 pt-20 sm:pt-28">
 
           <div className="relative mx-auto max-w-4xl px-4 text-center sm:px-6">

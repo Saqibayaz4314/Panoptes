@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { Analytics } from "@vercel/analytics/react";
+import BetaBadge from "@/components/BetaBadge";
 import "./globals.css";
 
 const displayFont = Space_Grotesk({
@@ -28,8 +29,8 @@ const monoFont = JetBrains_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: {
-    default: "Panoptes",
-    template: "%s | Panoptes",
+    default: "Panoptes Beta",
+    template: "%s | Panoptes Beta",
   },
   applicationName: "Panoptes",
   authors: [{ name: "Panoptes Software", url: "https://panoptes.software" }],
@@ -71,6 +72,7 @@ export default function RootLayout({
       >
         <ThemeProvider nonce={nonce}>
           {children}
+          <BetaBadge />
           <Toaster position="bottom-right" richColors />
           <Analytics />
         </ThemeProvider>
