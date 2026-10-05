@@ -13,6 +13,10 @@
 /.next/
 /out/
 
+MISSING_AND_INCOMPLETE_FEATURES.md
+Redemtion_plan.md
+Report.md
+
 # production
 /build
 
