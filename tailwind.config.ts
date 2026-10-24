@@ -197,6 +197,15 @@ const config: Config = {
   			popover: 'var(--shadow-popover)',
   			modal: 'var(--shadow-modal)'
   		},
+  		keyframes: {
+  			'float-slow': {
+  				'0%, 100%': { transform: 'translate(0, 0) scale(1)' },
+  				'50%': { transform: 'translate(24px, -28px) scale(1.04)' }
+  			}
+  		},
+  		animation: {
+  			'float-slow': 'float-slow 16s ease-in-out infinite'
+  		},
   		fontFamily: {
   			/* Legacy aliases: display/serif utilities resolve to Inter so no
   			   serif or display face can render anywhere (spec §3.2). */

@@ -6,15 +6,13 @@
  *
  *  - Per-provider credential fields matching the server's expected shapes.
  *  - Short inline setup instructions for each provider.
- *  - Optional "demo data" mode (isMock=true, no credentials) shown when the
- *    deployment allows mock accounts (ALLOW_MOCK_ACCOUNTS=true).
  *  - Server errors (e.g. failed connection test) render inline.
  *  - On success: toast + optional one-click "Sync now" follow-up.
  */
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Cloud, FlaskConical, Info, Loader2 } from "lucide-react";
+import { Cloud, Info, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -138,8 +136,6 @@ export interface ConnectCloudAccountModalProps {
   mode?: "create" | "reauth";
   /** Required when mode is "reauth". */
   account?: ReauthTarget;
-  /** Offer demo mode (server-side ALLOW_MOCK_ACCOUNTS). */
-  allowMock?: boolean;
   /** Called after a successful connect/re-auth so the parent can refresh. */
   onSuccess?: () => void;
 }
@@ -149,7 +145,6 @@ export default function ConnectCloudAccountModal({
   onOpenChange,
   mode = "create",
   account,
-  allowMock = false,
   onSuccess,
 }: ConnectCloudAccountModalProps) {
   const isReauth = mode === "reauth";
@@ -158,7 +153,6 @@ export default function ConnectCloudAccountModal({
   );
   const [label, setLabel] = React.useState("");
   const [region, setRegion] = React.useState("");
-  const [demoMode, setDemoMode] = React.useState(false);
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [fieldError, setFieldError] = React.useState<string | null>(null);
   const [serverError, setServerError] = React.useState<string | null>(null);
@@ -171,7 +165,6 @@ export default function ConnectCloudAccountModal({
       setProvider(account?.provider ?? "aws");
       setLabel("");
       setRegion("");
-      setDemoMode(false);
       setValues({});
       setFieldError(null);
       setServerError(null);
@@ -179,8 +172,6 @@ export default function ConnectCloudAccountModal({
       setSubmitting(false);
     }
   }, [open, account]);
-
-  const showDemoToggle = allowMock && !isReauth;
 
   function setField(key: string, value: string) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -233,16 +224,13 @@ export default function ConnectCloudAccountModal({
     setServerDetails([]);
     setFieldError(null);
 
-    if (!isReauth && !demoMode && !label.trim()) {
+    if (!isReauth && !label.trim()) {
       setFieldError("Give this connection a label so you can recognise it later.");
       return;
     }
 
-    let credentials: Record<string, unknown> | null = null;
-    if (!demoMode) {
-      credentials = buildCredentials();
-      if (!credentials) return;
-    }
+    const credentials = buildCredentials();
+    if (!credentials) return;
 
     setSubmitting(true);
     try {
@@ -270,8 +258,7 @@ export default function ConnectCloudAccountModal({
           provider,
           label: label.trim(),
           region: region.trim() || undefined,
-          isMock: demoMode,
-          credentials: demoMode ? undefined : credentials,
+          credentials,
         }),
       });
       const body = await res.json().catch(() => null);
@@ -286,9 +273,7 @@ export default function ConnectCloudAccountModal({
 
       if (createdId) {
         toast.success(`${label.trim()} connected`, {
-          description: demoMode
-            ? "Demo data is ready — sync now to populate the dashboard."
-            : "Credentials verified and stored encrypted.",
+          description: "Credentials verified and stored encrypted.",
           action: {
             label: "Sync now",
             onClick: () => void triggerSync(createdId, label.trim()),
@@ -376,42 +361,6 @@ export default function ConnectCloudAccountModal({
             </p>
           )}
 
-          {/* Demo mode — only when the deployment allows mock accounts. */}
-          {showDemoToggle ? (
-            <div
-              className={cn(
-                "rounded-md border px-3 py-2.5 transition-colors",
-                demoMode
-                  ? "border-accent-primary/40 bg-accent-primary/10"
-                  : "border-dashed border-border bg-surface/50"
-              )}
-            >
-              <label className="flex cursor-pointer items-start gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={demoMode}
-                  onChange={(e) => {
-                    setDemoMode(e.target.checked);
-                    setFieldError(null);
-                    setServerError(null);
-                    setServerDetails([]);
-                  }}
-                  className="mt-0.5 h-4 w-4 accent-[var(--accent-primary)]"
-                />
-                <span>
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                    <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 text-accent-primary" />
-                    Use demo data
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    Skip credentials entirely — Panoptes seeds realistic mock
-                    resources and costs for this account.
-                  </span>
-                </span>
-              </label>
-            </div>
-          ) : null}
-
           {/* Label + default region */}
           {!isReauth ? (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -424,7 +373,7 @@ export default function ConnectCloudAccountModal({
                     setLabel(e.target.value);
                     setFieldError(null);
                   }}
-                  placeholder={demoMode ? "Demo sandbox" : "e.g. AWS Production"}
+                  placeholder="e.g. AWS Production"
                   disabled={submitting}
                 />
               </div>
@@ -443,9 +392,8 @@ export default function ConnectCloudAccountModal({
             </div>
           ) : null}
 
-          {/* Credentials — hidden entirely in demo mode. */}
-          {!demoMode ? (
-            <div className="space-y-3">
+          {/* Credentials */}
+          <div className="space-y-3">
               <div className="flex items-start gap-2 rounded-md border border-border bg-surface px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
                 <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-primary" />
                 <p>{PROVIDER_INSTRUCTIONS[provider]}</p>
@@ -516,8 +464,7 @@ export default function ConnectCloudAccountModal({
                   ))}
                 </div>
               )}
-            </div>
-          ) : null}
+          </div>
 
           {/* Inline errors: client validation first, then server responses. */}
           {fieldError ? (
@@ -559,12 +506,10 @@ export default function ConnectCloudAccountModal({
               {submitting ? (
                 <>
                   <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                  {demoMode ? "Setting up…" : "Verifying…"}
+                  Verifying…
                 </>
               ) : isReauth ? (
                 "Save credentials"
-              ) : demoMode ? (
-                "Create demo account"
               ) : (
                 "Connect account"
               )}

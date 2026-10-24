@@ -165,6 +165,16 @@ export async function POST(req: NextRequest) {
 
     const { name, provider, isMock, kubeconfig } = parsed.data;
 
+    // Mock/demo clusters are not offered in the product — the seed script is
+    // the only supported way to create demo data. Gate the API path so a
+    // direct request can't bypass the removed UI option.
+    if (isMock && process.env.ALLOW_MOCK_ACCOUNTS !== "true") {
+      return NextResponse.json(
+        { error: "Demo clusters are not enabled on this deployment." },
+        { status: 403 }
+      );
+    }
+
     let encryptedKubeconfig: string | undefined;
 
     if (isMock) {

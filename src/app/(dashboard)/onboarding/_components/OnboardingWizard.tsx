@@ -7,7 +7,6 @@
  * Every provider step is skippable, shows step-by-step instructions on
  * obtaining read-only credentials, validates + encrypts via the existing
  * POST /api/cloud-accounts endpoint, and renders connection errors inline.
- * A prominent "Use demo data instead" shortcut seeds three mock accounts.
  */
 
 import * as React from "react";
@@ -18,7 +17,6 @@ import {
   ArrowRight,
   Check,
   ChevronLeft,
-  FlaskConical,
   Loader2,
   Lock,
   SkipForward,
@@ -190,7 +188,6 @@ async function createAccount(payload: {
   provider: ProviderKey;
   label: string;
   region?: string;
-  isMock?: boolean;
   credentials?: Record<string, unknown>;
 }): Promise<CreateAccountResult> {
   const res = await fetch("/api/cloud-accounts", {
@@ -234,13 +231,9 @@ async function triggerSync(accountId: string, label: string): Promise<void> {
 
 export interface OnboardingWizardProps {
   userName: string;
-  allowMock: boolean;
 }
 
-export default function OnboardingWizard({
-  userName,
-  allowMock,
-}: OnboardingWizardProps) {
+export default function OnboardingWizard({ userName }: OnboardingWizardProps) {
   const router = useRouter();
 
   const [step, setStep] = React.useState<"select" | ProviderKey | "finish">("select");
@@ -266,7 +259,6 @@ export default function OnboardingWizard({
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [serverDetails, setServerDetails] = React.useState<string[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
-  const [demoLoading, setDemoLoading] = React.useState(false);
 
   const connectedCount = PROVIDERS.filter(
     (p) => statuses[p] === "connected"
@@ -356,34 +348,6 @@ export default function OnboardingWizard({
     }
   }
 
-  /** One-click demo path: three mock accounts, synced, then home. */
-  async function createDemoAccounts() {
-    setDemoLoading(true);
-    setServerError(null);
-    setServerDetails([]);
-    try {
-      const created: { id: string; label: string }[] = [];
-      for (const provider of PROVIDERS) {
-        const label = `Demo ${PROVIDER_META[provider].name}`;
-        const { id } = await createAccount({ provider, label, isMock: true });
-        created.push({ id, label });
-      }
-      toast.success("Demo workspace ready", {
-        description: "Three mock accounts created — syncing resources now.",
-      });
-      await Promise.all(
-        created.map(({ id, label }) => triggerSync(id, label))
-      );
-      router.push("/");
-    } catch (err) {
-      const e = err as Error & { details?: string[] };
-      setServerError(e.message ?? "Could not create demo accounts.");
-      setServerDetails(e.details ?? []);
-    } finally {
-      setDemoLoading(false);
-    }
-  }
-
   function handleGcpFileUpload(file: File) {
     const reader = new FileReader();
     reader.onload = () => {
@@ -440,40 +404,6 @@ export default function OnboardingWizard({
           <span className="text-xs font-medium text-foreground">Finish</span>
         </li>
       </ol>
-
-      {/* Demo shortcut — prominent on step 1 ---------------------------------- */}
-      {allowMock && step === "select" ? (
-        <div className="mb-6 flex flex-col gap-3 rounded-lg border border-accent-primary/30 bg-accent-primary/5 px-4 py-4 sm:flex-row sm:items-center">
-          <div className="flex-1">
-            <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-              <FlaskConical aria-hidden="true" className="h-4 w-4 text-accent-primary" />
-              Just exploring?
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Skip credentials entirely — we&apos;ll create three mock accounts
-              with realistic resources and spend so you can tour the dashboard.
-            </p>
-          </div>
-          <Button
-            type="button"
-            onClick={() => void createDemoAccounts()}
-            disabled={demoLoading || submitting}
-            className="shrink-0 bg-primary text-primary-foreground hover:bg-primary-hover"
-          >
-            {demoLoading ? (
-              <>
-                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                Setting up…
-              </>
-            ) : (
-              <>
-                Use demo data instead
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
-              </>
-            )}
-          </Button>
-        </div>
-      ) : null}
 
       {/* Provider steps -------------------------------------------------------- */}
       {step === "select" ? (

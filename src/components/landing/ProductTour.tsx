@@ -93,6 +93,7 @@ export default function ProductTour({ className }: { className?: string }) {
         tabIndex={0}
         className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
+        <div key={current.id} className="animate-in fade-in slide-in-from-bottom-1 duration-500 motion-reduce:animate-none">
         {(["light", "dark"] as const).map((theme) => (
           <Image
             key={`${current.id}-${theme}`}
@@ -106,6 +107,7 @@ export default function ProductTour({ className }: { className?: string }) {
             className={cn("h-auto w-full min-w-[720px]", theme === "light" ? "block dark:hidden" : "hidden dark:block")}
           />
         ))}
+        </div>
       </div>
       <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">{current.caption}</p>
     </div>

@@ -1,7 +1,10 @@
 /**
  * /api/optimization/recommendations/[id] — update a recommendation status.
  *
- * PATCH  { status: "dismissed" | "implemented" }
+ * PATCH  { status: "dismissed" | "implemented" | "snoozed" | "open",
+ *          snoozedUntil?: ISO-date (required for snoozed),
+ *          reason?: string (dismissal or risk-acceptance reason),
+ *          acceptRisk?: true (records a risk acceptance) }
  *
  * Scoped to the caller's organization; viewers are denied (403).
  */
@@ -24,15 +27,26 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import CostRecommendation from "@/models/CostRecommendation";
+import {
+  validateRecommendationAction,
+  buildRecommendationUpdate,
+  type RecommendationActionInput,
+} from "@/lib/optimization/recommendationActions";
 
 export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
   /** Transitions allowed:
-   *  open → dismissed | implemented
-   *  dismissed | implemented → open  (re-open)
+   *  open → dismissed | implemented | snoozed
+   *  dismissed | implemented | snoozed → open  (re-open)
    */
-  status: z.enum(["open", "dismissed", "implemented"]),
+  status: z.enum(["open", "dismissed", "implemented", "snoozed"]),
+  /** ISO datetime — required when status === "snoozed". */
+  snoozedUntil: z.string().optional(),
+  /** Dismissal reason (optional) or risk-acceptance reason (required). */
+  reason: z.string().trim().max(500).optional(),
+  /** Mark the dismissal as a deliberate risk acceptance. */
+  acceptRisk: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -74,23 +88,30 @@ export async function PATCH(
       );
     }
 
+    const action: RecommendationActionInput = {
+      status: parsed.data.status,
+      ...(parsed.data.snoozedUntil !== undefined
+        ? { snoozedUntil: parsed.data.snoozedUntil }
+        : {}),
+      ...(parsed.data.reason !== undefined ? { reason: parsed.data.reason } : {}),
+      ...(parsed.data.acceptRisk !== undefined
+        ? { acceptRisk: parsed.data.acceptRisk }
+        : {}),
+    };
+
+    // Business rules (snooze must be in the future, accept-risk needs a reason).
+    const checked = validateRecommendationAction(action);
+    if (!checked.ok) {
+      return NextResponse.json(
+        { error: "Invalid request body", details: checked.errors },
+        { status: 400 }
+      );
+    }
+
     await connectDB();
 
-    const update: Record<string, unknown> = {
-      status: parsed.data.status,
-      updatedAt: new Date(),
-    };
-    if (parsed.data.status === "dismissed") {
-      update.dismissedAt = new Date();
-    } else if (parsed.data.status === "implemented") {
-      update.implementedAt = new Date();
-    }
-    // Re-opening a dismissed/implemented recommendation clears its timestamps.
-    const unsetFields: Record<string, "">={};
-    if (parsed.data.status === "open") {
-      unsetFields.dismissedAt = "";
-      unsetFields.implementedAt = "";
-    }
+    const { $set: update, $unset: unsetFields } =
+      buildRecommendationUpdate(checked.input, new Date());
 
     const rec = await CostRecommendation.findOneAndUpdate(
       {
@@ -116,7 +137,14 @@ export async function PATCH(
       status: parsed.data.status,
       type: rec.type,
       title: rec.title,
+      ...(parsed.data.snoozedUntil !== undefined
+        ? { snoozedUntil: parsed.data.snoozedUntil }
+        : {}),
+      ...(parsed.data.acceptRisk ? { acceptRisk: true } : {}),
     });
+
+    const snoozedUntil =
+      rec.snoozedUntil instanceof Date ? rec.snoozedUntil.toISOString() : null;
 
     return NextResponse.json({
       recommendation: {
@@ -126,6 +154,13 @@ export async function PATCH(
         status: rec.status,
         title: rec.title,
         estimatedMonthlySavings: rec.estimatedMonthlySavings,
+        snoozedUntil,
+        dismissalReason: rec.dismissalReason ?? null,
+        acceptedRiskAt:
+          rec.acceptedRiskAt instanceof Date
+            ? rec.acceptedRiskAt.toISOString()
+            : null,
+        riskAcceptanceReason: rec.riskAcceptanceReason ?? null,
       },
     });
   } catch (err) {

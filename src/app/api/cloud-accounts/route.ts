@@ -91,6 +91,16 @@ export async function POST(req: NextRequest) {
 
     const { provider, label, region, isMock, credentials } = parsed.data;
 
+    // Mock/demo accounts are not offered in the product — the seed script is
+    // the only supported way to create demo data. Gate the API path so a
+    // direct request can't bypass the removed UI option.
+    if (isMock && process.env.ALLOW_MOCK_ACCOUNTS !== "true") {
+      return NextResponse.json(
+        { error: "Demo accounts are not enabled on this deployment." },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
 
     // -----------------------------------------------------------------------

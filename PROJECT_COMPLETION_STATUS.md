@@ -28,7 +28,7 @@ finished since then).
 | Organizations and roles (owner, admin, member, viewer), invitations, tenant isolation | Done (see Part 2, feature 8 for what is missing) |
 | Cloud inventory for AWS, Azure, GCP (VMs and storage), filters, CSV export, freshness labels | Done |
 | Cost analysis: provider/service spend, 6-month trend, forecast (linear run-rate), anomaly detection | Done |
-| Savings recommendations: idle VMs, right-size, tag compliance (estimates) | Done, snooze missing (feature 5) |
+| Savings recommendations: idle VMs, right-size, tag compliance (estimates), snooze, accept-risk | Done |
 | Security scan: public buckets, SSH/RDP/MySQL/SQL Server open to the internet; acknowledge, resolve, export | Done, narrow by design |
 | Terraform drift: state upload, unmanaged / missing / attribute mismatch | Done |
 | Kubernetes: connect cluster, nodes, pods, namespaces, deployments, events, metrics, pod logs, pod restart, pod delete, **scale deployment (0-20)** | Done, rollout/rollback missing (feature 7) |
@@ -47,7 +47,7 @@ finished since then).
 
 ## Part 2 - The five open features (on hold, in this order)
 
-These are the features that were being completed one by one. Features 1-3 are finished; 4-8 are
+These are the features that were being completed one by one. Features 1-3 and 5 are finished; 4, 6, 7 and 8 are
 what remains of that list.
 
 ### Feature 4 - Reports: PDF, scheduled email, share links
@@ -57,11 +57,13 @@ what remains of that list.
 - Shareable read-only report link with an expiry date.
 - Optional report branding.
 
-### Feature 5 - Recommendation snooze and risk acceptance
-- Snooze a recommendation until a date.
-- "Accept risk" with a reason.
-- Dismissal reason in the UI.
-- Create an approval request straight from a recommendation.
+### Feature 5 - Recommendation snooze and risk acceptance ✅ Done (2026-10-24)
+- Snooze a recommendation until a date (`snoozed` status; the optimization scan re-opens it automatically on expiry).
+- "Accept risk" with a reason (recorded as `acceptedRiskAt` + `riskAcceptanceReason`, moves the recommendation to dismissed).
+- Dismissal reason shown in the UI.
+- Create an approval request straight from a recommendation (idle → `vm_stop`, right-size → `vm_resize`) via
+  `POST /api/optimization/recommendations/[id]/action-request`.
+- Covered by unit tests (`recommendationActions.test.ts`, 18 tests).
 
 ### Feature 6 - Approval-based remediation (more action types)
 Today only `vm_start`, `vm_stop` and `vm_restart` run. These return "not yet supported":

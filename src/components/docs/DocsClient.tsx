@@ -447,7 +447,7 @@ export default function DocsClient() {
                   Never paste credentials from a production admin account. Create a credential used only by Panoptes so it can be rotated or revoked on its own.
                 </Callout>
                 <H3>Demo accounts</H3>
-                <P>Deployments can allow demo accounts that need no credentials. Demo data is labelled in the console so it is never mistaken for a real account.</P>
+                <P>The demo workspace created by the seed script contains labelled demo accounts with mock data, so the product can be evaluated without cloud credentials. Demo accounts cannot be created from the console or the API in production — every customer connection uses real, verified credentials.</P>
               </Section>
 
               {/* ───────────── Inventory ───────────── */}

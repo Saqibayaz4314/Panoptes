@@ -14,12 +14,16 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Check,
+  Clock,
   DollarSign,
   Download,
   Lightbulb,
   Loader2,
   Minus,
+  MoreHorizontal,
   RefreshCw,
+  Send,
+  ShieldCheck,
   Tag,
   TrendingUp,
   X,
@@ -30,6 +34,7 @@ import { toast } from "sonner";
 import {
   apiGet,
   apiPatch,
+  apiPostJSON,
   getSessionRole,
 } from "@/lib/api";
 import { canWrite as roleCanWrite, isReadOnly, type RoleState } from "@/lib/roles";
@@ -46,6 +51,24 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -64,6 +87,10 @@ interface RecommendationItem {
   region: string;
   metadata: Record<string, unknown>;
   createdAt: string;
+  snoozedUntil: string | null;
+  dismissalReason: string | null;
+  acceptedRiskAt: string | null;
+  riskAcceptanceReason: string | null;
 }
 
 interface ForecastPoint {
@@ -98,7 +125,13 @@ interface OptSummary {
 }
 
 type TypeFilter = "all" | "idle_resource" | "right_size" | "tag_compliance";
-type StatusFilter = "all" | "open" | "dismissed" | "implemented" | "resolved";
+type StatusFilter = "all" | "open" | "snoozed" | "dismissed" | "implemented" | "resolved";
+
+/** Dialog modes for the row actions (Feature 5). */
+type ActionDialogMode = "snooze" | "dismiss" | "accept_risk" | "request_action";
+
+/** Recommendation types that can be turned into an approval request. */
+const ACTIONABLE_TYPES = new Set(["idle_resource", "right_size"]);
 
 // ---------------------------------------------------------------------------
 // Sub-components
@@ -247,7 +280,35 @@ export default function OptimizationPage() {
   const [scanning, setScanning] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
 
+  // Feature 5 — snooze / dismiss / accept-risk / request-action dialog state.
+  const [actionItem, setActionItem] = React.useState<RecommendationItem | null>(null);
+  const [actionMode, setActionMode] = React.useState<ActionDialogMode | null>(null);
+  const [actionReason, setActionReason] = React.useState("");
+  const [actionDate, setActionDate] = React.useState("");
+  const [actionBusy, setActionBusy] = React.useState(false);
+
   const canWrite = roleCanWrite(role);
+
+  /** Earliest snooze target: tomorrow (local). */
+  const minSnoozeDate = React.useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  }, []);
+
+  function openActionDialog(item: RecommendationItem, mode: ActionDialogMode) {
+    setActionItem(item);
+    setActionMode(mode);
+    setActionReason("");
+    setActionDate("");
+  }
+
+  function closeActionDialog() {
+    setActionItem(null);
+    setActionMode(null);
+    setActionReason("");
+    setActionDate("");
+  }
 
   // Load summary + recommendations
   const load = React.useCallback(
@@ -323,6 +384,59 @@ export default function OptimizationPage() {
       );
     } finally {
       setBusyId(null);
+    }
+  }
+
+  /** Submit the open action dialog (snooze / dismiss / accept-risk / action). */
+  async function handleActionSubmit() {
+    if (!actionItem || !actionMode) return;
+    setActionBusy(true);
+    try {
+      if (actionMode === "request_action") {
+        await apiPostJSON(
+          `/api/optimization/recommendations/${actionItem.id}/action-request`,
+          { reason: actionReason.trim() }
+        );
+        toast.success("Approval request created", {
+          description: "An admin can now approve or reject the remediation.",
+        });
+      } else if (actionMode === "snooze") {
+        if (!actionDate || actionDate < minSnoozeDate) {
+          toast.error("Pick a snooze date in the future");
+          return;
+        }
+        await apiPatch(`/api/optimization/recommendations/${actionItem.id}`, {
+          status: "snoozed",
+          snoozedUntil: new Date(actionDate).toISOString(),
+        });
+        toast.success("Recommendation snoozed", {
+          description: `It will reappear on ${new Date(actionDate + "T12:00:00").toLocaleDateString(
+            "en-US",
+            { month: "short", day: "numeric", year: "numeric" }
+          )}.`,
+        });
+      } else if (actionMode === "accept_risk") {
+        await apiPatch(`/api/optimization/recommendations/${actionItem.id}`, {
+          status: "dismissed",
+          acceptRisk: true,
+          reason: actionReason.trim(),
+        });
+        toast.success("Risk accepted", {
+          description: "The recommendation is recorded as an accepted risk.",
+        });
+      } else {
+        await apiPatch(`/api/optimization/recommendations/${actionItem.id}`, {
+          status: "dismissed",
+          ...(actionReason.trim() ? { reason: actionReason.trim() } : {}),
+        });
+        toast.success("Recommendation dismissed");
+      }
+      closeActionDialog();
+      await load(typeFilter, statusFilter);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Action failed");
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -719,6 +833,7 @@ export default function OptimizationPage() {
               [
                 { value: "all", label: "All" },
                 { value: "open", label: "Open" },
+                { value: "snoozed", label: "Snoozed" },
                 { value: "dismissed", label: "Dismissed" },
                 { value: "implemented", label: "Implemented" },
               ] as const
@@ -787,6 +902,33 @@ export default function OptimizationPage() {
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {item.description}
                       </p>
+                      {item.status === "snoozed" && item.snoozedUntil ? (
+                        <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-warning">
+                          <Clock aria-hidden="true" className="h-3 w-3" />
+                          Snoozed until{" "}
+                          {new Date(item.snoozedUntil).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </p>
+                      ) : null}
+                      {item.status === "dismissed" && item.acceptedRiskAt ? (
+                        <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-warning">
+                          <ShieldCheck aria-hidden="true" className="h-3 w-3" />
+                          Risk accepted
+                          {item.riskAcceptanceReason
+                            ? ` — ${item.riskAcceptanceReason}`
+                            : ""}
+                        </p>
+                      ) : null}
+                      {item.status === "dismissed" &&
+                      !item.acceptedRiskAt &&
+                      item.dismissalReason ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Dismissed — {item.dismissalReason}
+                        </p>
+                      ) : null}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -835,7 +977,7 @@ export default function OptimizationPage() {
                             disabled={busyId === item.id}
                             aria-label={`Dismiss recommendation for ${item.resourceName}`}
                             onClick={() =>
-                              void updateStatus(item, "dismissed")
+                              openActionDialog(item, "dismiss")
                             }
                             className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                           >
@@ -845,7 +987,69 @@ export default function OptimizationPage() {
                             />
                             Dismiss
                           </button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                aria-label={`More actions for ${item.resourceName}`}
+                                className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                              >
+                                <MoreHorizontal
+                                  aria-hidden="true"
+                                  className="h-4 w-4"
+                                />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  openActionDialog(item, "snooze")
+                                }
+                              >
+                                <Clock aria-hidden="true" className="mr-2 h-4 w-4" />
+                                Snooze until…
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  openActionDialog(item, "accept_risk")
+                                }
+                              >
+                                <ShieldCheck
+                                  aria-hidden="true"
+                                  className="mr-2 h-4 w-4"
+                                />
+                                Accept risk
+                              </DropdownMenuItem>
+                              {ACTIONABLE_TYPES.has(item.type) ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onSelect={() =>
+                                      openActionDialog(item, "request_action")
+                                    }
+                                  >
+                                    <Send
+                                      aria-hidden="true"
+                                      className="mr-2 h-4 w-4"
+                                    />
+                                    Request action…
+                                  </DropdownMenuItem>
+                                </>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
+                      ) : item.status === "snoozed" ? (
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void updateStatus(item, "open")}
+                          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                        >
+                          <Clock aria-hidden="true" className="h-3.5 w-3.5" />
+                          Un-snooze
+                        </button>
                       ) : (
                         <span className="text-xs capitalize text-muted-foreground">
                           {item.status}
@@ -870,6 +1074,108 @@ export default function OptimizationPage() {
             : ""}
         </p>
       ) : null}
+
+      {/* Feature 5 — action dialog (snooze / dismiss / accept-risk / request action) */}
+      <Dialog
+        open={actionItem !== null && actionMode !== null}
+        onOpenChange={(open) => {
+          if (!open) closeActionDialog();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {actionMode === "snooze"
+                ? "Snooze recommendation"
+                : actionMode === "accept_risk"
+                ? "Accept risk"
+                : actionMode === "request_action"
+                ? "Request approval"
+                : "Dismiss recommendation"}
+            </DialogTitle>
+            <DialogDescription>
+              {actionItem ? (
+                <span className="font-medium text-foreground">
+                  {actionItem.resourceName || actionItem.title}
+                </span>
+              ) : null}{" "}
+              {actionMode === "snooze"
+                ? "— hidden until the chosen date, then it re-opens automatically."
+                : actionMode === "accept_risk"
+                ? "— record that your team reviewed and deliberately accepts this risk."
+                : actionMode === "request_action"
+                ? "— an approval request will be created for an admin to review."
+                : "— optionally add a reason so the team knows why."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {actionMode === "snooze" ? (
+            <div className="space-y-2">
+              <Label htmlFor="snooze-date">Snooze until</Label>
+              <Input
+                id="snooze-date"
+                type="date"
+                min={minSnoozeDate}
+                value={actionDate}
+                onChange={(e) => setActionDate(e.target.value)}
+              />
+            </div>
+          ) : null}
+
+          {actionMode === "dismiss" ||
+          actionMode === "accept_risk" ||
+          actionMode === "request_action" ? (
+            <div className="space-y-2">
+              <Label htmlFor="action-reason">
+                {actionMode === "dismiss"
+                  ? "Reason (optional)"
+                  : actionMode === "accept_risk"
+                  ? "Acceptance reason"
+                  : "Justification"}
+              </Label>
+              <Textarea
+                id="action-reason"
+                rows={3}
+                maxLength={1000}
+                placeholder={
+                  actionMode === "dismiss"
+                    ? "e.g. Low priority for this quarter"
+                    : actionMode === "accept_risk"
+                    ? "e.g. Workload needs the extra capacity for peak traffic"
+                    : "Why should this remediation run? (min 10 characters)"
+                }
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+              />
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={closeActionDialog}
+              disabled={actionBusy}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => void handleActionSubmit()} disabled={actionBusy}>
+              {actionBusy ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="mr-2 h-4 w-4 animate-spin"
+                />
+              ) : null}
+              {actionMode === "snooze"
+                ? "Snooze"
+                : actionMode === "accept_risk"
+                ? "Accept risk"
+                : actionMode === "request_action"
+                ? "Create request"
+                : "Dismiss"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

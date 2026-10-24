@@ -9,10 +9,14 @@ import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "m
  * condition clears (e.g. the VM is stopped or properly tagged).
  *
  * Status lifecycle:
- *   open → dismissed   (user decides it's acceptable)
+ *   open → snoozed     (hidden until `snoozedUntil`; scan re-opens on expiry)
+ *   open → dismissed   (user decides it's acceptable, optional reason)
  *   open → implemented (user acted on it)
  *   open → resolved    (condition auto-cleared on next scan)
  *   dismissed → open   (re-opened if the condition reappears after a scan)
+ *
+ * Accepting risk sets `acceptedRiskAt` + `riskAcceptanceReason` and moves the
+ * recommendation to dismissed (a deliberate "we know and accept this" decision).
  */
 
 export const RECOMMENDATION_TYPES = [
@@ -27,6 +31,7 @@ export type RecommendationSeverity = (typeof RECOMMENDATION_SEVERITIES)[number];
 
 export const RECOMMENDATION_STATUSES = [
   "open",
+  "snoozed",
   "dismissed",
   "implemented",
   "resolved",
@@ -72,6 +77,15 @@ const costRecommendationSchema = new Schema(
     updatedAt: { type: Date, default: Date.now },
     dismissedAt: { type: Date },
     implementedAt: { type: Date },
+    /** Snooze expiry — when set (status "snoozed") the scan re-opens the
+     *  recommendation once this instant passes. */
+    snoozedUntil: { type: Date },
+    /** User-supplied reason shown with a dismissal (max 500 chars). */
+    dismissalReason: { type: String, trim: true, maxlength: 500 },
+    /** Timestamp + reason when the user accepted the risk (terminal
+     *  "we accept this" decision — recommendation moves to dismissed). */
+    acceptedRiskAt: { type: Date },
+    riskAcceptanceReason: { type: String, trim: true, maxlength: 500 },
   },
   { versionKey: false }
 );
@@ -82,6 +96,11 @@ costRecommendationSchema.index(
   { unique: true }
 );
 costRecommendationSchema.index({ organizationId: 1, status: 1 });
+// Expired-snooze sweep in the scan engine.
+costRecommendationSchema.index(
+  { organizationId: 1, snoozedUntil: 1 },
+  { sparse: true }
+);
 costRecommendationSchema.index({ organizationId: 1, type: 1 });
 costRecommendationSchema.index({ organizationId: 1, severity: 1 });
 

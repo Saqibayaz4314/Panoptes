@@ -137,8 +137,10 @@ Accounts (and clusters) with `isMock: true` are served by a
 (xmur3 → mulberry32) seeded with the account label + id always produces
 the same fleet, costs and findings. Start/stop mutate a module-level
 store kept on `globalThis` so actions survive Next.js dev hot-reloads.
-Mock accounts never touch the vault or the network, which makes the whole
-product demoable credential-free (onboarding "Use demo data instead").
+Mock accounts never touch the vault or the network. They can only be
+created by the seed script (`npm run seed` — the demo workspace); the
+console UI and both creation APIs reject new mock accounts unless
+`ALLOW_MOCK_ACCOUNTS=true` is set explicitly.
 
 ### 2.5 Sessions & RBAC
 
@@ -403,8 +405,8 @@ NextAuth routes under `/api/auth/[...nextauth]`.
 
 ### 6.2 Cloud account connect + credential vault
 
-**What**: connect AWS/GCP/Azure accounts (or mock accounts when
-`ALLOW_MOCK_ACCOUNTS=true`), rename, disconnect.
+**What**: connect AWS/GCP/Azure accounts, rename, disconnect. (Mock
+accounts are seed-script only — see §2.4.)
 
 **How**: POST validates the provider-specific credentials shape with zod,
 builds a provider via `buildProvider()`, runs `testConnection()` **live**
@@ -803,7 +805,7 @@ app instance per database (or disable cron and sync externally).
 | `ANOMALY_THRESHOLD_PERCENT` | no | `40` | Upward deviation % for anomalies (invalid → default) |
 | `GROQ_API_KEY` | no | blank | AI assistant; unset = 503 + hidden launcher. Server-side only |
 | `GROQ_MODEL` | no | `openai/gpt-oss-120b` | Override the Groq model id (Groq retires models periodically) |
-| `ALLOW_MOCK_ACCOUNTS` | no | unset = false | Allow demo accounts (ships `true` in docker-compose/.env.example) |
+| `ALLOW_MOCK_ACCOUNTS` | no | unset = false | Gate for creating mock accounts via the API; the console offers no demo mode (seed script creates the demo workspace) |
 | `SMTP_HOST` / `SMTP_PORT` | no | blank / 587 | Alert e-mail relay (blank disables; 465 = implicit TLS) |
 | `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | no | blank / blank / `Panoptes <alerts@panoptes.local>` | SMTP auth + sender |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no | blank | Enable Google OAuth provider |

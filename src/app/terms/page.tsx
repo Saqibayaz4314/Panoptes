@@ -44,8 +44,11 @@ export default function TermsOfServicePage() {
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">3. Subscriptions and Billing</h2>
           <p>
-            Panoptes offers Free, Starter, Growth, and Enterprise tiers. Subscriptions are billed on a recurring monthly or annual basis.
-            All fees are non-refundable unless otherwise required by law. If a payment fails, we reserve the right to downgrade your workspace to the Free tier until payment is resolved.
+            Panoptes offers Free, Pro, and Enterprise plans. Every new workspace starts with a 14-day Pro trial — no credit card required.
+            Pro is billed monthly in advance; annual billing is not currently available.
+          </p>
+          <p>
+            All fees are non-refundable unless otherwise required by law. If a payment fails, Pro features are paused and the workspace falls back to the Free tier until payment is resolved.
           </p>
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">4. Warranties and Limitation of Liability</h2>
@@ -58,7 +61,8 @@ export default function TermsOfServicePage() {
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">5. Termination</h2>
           <p>
-            You may terminate your account at any time via the Settings page. Upon termination, all cloud credentials and fetched metadata will be securely destroyed. 
+            You can disconnect a cloud account at any time from the console — its credentials, resources and cost data are erased immediately.
+            To terminate your account or workspace, contact us: deletion is scheduled with a 30-day grace period, after which all remaining data is permanently removed.
             Panoptes reserves the right to suspend or terminate accounts that violate these Terms.
           </p>
 

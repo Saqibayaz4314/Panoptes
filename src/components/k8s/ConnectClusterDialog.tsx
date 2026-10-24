@@ -3,10 +3,9 @@
 /**
  * ConnectClusterDialog — Phase 2 Module B.
  *
- * Connects a Kubernetes cluster: name + provider + kubeconfig (or a
- * credential-free mock cluster). The kubeconfig is POSTed once, encrypted
- * server-side, and NEVER echoed back — the field is cleared on close.
- * The API tests the connection before saving.
+ * Connects a Kubernetes cluster: name + provider + kubeconfig. The kubeconfig
+ * is POSTed once, encrypted server-side, and NEVER echoed back — the field is
+ * cleared on close. The API tests the connection before saving.
  */
 
 import * as React from "react";
@@ -32,7 +31,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
 const PROVIDER_OPTIONS: { value: K8sClusterProvider; label: string }[] = [
@@ -56,7 +54,6 @@ export default function ConnectClusterDialog({
 }: ConnectClusterDialogProps) {
   const [name, setName] = React.useState("");
   const [provider, setProvider] = React.useState<K8sClusterProvider>("eks");
-  const [isMock, setIsMock] = React.useState(false);
   const [kubeconfig, setKubeconfig] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
@@ -66,7 +63,6 @@ export default function ConnectClusterDialog({
     if (open) {
       setName("");
       setProvider("eks");
-      setIsMock(false);
       setKubeconfig("");
       setSaving(false);
     }
@@ -78,8 +74,8 @@ export default function ConnectClusterDialog({
       toast.error("Give the cluster a name");
       return;
     }
-    if (!isMock && kubeconfig.trim().length === 0) {
-      toast.error("Paste a kubeconfig, or enable mock mode");
+    if (kubeconfig.trim().length === 0) {
+      toast.error("Paste a kubeconfig to continue");
       return;
     }
     setSaving(true);
@@ -87,13 +83,10 @@ export default function ConnectClusterDialog({
       await apiPostJSON<K8sClusterItem>("/api/k8s-clusters", {
         name: trimmed,
         provider,
-        isMock,
-        kubeconfig: isMock ? undefined : kubeconfig.trim(),
+        kubeconfig: kubeconfig.trim(),
       });
       toast.success(`Cluster "${trimmed}" connected`, {
-        description: isMock
-          ? "Mock cluster — seeded with demo nodes and pods."
-          : "Connection verified and kubeconfig encrypted.",
+        description: "Connection verified and kubeconfig encrypted.",
       });
       // Wipe the credential from client state immediately.
       setKubeconfig("");
@@ -156,40 +149,24 @@ export default function ConnectClusterDialog({
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-border bg-surface-hover/40 px-3 py-2.5">
-            <div>
-              <p className="text-sm text-foreground">Mock cluster</p>
-              <p className="text-[11px] text-muted-foreground">
-                Demo mode — generates sample nodes and pods, no credentials needed.
-              </p>
-            </div>
-            <Switch
-              aria-label="Use a mock cluster"
-              checked={isMock}
-              onCheckedChange={setIsMock}
+          <div className="space-y-1.5">
+            <Label htmlFor="k8s-kubeconfig" className="text-xs text-muted-foreground">
+              Kubeconfig (YAML)
+            </Label>
+            <Textarea
+              id="k8s-kubeconfig"
+              value={kubeconfig}
+              onChange={(event) => setKubeconfig(event.target.value)}
+              placeholder={"apiVersion: v1\nkind: Config\nclusters:\n  - cluster:\n      server: https://…"}
+              rows={8}
+              autoComplete="off"
+              spellCheck={false}
+              className="border-border bg-background font-mono text-xs"
             />
+            <p className="text-[11px] text-muted-foreground">
+              Must point at an https:// API server. Max 512 KB.
+            </p>
           </div>
-
-          {!isMock ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="k8s-kubeconfig" className="text-xs text-muted-foreground">
-                Kubeconfig (YAML)
-              </Label>
-              <Textarea
-                id="k8s-kubeconfig"
-                value={kubeconfig}
-                onChange={(event) => setKubeconfig(event.target.value)}
-                placeholder={"apiVersion: v1\nkind: Config\nclusters:\n  - cluster:\n      server: https://…"}
-                rows={8}
-                autoComplete="off"
-                spellCheck={false}
-                className="border-border bg-background font-mono text-xs"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Must point at an https:// API server. Max 512 KB.
-              </p>
-            </div>
-          ) : null}
         </div>
 
         <DialogFooter className="gap-2">

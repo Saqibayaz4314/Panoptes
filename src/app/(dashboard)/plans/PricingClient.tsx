@@ -28,7 +28,7 @@ const FEATURES = {
     "AI Copilot, unlimited queries",
     "Kubernetes inventory",
     "Slack & webhook alerts",
-    "Scheduled & executive reports",
+    "Executive report & Excel export",
     "Approval workflows",
     "Up to 25 members · 90-day audit log",
   ],
@@ -36,7 +36,7 @@ const FEATURES = {
     "Everything in Pro",
     "Unlimited members",
     "365-day audit log",
-    "Custom roles",
+    "Custom roles (in development)",
     "SSO / SAML & SCIM (in development)",
   ],
 };

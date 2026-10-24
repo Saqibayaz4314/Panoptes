@@ -64,7 +64,10 @@ export default function PrivacyPolicyPage() {
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">5. Your Rights</h2>
           <p>
-            You have the right to access, update, or delete your data at any time. When you delete a cloud account from Panoptes, all associated credentials and metadata are permanently erased from our systems within 30 days.
+            You may request access to (export) or deletion of your data by contacting us. Exports are provided as structured JSON; deletion is a soft-delete with a 30-day grace period, after which your data is permanently removed.
+          </p>
+          <p>
+            Disconnecting a cloud account erases its credentials, resources, schedules and cost records <strong>immediately</strong> — no grace period applies to data you remove yourself.
           </p>
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">6. Contact Us</h2>

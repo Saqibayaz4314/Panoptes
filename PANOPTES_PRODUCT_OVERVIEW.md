@@ -496,7 +496,7 @@ The repository documents:
 | `STRIPE_WEBHOOK_SECRET` and Stripe price variables | Subscription webhook and commercial configuration |
 | `SYNC_INTERVAL_MINUTES` | Resource/cost sync cadence |
 | `SECURITY_SCAN_INTERVAL_MINUTES` | Security scan cadence |
-| `ALLOW_MOCK_ACCOUNTS` | Controls demo/mock account availability |
+| `ALLOW_MOCK_ACCOUNTS` | Gate for creating mock accounts via the API; console demo mode removed, demo workspace comes from the seed script |
 
 The checked-in docs contain some older names such as `ENCRYPTION_KEY`, `OPENAI_API_KEY`, and `OPENROUTER_API_KEY`. Current source usage should be treated as authoritative: the credential vault uses `CREDENTIAL_ENCRYPTION_KEY`, and the AI client uses `GROQ_API_KEY`.
 

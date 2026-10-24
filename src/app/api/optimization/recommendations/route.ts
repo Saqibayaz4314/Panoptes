@@ -3,7 +3,7 @@
  *
  * GET  list recommendations with optional filters:
  *   ?type=idle_resource|right_size|tag_compliance
- *   ?status=open|dismissed|implemented|resolved
+ *   ?status=open|snoozed|dismissed|implemented|resolved
  *   ?severity=high|medium|low
  *   ?provider=aws|gcp|azure
  *   ?page=1&limit=50
@@ -83,6 +83,11 @@ export async function GET(req: NextRequest) {
       metadata: r.metadata,
       createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
       updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt,
+      dismissedAt: r.dismissedAt instanceof Date ? r.dismissedAt.toISOString() : null,
+      snoozedUntil: r.snoozedUntil instanceof Date ? r.snoozedUntil.toISOString() : null,
+      dismissalReason: r.dismissalReason ?? null,
+      acceptedRiskAt: r.acceptedRiskAt instanceof Date ? r.acceptedRiskAt.toISOString() : null,
+      riskAcceptanceReason: r.riskAcceptanceReason ?? null,
     }));
 
     return NextResponse.json({

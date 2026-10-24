@@ -24,7 +24,6 @@ export default async function SettingsPage() {
       role={session.user.role ?? "viewer"}
       userName={session.user.name ?? ""}
       userEmail={session.user.email ?? ""}
-      allowMock={process.env.ALLOW_MOCK_ACCOUNTS === "true"}
     />
   );
 }

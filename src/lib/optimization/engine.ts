@@ -144,7 +144,25 @@ export async function runOptimizationScan(
     }
   }
 
-  // 6. Auto-resolve: open recommendations whose fingerprint is no longer
+  // 6. Un-snooze: expired snoozes return to "open" (Feature 5). Snoozed
+  //    recommendations are deliberately NOT auto-resolved below — snoozing
+  //    must never silently clear a finding.
+  let reopenedCount = 0;
+  const now = new Date();
+  const reopened = await CostRecommendation.updateMany(
+    {
+      organizationId,
+      status: "snoozed",
+      snoozedUntil: { $lte: now },
+    },
+    {
+      $set: { status: "open", updatedAt: now },
+      $unset: { snoozedUntil: "" },
+    }
+  );
+  reopenedCount = reopened.modifiedCount ?? 0;
+
+  // 7. Auto-resolve: open recommendations whose fingerprint is no longer
   //    in the current scan results — the condition has cleared.
   let resolvedCount = 0;
   if (fingerprints.size > 0 || allRecs.length === 0) {
@@ -159,7 +177,7 @@ export async function runOptimizationScan(
     resolvedCount = resolved.modifiedCount ?? 0;
   }
 
-  // 7. Compute summary
+  // 8. Compute summary
   const byType: Record<string, { count: number; savings: number }> = {};
   let totalSavings = 0;
   for (const rec of allRecs) {
@@ -185,7 +203,8 @@ export async function runOptimizationScan(
     `[optimization] scan complete for org ${organizationId}: ` +
       `${result.totalRecommendations} recommendations ` +
       `($${result.estimatedTotalSavings}/mo potential savings), ` +
-      `${result.newRecommendations} new, ${result.resolvedRecommendations} resolved ` +
+      `${result.newRecommendations} new, ${result.resolvedRecommendations} resolved, ` +
+      `${reopenedCount} un-snoozed ` +
       `(${result.scanDurationMs}ms)`
   );
 

@@ -21,6 +21,10 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 
 ## [Unreleased] — UI redesign ("Operations Atlas")
 
+### Added
+- Recommendation snooze and risk acceptance (Feature 5): snooze until a date with automatic re-open on scan, dismissal reason, "accept risk" with a reason, and creating an approval request straight from an idle/right-size recommendation (`POST /api/optimization/recommendations/[id]/action-request`).
+- Marketing page motion: scroll-reveal via a zero-dependency `Reveal` component (IntersectionObserver, `prefers-reduced-motion` respected), staggered hero entrance, ambient floating glow, hover lift on cards, smooth FAQ open/close, and a screenshot crossfade in the product tour.
+
 ### Changed
 - New design-token system (neutral surfaces, single blue action colour, AA contrast, flat cards), Inter + JetBrains Mono only, light/dark/system without flash.
 - Console shell: grouped sidebar from one navigation config, topbar with search (Ctrl K), sync status and theme toggle, skip link.
@@ -36,6 +40,14 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 
 ### Removed
 - Fake "99.99% uptime" figure on the status page; invented sample figures on the landing page; serif display type and the old `.pl` marketing palette.
+
+## [Unreleased] — Demo-account lockdown
+
+### Removed
+- "Use demo data instead" onboarding shortcut and the demo-mode toggles in the connect-cloud modal and the connect-cluster (K8s) dialog — new users can no longer create mock accounts or mock clusters. Demo data still works for the seeded demo workspace (`npm run seed`).
+
+### Security
+- `POST /api/cloud-accounts` and `POST /api/k8s-clusters` now reject `isMock: true` with 403 unless `ALLOW_MOCK_ACCOUNTS=true` (previously the APIs accepted mock creation with no gate). Default flipped to `false` in `.env.example` and `docker-compose.yml`.
 
 ## [Unreleased] — Alerts & webhook reliability
 

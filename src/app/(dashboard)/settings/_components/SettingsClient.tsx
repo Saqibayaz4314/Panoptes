@@ -117,7 +117,6 @@ interface SettingsClientProps {
   role: UserRole;
   userName: string;
   userEmail: string;
-  allowMock: boolean;
 }
 
 function SectionHeading({
@@ -195,10 +194,8 @@ function AccountStatusBadge({ status }: { status: AccountItem["status"] }) {
 
 function AccountsSection({
   canWrite,
-  allowMock,
 }: {
   canWrite: boolean;
-  allowMock: boolean;
 }) {
   const [accounts, setAccounts] = React.useState<AccountItem[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -521,7 +518,6 @@ function AccountsSection({
       <ConnectCloudAccountModal
         open={connectOpen}
         onOpenChange={setConnectOpen}
-        allowMock={allowMock}
         onSuccess={() => void loadAccounts()}
       />
       <ConnectCloudAccountModal
@@ -1454,7 +1450,6 @@ export default function SettingsClient({
   role,
   userName,
   userEmail,
-  allowMock,
 }: SettingsClientProps) {
   // Write access covers owner/admin/member; only owner/admin may manage the
   // team. Mirrors requireWriteAccess / requireManageMembers on the server.
@@ -1474,7 +1469,7 @@ export default function SettingsClient({
       </div>
 
       <BillingSection />
-      <AccountsSection canWrite={canWrite} allowMock={allowMock} />
+      <AccountsSection canWrite={canWrite} />
       <TwoFactorSection />
       <PlanLocked feature="webhook_alerts" title="Webhooks" description="Send signed events to your own endpoints.">
         <WebhooksSection canWrite={canWrite} />

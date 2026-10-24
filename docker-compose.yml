@@ -46,7 +46,7 @@ services:
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-SET_ME}
       # Background sync cadence + demo-account toggle.
       SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-10}
-      ALLOW_MOCK_ACCOUNTS: ${ALLOW_MOCK_ACCOUNTS:-true}
+      ALLOW_MOCK_ACCOUNTS: ${ALLOW_MOCK_ACCOUNTS:-false}
       # Optional SMTP relay for alert e-mails (blank = disabled).
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

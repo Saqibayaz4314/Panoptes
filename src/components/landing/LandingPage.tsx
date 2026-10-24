@@ -11,6 +11,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import Logo from "@/components/Logo";
 import ProviderIcon from "@/components/ProviderIcon";
 import ProductTour from "@/components/landing/ProductTour";
+import Reveal from "@/components/landing/Reveal";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 import { getPlanLimits, planHasFeature, type FeatureKey, type PlanTier } from "@/lib/billing/entitlements";
 
@@ -138,10 +139,10 @@ const PLANS = [
     name: "Enterprise",
     price: "Let’s talk",
     period: "",
-    blurb: "For larger orgs with identity, retention and hosting requirements.",
+    blurb: "For larger orgs with identity, retention and support requirements.",
     cta: "Contact us",
     href: `mailto:${SUPPORT_EMAIL}?subject=Panoptes%20Enterprise`,
-    points: ["Everything in Pro", `Unlimited members, ${days(L.ent.auditLogRetentionDays)} audit log`, "Custom roles", "Self-hosting on request"],
+    points: ["Everything in Pro", `Unlimited members, ${days(L.ent.auditLogRetentionDays)} audit log`, "Custom roles (in development)", "SSO / SAML (in development)"],
   },
 ];
 
@@ -167,7 +168,7 @@ function CtaLink({
   className?: string;
 }) {
   return (
-    <Link href={href} className={cn(buttonVariants({ variant, size: "lg" }), "group", className)}>
+    <Link href={href} className={cn(buttonVariants({ variant, size: "lg" }), "group transition-all active:scale-[0.98]", className)}>
       {children}
       {arrow && <ArrowRight className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />}
     </Link>
@@ -282,55 +283,71 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
 
       <main id="main">
         {/* ───────── Hero ───────── */}
-        <section className="pb-16 pt-14 sm:pt-20">
-          <div className={WRAP}>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Eyebrow>Cloud cost · security · drift</Eyebrow>
-              <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                <ProviderIcon provider="aws" size={16} /><ProviderIcon provider="azure" size={16} /><ProviderIcon provider="gcp" size={16} /><ProviderIcon provider="k8s" size={16} />
-                AWS, Azure, Google Cloud &amp; Kubernetes
-              </span>
-            </div>
+        <section className="relative overflow-hidden pb-16 pt-14 sm:pt-20">
+          <div aria-hidden className="pointer-events-none absolute inset-0">
+            <div className="absolute -top-32 left-[8%] h-[26rem] w-[26rem] animate-float-slow rounded-full bg-primary/[0.07] blur-3xl" />
+            <div className="absolute -top-10 right-[4%] h-[20rem] w-[20rem] animate-float-slow rounded-full bg-accent-info/[0.09] blur-3xl [animation-delay:-9s]" />
+          </div>
+          <div className={cn(WRAP, "relative")}>
+            <Reveal>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Eyebrow>Cloud cost · security · drift</Eyebrow>
+                <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  <ProviderIcon provider="aws" size={16} /><ProviderIcon provider="azure" size={16} /><ProviderIcon provider="gcp" size={16} /><ProviderIcon provider="k8s" size={16} />
+                  AWS, Azure, Google Cloud &amp; Kubernetes
+                </span>
+              </div>
+            </Reveal>
 
-            <h1 className="mt-5 max-w-4xl text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-              Stop opening three consoles to answer one question.
-            </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-              Panoptes connects your AWS, Azure and Google Cloud accounts and shows what you are spending, what is exposed to the internet, and what drifted from Terraform — in one place, for teams too small to hire a FinOps analyst.
-            </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <CtaLink href={isAuthenticated ? "/" : "/register"}>{isAuthenticated ? "Open your console" : "Start free"}</CtaLink>
-              <a href="#tour" className={buttonVariants({ variant: "outline", size: "lg" })}>See it in action</a>
-            </div>
-            <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-              {["Free plan, no card", "Starts with read-only access", "No agents to install"].map((t) => (
-                <li key={t} className="inline-flex items-center gap-2"><Check className="h-4 w-4 text-success" aria-hidden />{t}</li>
-              ))}
-            </ul>
+            <Reveal delay={80}>
+              <h1 className="mt-5 max-w-4xl text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+                Stop opening three consoles to answer one question.
+              </h1>
+            </Reveal>
+            <Reveal delay={160}>
+              <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+                Panoptes connects your AWS, Azure and Google Cloud accounts and shows what you are spending, what is exposed to the internet, and what drifted from Terraform — in one place, for teams too small to hire a FinOps analyst.
+              </p>
+            </Reveal>
+            <Reveal delay={240}>
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <CtaLink href={isAuthenticated ? "/" : "/register"}>{isAuthenticated ? "Open your console" : "Start free"}</CtaLink>
+                <a href="#tour" className={buttonVariants({ variant: "outline", size: "lg" })}>See it in action</a>
+              </div>
+            </Reveal>
+            <Reveal delay={320}>
+              <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+                {["Free plan, no card", "Starts with read-only access", "No agents to install"].map((t) => (
+                  <li key={t} className="inline-flex items-center gap-2"><Check className="h-4 w-4 text-success" aria-hidden />{t}</li>
+                ))}
+              </ul>
+            </Reveal>
 
-            <div id="tour" className="mt-12 scroll-mt-20">
-              <ProductTour />
-            </div>
+            <Reveal variant="zoom" delay={420}>
+              <div id="tour" className="mt-12 scroll-mt-20">
+                <ProductTour />
+              </div>
+            </Reveal>
           </div>
         </section>
 
         {/* ───────── Who it's for ───────── */}
         <section className="border-y border-border bg-muted/40 py-12" aria-labelledby="built-for">
           <div className={cn(WRAP, "grid gap-8 lg:grid-cols-12")}>
-            <div className="lg:col-span-4">
+            <Reveal className="lg:col-span-4">
               <Eyebrow>Built for</Eyebrow>
               <h2 id="built-for" className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Small teams with a real cloud bill.</h2>
-            </div>
+            </Reveal>
             <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-3 lg:col-span-8">
               {[
                 { t: "Startups, 5–50 engineers", d: "Real cloud complexity, no dedicated FinOps or security hire." },
                 { t: "DevOps & platform teams", d: "One inventory across accounts, regions, providers and clusters." },
                 { t: "Agencies & consultancies", d: "Keep each client’s estate in its own tenant-isolated workspace." },
-              ].map((x) => (
-                <div key={x.t}>
+              ].map((x, i) => (
+                <Reveal key={x.t} delay={i * 100}>
                   <dt className="text-base font-semibold">{x.t}</dt>
                   <dd className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{x.d}</dd>
-                </div>
+                </Reveal>
               ))}
             </dl>
           </div>
@@ -339,7 +356,9 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
         {/* ───────── The questions ───────── */}
         <section id="product" className={SECTION} aria-labelledby="questions">
           <div className={WRAP}>
-            <SectionHeading id="questions" eyebrow="The Monday-morning questions" title="Three questions every cloud team can’t answer fast enough." />
+            <Reveal>
+              <SectionHeading id="questions" eyebrow="The Monday-morning questions" title="Three questions every cloud team can’t answer fast enough." />
+            </Reveal>
 
             <div className="mt-12 divide-y divide-border border-y border-border">
               {[
@@ -361,8 +380,8 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                   a: "Upload a Terraform state file and Panoptes compares it with what is actually running: resources nobody declared, resources that vanished, and settings that were changed by hand in a console.",
                   pts: ["Unmanaged, missing and changed resources", "Raw state encrypted at rest, never returned", "Export drift findings to Excel"],
                 },
-              ].map((r) => (
-                <article key={r.n} className="grid gap-5 py-10 lg:grid-cols-12 lg:gap-12">
+              ].map((r, i) => (
+                <Reveal as="article" key={r.n} delay={i * 90} className="grid gap-5 py-10 lg:grid-cols-12 lg:gap-12">
                   <div className="lg:col-span-5">
                     <span className="font-mono text-sm text-primary">{r.n}</span>
                     <h3 className="mt-1.5 text-2xl font-semibold leading-tight tracking-tight">{r.q}</h3>
@@ -377,7 +396,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                       ))}
                     </ul>
                   </div>
-                </article>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -386,12 +405,14 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
         {/* ───────── Capabilities ───────── */}
         <section className={cn(SECTION, "border-y border-border bg-muted/40")} aria-labelledby="capabilities">
           <div className={WRAP}>
-            <SectionHeading
-              id="capabilities"
-              eyebrow="What’s inside"
-              title="Everything you need to run a cloud without guessing."
-              lead="One normalized data model underneath, so the same screen works for an EC2 instance, a Compute Engine VM and an Azure VM."
-            />
+            <Reveal>
+              <SectionHeading
+                id="capabilities"
+                eyebrow="What’s inside"
+                title="Everything you need to run a cloud without guessing."
+                lead="One normalized data model underneath, so the same screen works for an EC2 instance, a Compute Engine VM and an Azure VM."
+              />
+            </Reveal>
 
             <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {[
@@ -431,9 +452,10 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                   d: "Budget and security alerts go where your team already works, and reports go to whoever signs the bill.",
                   tags: ["Slack", "Signed webhooks", "Email", "Excel"],
                 },
-              ].map(({ I, t, d, tags }) => (
-                <div key={t} className="flex flex-col rounded-lg border border-border bg-card p-6">
-                  <I className="h-5 w-5 text-primary" aria-hidden />
+              ].map(({ I, t, d, tags }, i) => (
+                <Reveal key={t} delay={i * 70} className="h-full">
+                  <div className="group flex h-full flex-col rounded-lg border border-border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg">
+                    <I className="h-5 w-5 text-primary transition-transform duration-300 group-hover:scale-110" aria-hidden />
                   <h3 className="mt-4 text-lg font-semibold leading-snug tracking-tight">{t}</h3>
                   <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{d}</p>
                   <ul className="mt-auto flex flex-wrap gap-1.5 pt-5">
@@ -441,7 +463,8 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                       <li key={tag} className="rounded border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">{tag}</li>
                     ))}
                   </ul>
-                </div>
+                  </div>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -451,26 +474,28 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
         <section className={SECTION} aria-labelledby="connect">
           <div className={cn(WRAP, "grid gap-12 lg:grid-cols-12")}>
             <div className="lg:col-span-6">
-              <Eyebrow>How it connects</Eyebrow>
-              <h2 id="connect" className="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Connect in minutes. No agents, no installs.</h2>
+              <Reveal>
+                <Eyebrow>How it connects</Eyebrow>
+                <h2 id="connect" className="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Connect in minutes. No agents, no installs.</h2>
+              </Reveal>
               <ol className="mt-10 space-y-8">
                 {[
                   { t: "Create a read-only credential", d: "A dedicated IAM user, service account or app registration — scoped to look, not touch." },
                   { t: "Paste it into Panoptes", d: "It is tested live, then encrypted with AES-256-GCM before it is stored." },
                   { t: "Watch your estate appear", d: "Resources, storage, spend and findings are synced into one normalized view, and refreshed on a schedule." },
                 ].map((s, i) => (
-                  <li key={s.t} className="flex gap-4">
+                  <Reveal as="li" key={s.t} delay={i * 120} className="flex gap-4">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted font-mono text-sm font-semibold">{i + 1}</span>
                     <div>
                       <h3 className="text-base font-semibold">{s.t}</h3>
                       <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">{s.d}</p>
                     </div>
-                  </li>
+                  </Reveal>
                 ))}
               </ol>
             </div>
 
-            <div className="lg:col-span-6">
+            <Reveal variant="right" delay={150} className="lg:col-span-6">
               <div className="overflow-hidden rounded-lg border border-border bg-card">
                 <div className="border-b border-border px-5 py-3 text-xs font-medium text-muted-foreground">Permissions Panoptes asks for</div>
                 {([
@@ -489,14 +514,16 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
                 That is the whole list to get started. Write actions like starting or stopping a VM are optional, role-gated and audit-logged — never required for visibility.
               </p>
-            </div>
+            </Reveal>
           </div>
         </section>
 
         {/* ───────── Security ───────── */}
         <section id="security" className={cn(SECTION, "border-y border-border bg-muted/40")} aria-labelledby="security-h">
           <div className={WRAP}>
-            <SectionHeading id="security-h" eyebrow="Security, in plain terms" title="You are handing us cloud keys. Here is exactly what happens to them." />
+            <Reveal>
+              <SectionHeading id="security-h" eyebrow="Security, in plain terms" title="You are handing us cloud keys. Here is exactly what happens to them." />
+            </Reveal>
 
             <ol className="mt-10 grid gap-3 md:grid-cols-4" aria-label="How your data flows">
               {[
@@ -505,13 +532,13 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 { t: "Synced snapshot", d: "Normalized, tenant-isolated", I: ScrollText },
                 { t: "Console & Copilot", d: "Never sees credentials", I: Bot },
               ].map(({ t, d, I }, i) => (
-                <li key={t} className="relative rounded-lg border border-border bg-card p-5">
+                <Reveal as="li" key={t} delay={i * 100} className="relative rounded-lg border border-border bg-card p-5 transition-colors duration-300 hover:border-primary/40">
                   <span className="font-mono text-xs text-muted-foreground">0{i + 1}</span>
                   <I className="mt-3 h-5 w-5 text-primary" aria-hidden />
                   <div className="mt-3 text-base font-semibold">{t}</div>
                   <div className="mt-1 text-sm text-muted-foreground">{d}</div>
-                  {i < 3 && <ArrowRight className="absolute -right-3.5 top-1/2 z-10 hidden h-5 w-5 -translate-y-1/2 rounded-full bg-muted text-muted-foreground md:block" aria-hidden />}
-                </li>
+                  {i < 3 && <ArrowRight className="absolute -right-3.5 top-1/2 z-10 hidden h-5 w-5 -translate-y-1/2 animate-pulse rounded-full bg-muted text-muted-foreground motion-reduce:animate-none md:block" aria-hidden />}
+                </Reveal>
               ))}
             </ol>
 
@@ -523,37 +550,39 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 { I: ShieldCheck, t: "Brute-force protection", d: "Login rate limiting and account lockout, same-origin checks on every mutating route." },
                 { I: Lock, t: "Tenant isolation", d: "Every query is scoped to your organization; isolation is covered by automated tests." },
                 { I: Webhook, t: "Signed webhooks", d: "Outbound webhooks carry an HMAC signature so receivers can verify them." },
-              ].map(({ I, t, d }) => (
-                <div key={t} className="flex gap-4">
+              ].map(({ I, t, d }, i) => (
+                <Reveal key={t} delay={(i % 3) * 80} className="flex gap-4">
                   <I className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
                   <div>
                     <h3 className="text-base font-semibold">{t}</h3>
                     <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">{d}</p>
                   </div>
-                </div>
+                </Reveal>
               ))}
             </div>
 
-            <div className="mt-12 rounded-lg border border-warning-border bg-warning-muted p-5 sm:p-6">
+            <Reveal className="mt-12 rounded-lg border border-warning-border bg-warning-muted p-5 sm:p-6">
               <h3 className="text-base font-semibold text-warning">What we do not claim</h3>
               <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-foreground/80">
                 Panoptes is in beta. It is not a compliance certification, a full CSPM or a SIEM, and we have not published third-party audit reports yet. Its security checks cover selected storage and network exposures — useful, but not every risk in your cloud.
               </p>
-            </div>
+            </Reveal>
           </div>
         </section>
 
         {/* ───────── Pricing ───────── */}
         <section id="pricing" className={SECTION} aria-labelledby="pricing-h">
           <div className={WRAP}>
-            <SectionHeading id="pricing-h" eyebrow="Pricing" title="Free shows you what you have. Pro tells you what to fix." />
+            <Reveal>
+              <SectionHeading id="pricing-h" eyebrow="Pricing" title="Free shows you what you have. Pro tells you what to fix." />
+            </Reveal>
 
             <div className="mt-10 grid items-stretch gap-4 lg:grid-cols-3">
-              {plans.map((p) => (
+              {plans.map((p, i) => (
+                <Reveal key={p.name} delay={i * 120} className="h-full">
                 <div
-                  key={p.name}
                   className={cn(
-                    "flex flex-col rounded-lg border bg-card p-6 sm:p-8",
+                    "flex h-full flex-col rounded-lg border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg sm:p-8",
                     p.featured ? "border-primary ring-1 ring-primary" : "border-border",
                   )}
                 >
@@ -585,12 +614,14 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                     )}
                   </div>
                 </div>
+                </Reveal>
               ))}
             </div>
 
             {/* comparison */}
             <div className="mt-16">
               <h3 className="text-2xl font-semibold tracking-tight">What each plan unlocks</h3>
+              <Reveal delay={80}>
               <div className="relative mt-5 overflow-x-auto rounded-lg border border-border bg-card">
                 <table className="w-full min-w-[640px] border-collapse text-left text-[15px]">
                   <caption className="sr-only">Plan comparison</caption>
@@ -618,6 +649,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                   </tbody>
                 </table>
               </div>
+              </Reveal>
               <p className="mt-3 text-sm text-muted-foreground">Billing is handled in the console. Prices in USD. Limits shown here come from the same plan configuration the console enforces.</p>
             </div>
           </div>
@@ -626,22 +658,28 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
         {/* ───────── FAQ ───────── */}
         <section id="faq" className={cn(SECTION, "border-t border-border bg-muted/40")} aria-labelledby="faq-h">
           <div className={cn(WRAP, "grid gap-10 lg:grid-cols-12")}>
-            <div className="lg:col-span-4">
+            <Reveal className="lg:col-span-4">
               <Eyebrow>Before you sign up</Eyebrow>
               <h2 id="faq-h" className="mt-3 text-balance text-3xl font-semibold tracking-tight">The questions security teams ask first.</h2>
               <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
                 Something missing? Email <a className="font-medium text-primary underline-offset-4 hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> — a person answers.
               </p>
-            </div>
+            </Reveal>
             <div className="lg:col-span-8">
-              {FAQ.map((item) => (
-                <details key={item.q} className="group border-b border-border first:border-t">
+              {FAQ.map((item, i) => (
+                <Reveal key={item.q} delay={i * 60}>
+                <details className="group border-b border-border first:border-t">
                   <summary className="flex cursor-pointer list-none items-start justify-between gap-6 py-5 text-left text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                     {item.q}
                     <ChevronDown className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
                   </summary>
-                  <p className="max-w-3xl pb-5 text-[15px] leading-relaxed text-muted-foreground">{item.a}</p>
+                  <div className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 ease-out group-open:grid-rows-[1fr] motion-reduce:transition-none">
+                    <div className="overflow-hidden">
+                      <p className="max-w-3xl pb-5 text-[15px] leading-relaxed text-muted-foreground">{item.a}</p>
+                    </div>
+                  </div>
                 </details>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -650,7 +688,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
         {/* ───────── Final CTA ───────── */}
         <section className="py-16 sm:py-20" aria-labelledby="final-cta">
           <div className={WRAP}>
-            <div className="flex flex-col gap-8 rounded-lg border border-border bg-card p-8 sm:p-10 lg:flex-row lg:items-center lg:justify-between">
+            <Reveal variant="zoom" className="flex flex-col gap-8 rounded-lg border border-border bg-card p-8 sm:p-10 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-2xl">
                 <h2 id="final-cta" className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">See your whole cloud today, not after the next invoice.</h2>
                 <p className="mt-3 text-base leading-relaxed text-muted-foreground">
@@ -661,7 +699,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 <CtaLink href={isAuthenticated ? "/" : "/register"}>{isAuthenticated ? "Open your console" : "Create a free account"}</CtaLink>
                 <Link href="/docs" className={buttonVariants({ variant: "outline", size: "lg" })}>Read the docs first</Link>
               </div>
-            </div>
+            </Reveal>
           </div>
         </section>
       </main>

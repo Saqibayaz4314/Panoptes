@@ -1,18 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, AlertTriangle, XCircle, Clock, Database, Server, Activity } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, Database, Server, Activity } from "lucide-react";
 import PublicShell from "@/components/layout/PublicShell";
 
 interface HealthData {
   status: "healthy" | "degraded" | "unhealthy";
-  uptime: number;
   timestamp: string;
-  metrics: {
-    // null when the database is unreachable — the UI must render "—" then.
-    dbLatencyMs: number | null;
-    memoryRssMb: number;
-    memoryHeapMb: number;
+  subsystems: {
+    database: "healthy" | "degraded" | "offline";
+    memory: "healthy" | "degraded";
   };
   incidents: Array<{
     id: string;
@@ -21,7 +18,6 @@ interface HealthData {
     status: string;
     startedAt: string;
   }>;
-  processingTimeMs: number;
 }
 
 export default function StatusClient() {
@@ -90,45 +86,37 @@ export default function StatusClient() {
           </p>
         </div>
 
-        {/* Metrics Grid */}
-        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-lg border border-border bg-card p-5">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground mb-4">
-              <Server aria-hidden="true" className="h-4 w-4 text-muted-foreground" /> API Edge
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-foreground">
-                {data && typeof data.processingTimeMs === "number"
-                  ? data.processingTimeMs.toFixed(0)
-                  : "—"}
-              </span>
-              <span className="text-xs text-muted-foreground">ms latency</span>
-            </div>
-          </div>
-          <div className="rounded-lg border border-border bg-card p-5">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground mb-4">
-              <Database aria-hidden="true" className="h-4 w-4 text-muted-foreground" /> Database
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-foreground">
-                {data && data.metrics?.dbLatencyMs != null
-                  ? data.metrics.dbLatencyMs.toFixed(0)
-                  : "—"}
-              </span>
-              <span className="text-xs text-muted-foreground">ms latency</span>
-            </div>
-          </div>
-          <div className="rounded-lg border border-border bg-card p-5">
-            <div className="mb-4 flex items-center gap-2 text-sm font-medium text-foreground">
-              <Clock aria-hidden="true" className="h-4 w-4 text-muted-foreground" /> Last checked
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-semibold tabular-nums text-foreground">
-                {data ? new Date(data.timestamp).toLocaleTimeString() : "—"}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">Uptime percentages are not published yet.</p>
-          </div>
+        {/* Services — availability only; internal numbers (latency, memory,
+            versions) stay out of the public page by design. */}
+        <h2 className="mt-10 text-xl font-semibold text-foreground">Services</h2>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {[
+            { label: "API Edge", state: data?.status ?? "unhealthy", note: "Dashboard and API availability" },
+            { label: "Database", state: data?.subsystems?.database ?? "offline", note: "Data store connectivity" },
+          ].map((service) => {
+            const ok = service.state === "healthy";
+            const down = service.state === "unhealthy" || service.state === "offline";
+            return (
+              <div key={service.label} className="rounded-lg border border-border bg-card p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    {service.label === "API Edge" ? (
+                      <Server aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+                    ) : (
+                      <Database aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+                    )}
+                    {service.label}
+                  </div>
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                    ok ? "bg-success-muted text-success" : down ? "bg-error-muted text-error" : "bg-warning-muted text-warning"
+                  }`}>
+                    {ok ? "Operational" : down ? "Outage" : "Degraded"}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">{service.note}</p>
+              </div>
+            );
+          })}
         </div>
 
         {/* Incident History */}

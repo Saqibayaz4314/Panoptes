@@ -23,7 +23,6 @@ export default async function OnboardingPage() {
   return (
     <OnboardingWizard
       userName={session.user.name ?? ""}
-      allowMock={process.env.ALLOW_MOCK_ACCOUNTS === "true"}
     />
   );
 }
