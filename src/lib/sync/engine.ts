@@ -25,6 +25,10 @@ import VmSchedule from "@/models/VmSchedule";
 import { evaluateBudgetAlerts } from "@/lib/alerts/evaluator";
 import { detectAnomaliesForAccount } from "@/lib/ai/anomaly";
 import { redact } from "@/lib/redact";
+import { emitSyncFailed } from "@/lib/notify/emitters";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
+import { getPlanLimits } from "@/lib/billing/entitlements";
+import { applyResourceCap } from "@/lib/billing/limits";
 
 /** Result of syncing a single account. */
 export interface SyncSummary {
@@ -38,6 +42,8 @@ export interface SyncSummary {
   costs: number;
   /** Resources removed by the stale sweep. */
   removed: number;
+  /** Discovered resources NOT stored because the plan's resource cap was reached. */
+  skippedByPlan?: number;
   lastSyncedAt: Date | null;
   /** Present when ok === false. */
   error?: string;
@@ -314,6 +320,27 @@ export async function syncAccount(accountId: string): Promise<SyncSummary> {
   }
 }
 
+/** Apply the organization's maxResources quota to a freshly discovered inventory. */
+async function capToPlan(
+  organizationId: mongoose.Types.ObjectId | string,
+  accountId: mongoose.Types.ObjectId,
+  vms: NormalizedVM[],
+  storages: NormalizedStorage[]
+): Promise<{ vms: NormalizedVM[]; storages: NormalizedStorage[]; skipped: number }> {
+  const ent = await getOrgEntitlement(String(organizationId));
+  const cap = getPlanLimits(ent.effectiveTier).maxResources;
+  if (cap === null) return { vms, storages, skipped: 0 };
+
+  const siblings = await CloudAccount.find({ organizationId, _id: { $ne: accountId } })
+    .select("_id")
+    .lean();
+  const others = await Resource.countDocuments({
+    cloudAccountId: { $in: siblings.map((a) => a._id) },
+    type: { $in: ["vm", "storage"] },
+  });
+  return applyResourceCap(vms, storages, Math.max(0, cap - others));
+}
+
 async function runSync(accountId: string): Promise<SyncSummary> {
   await connectDB();
 
@@ -335,6 +362,10 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     lastSyncedAt: null,
   };
 
+  // Only the healthy → failing transition notifies; an account that keeps
+  // failing every cycle must not re-alert every 10 minutes.
+  const wasHealthy = account.status === "connected";
+
   const scanStart = new Date();
 
   try {
@@ -344,7 +375,7 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     // internally, and live providers may do the same in future. Cost
     // fetching is best-effort (see fetchCostsBestEffort): a billing API
     // failure must not fail the resource sync.
-    const [vms, storages, costs] = await Promise.all([
+    const [discoveredVms, discoveredStorages, costs] = await Promise.all([
       providerClient.listVMs(),
       providerClient.listStorage(),
       fetchCostsBestEffort(
@@ -352,6 +383,20 @@ async function runSync(accountId: string): Promise<SyncSummary> {
         base.label
       ),
     ]);
+
+    // Plan quota: the organization's plan caps total tracked resources
+    // (Free: 100). Only what fits is stored; the rest is counted and reported.
+    const { vms, storages, skipped } = await capToPlan(
+      account.organizationId,
+      account._id,
+      discoveredVms,
+      discoveredStorages
+    );
+    if (skipped > 0) {
+      console.warn(
+        `[sync] account ${account._id}: ${skipped} resource(s) not stored — plan resource limit reached`
+      );
+    }
 
     await bulkWriteChunks(
       Resource,
@@ -425,6 +470,7 @@ async function runSync(accountId: string): Promise<SyncSummary> {
       resources: vms.length + storages.length,
       costs: costs.length,
       removed: swept.deletedCount ?? 0,
+      skippedByPlan: skipped,
       lastSyncedAt: finishedAt,
     };
   } catch (err) {
@@ -453,6 +499,16 @@ async function runSync(accountId: string): Promise<SyncSummary> {
         `[sync] failed to mark account ${base.accountId} status:`,
         redact(markErr)
       );
+    }
+
+    if (wasHealthy) {
+      void emitSyncFailed(String(account.organizationId), {
+        accountId: base.accountId,
+        label: base.label,
+        provider: base.provider,
+        reauthRequired: authFailure,
+        error: message.slice(0, 300),
+      });
     }
 
     throw Object.assign(

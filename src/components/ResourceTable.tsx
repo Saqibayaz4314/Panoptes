@@ -277,8 +277,16 @@ export default function ResourceTable({
   const hasActionsColumn = canWrite && (type === "vm" || isPod);
 
   // -- UI state -------------------------------------------------------------
-  const [provider, setProvider] = React.useState("all");
-  const [status, setStatus] = React.useState("all");
+  // Deep links from the overview ("/vms?status=error") pre-select a filter;
+  // unknown values are ignored so a bad URL can never produce an empty table.
+  const [provider, setProvider] = React.useState(() => {
+    const v = searchParams.get("provider") ?? "";
+    return (isK8s ? K8S_PROVIDER_OPTIONS : PROVIDER_OPTIONS).includes(v as CloudProvider) ? v : "all";
+  });
+  const [status, setStatus] = React.useState(() => {
+    const v = searchParams.get("status") ?? "";
+    return (STATUS_OPTIONS as string[]).includes(v) ? v : "all";
+  });
   const [region, setRegion] = React.useState("all");
   const [tag, setTag] = React.useState("all");
   const [searchInput, setSearchInput] = React.useState(
@@ -633,7 +641,7 @@ export default function ResourceTable({
           <a
             href={buildExportUrl()}
             download
-            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-muted-foreground shadow-sm transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
             title="Export current view as CSV"
           >
             <Download aria-hidden="true" className="h-3.5 w-3.5" />
@@ -647,7 +655,7 @@ export default function ResourceTable({
         <div className="max-h-[calc(100vh-21rem)] overflow-auto">
           <Table>
             <TableHeader className="sticky top-0 z-10">
-              <TableRow className="border-border bg-surface-hover/80 backdrop-blur hover:bg-surface-hover/80">
+              <TableRow className="border-border bg-surface-hover/80 hover:bg-surface-hover/80">
                 {columns.map((col) => (
                   <TableHead key={col.key} className="h-9 px-3 py-0">
                     <button
@@ -655,7 +663,7 @@ export default function ResourceTable({
                       onClick={() => toggleSort(col.key)}
                       aria-label={`Sort by ${col.label}`}
                       className={cn(
-                        "inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em]",
+                        "inline-flex items-center gap-1 text-[11px] font-semibold",
                         "text-muted-foreground transition-colors hover:text-foreground",
                         "rounded-sm focus-visible:ring-2 focus-visible:ring-ring",
                         sort.key === col.key && "text-foreground"
@@ -667,7 +675,7 @@ export default function ResourceTable({
                   </TableHead>
                 ))}
                 {hasActionsColumn ? (
-                  <TableHead className="h-9 px-3 py-0 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  <TableHead className="h-9 px-3 py-0 text-right text-[11px] font-semibold text-muted-foreground">
                     Actions
                   </TableHead>
                 ) : null}
@@ -731,7 +739,7 @@ export default function ResourceTable({
                         ) : (
                           <Button
                             asChild
-                            className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                            className="mt-5 bg-primary text-primary-foreground hover:bg-primary-hover"
                           >
                             <Link href="/onboarding">Connect account</Link>
                           </Button>
@@ -790,7 +798,7 @@ export default function ResourceTable({
                           return (
                             <span
                               title={`${drift} open drift finding${drift === 1 ? "" : "s"} — see the IaC Drift page`}
-                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-accent-cost/40 bg-accent-cost/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent-cost"
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-warning-border bg-warning-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-warning"
                             >
                               <GitCompareArrows aria-hidden="true" className="h-2.5 w-2.5" />
                               drift{drift > 1 ? ` ×${drift}` : ""}
@@ -1004,7 +1012,7 @@ export default function ResourceTable({
 
               {type === "vm" && selected.tags.length > 0 ? (
                 <div>
-                  <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
                     Tags
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -1018,7 +1026,7 @@ export default function ResourceTable({
               ) : null}
 
               <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
                   Raw provider metadata
                 </p>
                 {rawLoading ? (

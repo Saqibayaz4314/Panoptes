@@ -1,521 +1,675 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import {
-  Cloud, Globe, TrendingDown, GitCompareArrows,
-  ShieldCheck, Boxes, Bot, BookOpen, Zap,
-  AlertTriangle, Users, Settings, Menu, X,
-  ArrowRight, Search, FileSpreadsheet, Bell,
-  Activity, BarChart3, Clock, PieChart, Download, CheckCircle2
-} from "lucide-react";
+import { AlertTriangle, Info, Lightbulb, Link2, Menu, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import ProviderIcon from "@/components/ProviderIcon";
+import Logo from "@/components/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { buttonVariants } from "@/components/ui/button";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
+import { getPlanLimits } from "@/lib/billing/entitlements";
 
-const NAV = [
+/* ------------------------------------------------------------------ */
+/* Navigation                                                          */
+/* ------------------------------------------------------------------ */
+
+interface NavItem {
+  id: string;
+  label: string;
+  keywords?: string;
+}
+
+const NAV: { group: string; items: NavItem[] }[] = [
   {
-    group: "Getting Started",
+    group: "Getting started",
     items: [
-      { id: "what-is", label: "What is Panoptes?", icon: BookOpen },
-      { id: "quickstart", label: "Quick Start", icon: Zap },
-      { id: "connect-accounts", label: "Connect Cloud Accounts", icon: Cloud },
+      { id: "overview", label: "Overview", keywords: "what is panoptes introduction" },
+      { id: "quickstart", label: "Quick start", keywords: "first account sync register" },
+      { id: "connect-accounts", label: "Connect cloud accounts", keywords: "aws gcp azure iam credentials read-only permissions" },
     ],
   },
   {
-    group: "Core Features",
+    group: "Features",
     items: [
-      { id: "inventory", label: "Cloud Inventory", icon: Globe },
-      { id: "billing", label: "Billing & Forecasts", icon: PieChart },
-      { id: "finops", label: "FinOps & Cost Optimization", icon: TrendingDown },
-      { id: "drift", label: "IaC Drift Detection", icon: GitCompareArrows },
-      { id: "security", label: "Security Scanning", icon: ShieldCheck },
-      { id: "kubernetes", label: "Kubernetes", icon: Boxes },
-      { id: "ai-copilot", label: "AI Cloud Copilot", icon: Bot },
+      { id: "inventory", label: "Inventory", keywords: "vms storage resources filter export" },
+      { id: "cost", label: "Cost analysis", keywords: "billing spend forecast trend service" },
+      { id: "anomalies", label: "Cost anomalies", keywords: "spike baseline threshold" },
+      { id: "savings", label: "Savings recommendations", keywords: "idle right-size tags optimization finops" },
+      { id: "security", label: "Security scanning", keywords: "public bucket ssh rdp ports findings severity" },
+      { id: "drift", label: "Terraform drift", keywords: "tfstate unmanaged missing changed iac" },
+      { id: "kubernetes", label: "Kubernetes", keywords: "cluster pods nodes kubeconfig logs eks gke aks" },
+      { id: "copilot", label: "AI Copilot", keywords: "ai questions groq" },
     ],
   },
   {
-    group: "Management",
+    group: "Operations",
     items: [
-      { id: "alerts", label: "Alerts & Anomalies", icon: Bell },
-      { id: "reports", label: "Reports & Automation", icon: Clock },
-      { id: "team", label: "Team & Roles", icon: Users },
-      { id: "settings", label: "Settings & Security", icon: Settings },
+      { id: "alerts", label: "Alerts and notifications", keywords: "budget slack webhook retries" },
+      { id: "approvals", label: "Approvals", keywords: "action requests remediation" },
+      { id: "reports", label: "Executive report", keywords: "excel export summary" },
+    ],
+  },
+  {
+    group: "Organization",
+    items: [
+      { id: "team", label: "Team and roles", keywords: "owner admin member viewer invite" },
+      { id: "account-security", label: "Account security", keywords: "2fa totp password encryption audit log" },
+      { id: "plans", label: "Plans and limits", keywords: "free pro enterprise trial retention" },
     ],
   },
 ];
 
-function Section({ id, icon: Icon, color, title, children }: {
-  id: string; icon: React.ElementType; color: string; title: string; children: React.ReactNode;
-}) {
+const ALL_IDS = NAV.flatMap((g) => g.items.map((i) => i.id));
+
+/* ------------------------------------------------------------------ */
+/* Content building blocks                                             */
+/* ------------------------------------------------------------------ */
+
+const SectionContext = React.createContext("");
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+function AnchorLink({ id, label }: { id: string; label: string }) {
   return (
-    <div id={id} className="scroll-mt-20 py-10 border-b border-white/[0.06] last:border-0">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: color + "15", border: `1px solid ${color}25` }}>
-          <Icon className="h-4 w-4" style={{ color }} />
-        </div>
-        <h2 className="text-2xl font-bold text-white">{title}</h2>
+    <a
+      href={`#${id}`}
+      aria-label={`Link to ${label}`}
+      className="ml-2 inline-flex align-middle text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+    >
+      <Link2 className="h-4 w-4" aria-hidden />
+    </a>
+  );
+}
+
+function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: React.ReactNode }) {
+  return (
+    <section id={id} data-doc-section className="scroll-mt-24 border-t border-border pt-12 first:border-t-0 first:pt-0">
+      <SectionContext.Provider value={id}>
+        <h2 data-spy className="group text-[26px] font-semibold leading-tight tracking-tight">
+          {title}
+          <AnchorLink id={id} label={title} />
+        </h2>
+        {lead && <p className="mt-3 text-lg leading-8 text-muted-foreground">{lead}</p>}
+        <div className="mt-6 space-y-5">{children}</div>
+      </SectionContext.Provider>
+    </section>
+  );
+}
+
+function H3({ children }: { children: string }) {
+  const section = React.useContext(SectionContext);
+  const id = `${section}-${slug(children)}`;
+  return (
+    <h3 id={id} data-spy data-label={children} className="group scroll-mt-24 pt-4 text-lg font-semibold tracking-tight">
+      {children}
+      <AnchorLink id={id} label={children} />
+    </h3>
+  );
+}
+
+function P({ children }: { children: React.ReactNode }) {
+  return <p className="text-[15px] leading-7 text-foreground/85">{children}</p>;
+}
+
+function C({ children }: { children: React.ReactNode }) {
+  return <code className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{children}</code>;
+}
+
+function UL({ children }: { children: React.ReactNode }) {
+  return <ul className="list-disc space-y-2 pl-5 text-[15px] leading-7 text-foreground/85 marker:text-muted-foreground">{children}</ul>;
+}
+
+function Steps({ items }: { items: { title: string; body: React.ReactNode }[] }) {
+  return (
+    <ol className="space-y-5">
+      {items.map((s, i) => (
+        <li key={s.title} className="flex gap-4">
+          <span aria-hidden className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold">
+            {i + 1}
+          </span>
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold leading-7">{s.title}</div>
+            <div className="text-[15px] leading-7 text-foreground/85">{s.body}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Callout({ type = "note", title, children }: { type?: "note" | "warning" | "tip"; title?: string; children: React.ReactNode }) {
+  const map = {
+    note: { box: "border-info-border bg-info-muted", ink: "text-info", Icon: Info, label: "Note" },
+    warning: { box: "border-warning-border bg-warning-muted", ink: "text-warning", Icon: AlertTriangle, label: "Warning" },
+    tip: { box: "border-success-border bg-success-muted", ink: "text-success", Icon: Lightbulb, label: "Tip" },
+  } as const;
+  const s = map[type];
+  return (
+    <aside className={cn("flex gap-3 rounded-md border px-4 py-3.5", s.box)}>
+      <s.Icon className={cn("mt-1 h-4 w-4 shrink-0", s.ink)} aria-hidden />
+      <div className="min-w-0 text-[15px] leading-7 text-foreground/90">
+        <span className={cn("font-semibold", s.ink)}>{title ?? s.label}. </span>
+        {children}
       </div>
-      <div className="space-y-5">{children}</div>
+    </aside>
+  );
+}
+
+function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto rounded-md border border-border">
+      <table className="w-full min-w-[480px] border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b border-border bg-muted/60">
+            {head.map((h) => (
+              <th key={h} scope="col" className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-b border-border last:border-b-0 align-top">
+              {r.map((cell, j) => (
+                <td key={j} className={cn("px-4 py-3 text-[14px] leading-6", j === 0 ? "whitespace-nowrap font-medium" : "text-foreground/85")}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function Para({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm leading-relaxed text-[#64748B]">{children}</p>;
-}
-
-function H3({ children }: { children: React.ReactNode }) {
-  return <h3 className="mt-6 mb-3 text-base font-semibold text-white">{children}</h3>;
-}
-
-function StepCard({ n, title, desc }: { n: string; title: string; desc: string }) {
+function Code({ title, children }: { title?: string; children: string }) {
   return (
-    <div className="flex gap-4 rounded-xl border border-white/[0.06] bg-[#0D1525] p-5">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2DD4BF]/10 font-mono text-sm font-bold text-[#2DD4BF]">{n}</div>
-      <div>
-        <div className="text-sm font-semibold text-white">{title}</div>
-        <p className="mt-1 text-xs leading-relaxed text-[#64748B]">{desc}</p>
-      </div>
-    </div>
+    <figure className="overflow-hidden rounded-md border border-border bg-muted/40">
+      {title && <figcaption className="border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground">{title}</figcaption>}
+      <pre className="overflow-x-auto px-4 py-3 font-mono text-[13px] leading-6 text-foreground">{children}</pre>
+    </figure>
   );
 }
 
-function Callout({ type = "note", children }: { type?: "note" | "warn" | "tip"; children: React.ReactNode }) {
-  const styles = {
-    note: { border: "#38BDF8", bg: "#38BDF8", icon: "ℹ" },
-    warn: { border: "#F0B429", bg: "#F0B429", icon: "⚠" },
-    tip:  { border: "#34D399", bg: "#34D399", icon: "✓" },
-  };
-  const s = styles[type];
-  return (
-    <div className="flex gap-3 rounded-xl border p-4" style={{ borderColor: s.border + "30", background: s.bg + "08" }}>
-      <span className="mt-0.5 text-sm font-bold" style={{ color: s.border }}>{s.icon}</span>
-      <p className="text-sm leading-relaxed text-[#94A3B8]">{children}</p>
-    </div>
-  );
-}
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
-function ProviderStep({ provider, role, where }: { provider: "aws"|"gcp"|"azure"; role: string; where: string }) {
-  return (
-    <div className="flex items-start gap-3 rounded-lg border border-white/[0.06] bg-[#0D1525] px-4 py-3">
-      <ProviderIcon provider={provider} size={18} />
-      <div>
-        <div className="flex items-center gap-2">
-          <span className="text-[13px] font-semibold text-white capitalize">{provider.toUpperCase()}</span>
-          <code className="rounded bg-white/[0.06] px-1.5 text-[11px] text-[#2DD4BF]">{role}</code>
-        </div>
-        <p className="mt-0.5 text-xs text-[#475569]">{where}</p>
-      </div>
-    </div>
-  );
-}
-
-function FeatureRow({ icon: Icon, color, title, desc }: { icon: React.ElementType; color: string; title: string; desc: string }) {
-  return (
-    <div className="flex gap-3">
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md" style={{ background: color + "15" }}>
-        <Icon className="h-3.5 w-3.5" style={{ color }} />
-      </div>
-      <div>
-        <div className="text-sm font-medium text-white">{title}</div>
-        <p className="mt-0.5 text-xs text-[#64748B]">{desc}</p>
-      </div>
-    </div>
-  );
-}
+const PLAN_LIMITS = {
+  free: getPlanLimits("free"),
+  pro: getPlanLimits("growth"),
+  ent: getPlanLimits("enterprise"),
+};
+const lim = (n: number | null) => (n == null ? "Unlimited" : String(n));
 
 export default function DocsClient() {
-  const [active, setActive] = React.useState("what-is");
-  const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  const [active, setActive] = React.useState<string>("overview");
+  const [activeHeading, setActiveHeading] = React.useState<string>("");
+  const [toc, setToc] = React.useState<{ id: string; label: string }[]>([]);
+  const [drawer, setDrawer] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const mainRef = React.useRef<HTMLElement>(null);
 
-  const scrollTo = (id: string) => {
+  /* Ctrl/⌘ K focuses the sidebar search. */
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setDrawer(true);
+        window.setTimeout(() => searchRef.current?.focus(), 30);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /* Scroll-spy over headings; the section of the heading in view is "active". */
+  React.useEffect(() => {
+    const root = mainRef.current;
+    if (!root) return;
+    const heads = Array.from(root.querySelectorAll<HTMLElement>("[data-spy]"));
+    const visible = new Set<Element>();
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) visible.add(e.target);
+          else visible.delete(e.target);
+        }
+        const first = heads.find((h) => visible.has(h));
+        if (first) {
+          setActiveHeading(first.id);
+          const sec = first.closest("[data-doc-section]");
+          if (sec?.id) setActive(sec.id);
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    );
+    heads.forEach((h) => obs.observe(h));
+    return () => obs.disconnect();
+  }, []);
+
+  /* "On this page" = the sub-headings of the active section. */
+  React.useEffect(() => {
+    const sec = document.getElementById(active);
+    const items = sec ? Array.from(sec.querySelectorAll<HTMLElement>("h3[id]")).map((h) => ({ id: h.id, label: h.dataset.label ?? h.textContent ?? "" })) : [];
+    setToc(items);
+  }, [active]);
+
+  /* Deep links: scroll to the hash on first load. */
+  React.useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (hash) window.setTimeout(() => document.getElementById(hash)?.scrollIntoView(), 50);
+  }, []);
+
+  const go = (id: string) => {
+    setDrawer(false);
     setActive(id);
-    setSidebarOpen(false);
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+    window.history.replaceState(null, "", `#${id}`);
+    document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
 
+  const q = query.trim().toLowerCase();
+  const groups = NAV.map((g) => ({
+    ...g,
+    items: q ? g.items.filter((i) => `${i.label} ${i.keywords ?? ""}`.toLowerCase().includes(q)) : g.items,
+  })).filter((g) => g.items.length > 0);
+
+  const index = ALL_IDS.indexOf(active);
+  const prev = index > 0 ? NAV.flatMap((g) => g.items)[index - 1] : null;
+  const next = index >= 0 && index < ALL_IDS.length - 1 ? NAV.flatMap((g) => g.items)[index + 1] : null;
+
   return (
-    <div className="min-h-screen bg-[#060A14] text-[#E2E8F0]">
-      {/* Top nav */}
-      <header className="sticky top-0 z-50 border-b border-white/[0.06] bg-[#060A14]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#2DD4BF]/10 ring-1 ring-[#2DD4BF]/20">
-              <Cloud className="h-4 w-4 text-[#2DD4BF]" strokeWidth={2} />
-            </div>
-            <span className="text-[15px] font-semibold tracking-tight text-white">Panoptes</span>
-            <span className="hidden text-[#475569] sm:inline">/</span>
-            <span className="hidden text-[13px] font-medium text-[#94A3B8] sm:inline">Documentation</span>
+    <div className="min-h-screen bg-background text-foreground">
+      <a href="#docs-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:border focus:border-input focus:bg-card focus:px-3 focus:py-2 focus:text-sm">
+        Skip to content
+      </a>
+
+      {/* Header */}
+      <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="mx-auto flex h-14 max-w-[88rem] items-center gap-4 px-4 sm:px-6">
+          <button
+            type="button"
+            onClick={() => setDrawer((v) => !v)}
+            aria-label={drawer ? "Close navigation" : "Open navigation"}
+            aria-expanded={drawer}
+            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+          >
+            {drawer ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+          <Link href="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Panoptes home">
+            <Logo className="h-7 w-7" />
+            <span className="text-[16px] font-semibold tracking-tight">Panoptes</span>
           </Link>
-          <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-2 rounded-lg border border-white/[0.08] bg-[#0D1525] px-3 py-1.5 sm:flex">
-              <Search className="h-3.5 w-3.5 text-[#475569]" />
-              <span className="text-[12px] text-[#475569]">Search docs...</span>
-              <kbd className="rounded border border-white/[0.06] bg-white/[0.04] px-1.5 text-[10px] text-[#475569]">⌘K</kbd>
-            </div>
-            <Link href="/" className="text-[13px] font-medium text-[#94A3B8] hover:text-white">← Home</Link>
-            <Link href="/register" className="hidden sm:inline-flex items-center gap-1.5 rounded-md bg-[#2DD4BF] px-3 py-1.5 text-[13px] font-semibold text-[#060A14] hover:bg-[#5EEAD4]">
-              Get started free <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-            <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} className="flex h-8 w-8 items-center justify-center rounded-md text-[#94A3B8] hover:text-white lg:hidden">
-              {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+          <span className="hidden h-5 w-px bg-border sm:block" aria-hidden />
+          <span className="hidden text-sm font-medium text-muted-foreground sm:block">Documentation</span>
+          <div className="ml-auto flex items-center gap-2">
+            <Link href="/status" className="hidden rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground md:block">Status</Link>
+            <ThemeToggle compact />
+            <Link href="/login" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden sm:inline-flex")}>Sign in</Link>
+            <Link href="/register" className={buttonVariants({ size: "sm" })}>Start free</Link>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-[88rem] px-4 sm:px-6">
         {/* Sidebar */}
-        <aside className={cn(
-          "fixed inset-y-0 left-0 z-40 w-64 border-r border-white/[0.06] bg-[#060A14] pt-16 transition-transform lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:translate-x-0 lg:overflow-y-auto",
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        )}>
-          <nav className="p-4 space-y-6">
-            {NAV.map((group) => (
-              <div key={group.group}>
-                <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-[#475569]">{group.group}</p>
-                {group.items.map((item) => {
-                  const ItemIcon = item.icon;
-                  return (
-                    <button key={item.id} type="button" onClick={() => scrollTo(item.id)}
-                      className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition-colors",
-                        active === item.id ? "bg-[#2DD4BF]/10 text-[#2DD4BF]" : "text-[#64748B] hover:bg-white/[0.04] hover:text-white"
-                      )}>
-                      <ItemIcon className="h-4 w-4 shrink-0" />{item.label}
-                    </button>
-                  );
-                })}
+        <aside
+          className={cn(
+            "fixed inset-y-0 left-0 z-40 w-72 overflow-y-auto border-r border-border bg-background px-4 pb-10 pt-20 transition-transform motion-reduce:transition-none",
+            "lg:sticky lg:top-14 lg:z-0 lg:h-[calc(100vh-3.5rem)] lg:w-64 lg:shrink-0 lg:translate-x-0 lg:border-r-0 lg:px-0 lg:pb-12 lg:pr-6 lg:pt-8",
+            drawer ? "translate-x-0" : "-translate-x-full",
+          )}
+        >
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <input
+              ref={searchRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter topics"
+              aria-label="Filter documentation topics"
+              className="h-9 w-full rounded-md border border-input bg-control pl-8 pr-12 text-sm text-control-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground sm:inline">Ctrl K</kbd>
+          </div>
+
+          <nav aria-label="Documentation" className="mt-6 space-y-6">
+            {groups.map((g) => (
+              <div key={g.group}>
+                <p className="mb-1.5 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g.group}</p>
+                <ul>
+                  {g.items.map((item) => {
+                    const on = active === item.id;
+                    return (
+                      <li key={item.id}>
+                        <a
+                          href={`#${item.id}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            go(item.id);
+                          }}
+                          aria-current={on ? "location" : undefined}
+                          className={cn(
+                            "block border-l-2 py-1.5 pl-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                            on ? "border-primary font-medium text-primary" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+                          )}
+                        >
+                          {item.label}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             ))}
+            {groups.length === 0 && <p className="px-3 text-sm text-muted-foreground">No topic matches “{query}”.</p>}
           </nav>
         </aside>
+        {drawer && <div className="fixed inset-0 z-30 bg-foreground/30 lg:hidden" onClick={() => setDrawer(false)} aria-hidden />}
 
-        {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+        {/* Content */}
+        <main id="docs-main" ref={mainRef} className="min-w-0 flex-1 px-0 py-10 lg:px-12 lg:py-12">
+          <div className="mx-auto max-w-3xl">
+            <header className="mb-12">
+              <p className="text-sm font-medium text-primary">Documentation</p>
+              <h1 className="mt-2 text-4xl font-semibold tracking-tight">Panoptes documentation</h1>
+              <p className="mt-4 text-lg leading-8 text-muted-foreground">
+                How to connect your cloud accounts, read your spend, find exposure and drift, and run Panoptes with your team.
+              </p>
+            </header>
 
-        {/* Main content */}
-        <main className="min-w-0 flex-1 py-10 lg:pl-10">
+            <div className="space-y-14">
+              {/* ───────────── Overview ───────────── */}
+              <Section id="overview" title="Overview" lead="Panoptes gives engineering teams one view of what they run, what it costs and what is exposed, across AWS, Azure, Google Cloud and Kubernetes.">
+                <P>
+                  You connect cloud accounts with credentials of your choice. Panoptes starts with <strong>read-only</strong> access, syncs a snapshot of your resources, spend and findings into one normalized model, and refreshes it on a schedule. The console always shows when the data was last synced, so you can tell a live number from a stale one.
+                </P>
+                <H3>What you can do</H3>
+                <UL>
+                  <li><strong>Inventory</strong> — VMs, storage and Kubernetes workloads from every connected account in one filterable list.</li>
+                  <li><strong>Cost</strong> — spend by provider and service, a six-month trend, a month-end forecast and anomaly detection.</li>
+                  <li><strong>Savings</strong> — idle VMs, right-sizing candidates and resources missing required tags.</li>
+                  <li><strong>Security</strong> — public storage and sensitive ports open to the internet, ranked by severity.</li>
+                  <li><strong>Terraform drift</strong> — resources created, removed or changed outside Terraform.</li>
+                  <li><strong>AI Copilot</strong> — plain-English questions answered from your synced data.</li>
+                </UL>
+                <Callout type="note" title="Beta">
+                  Panoptes is in beta. Coverage is deliberately focused and some workflows have known limits; each section below says what is and is not covered.
+                </Callout>
+                <Callout type="warning" title="Changes to your cloud">
+                  With read-only credentials Panoptes cannot change anything. Actions such as starting, stopping or restarting a VM run only when a user with write access clicks them, only if the credential allows it, and are recorded in the audit log.
+                </Callout>
+              </Section>
 
-          <div className="mb-10 border-b border-white/[0.06] pb-8">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2DD4BF]/20 bg-[#2DD4BF]/5 px-3 py-1 text-xs font-medium text-[#2DD4BF]">
-              Panoptes Docs · v2.0
+              {/* ───────────── Quick start ───────────── */}
+              <Section id="quickstart" title="Quick start" lead="Connect one account and see your inventory in a few minutes.">
+                <Steps
+                  items={[
+                    { title: "Create an account", body: <>Register at <Link href="/register" className="text-primary underline-offset-4 hover:underline">/register</Link>. A workspace is created for you and starts with a {TRIAL_DAYS}-day Pro trial, no card needed. After the trial it moves to Free unless you subscribe.</> },
+                    { title: "Connect a cloud account", body: <>Open <strong>Settings → Connected cloud accounts → Connect account</strong>, choose a provider and paste read-only credentials. They are tested before they are saved.</> },
+                    { title: "Wait for the first sync", body: "The first sync pulls resources and cost history. Larger accounts take longer; the Overview shows the last sync time once it completes." },
+                    { title: "Open the Overview", body: <>The <strong>Needs attention</strong> list shows what to look at first, and every item links to the screen where you can act on it.</> },
+                  ]}
+                />
+              </Section>
+
+              {/* ───────────── Connect accounts ───────────── */}
+              <Section id="connect-accounts" title="Connect cloud accounts" lead="Create a dedicated, read-only credential for Panoptes in each cloud.">
+                <P>Credentials are encrypted with AES-256-GCM before they are stored, are never returned by any API response, and are never sent to the AI Copilot.</P>
+                <H3>Permissions by provider</H3>
+                <Table
+                  head={["Provider", "Credential", "Read-only permissions"]}
+                  rows={[
+                    ["AWS", "Access key of a dedicated IAM user", <><C>EC2ReadOnlyAccess</C>, <C>AmazonS3ReadOnlyAccess</C> and Cost Explorer read access</>],
+                    ["Google Cloud", "Service account JSON key", <>Compute Viewer, Storage Viewer, Billing Viewer</>],
+                    ["Azure", "App registration (tenant, client, secret, subscription IDs)", <>Reader on the subscription</>],
+                  ]}
+                />
+                <H3>Optional write permissions</H3>
+                <P>Start, stop and restart actions on VMs need extra permissions on the same credential. They are optional and never required for visibility.</P>
+                <Code title="AWS — additional IAM actions">{`ec2:StartInstances\nec2:StopInstances\nec2:RebootInstances`}</Code>
+                <Table
+                  head={["Provider", "Additional role"]}
+                  rows={[
+                    ["Google Cloud", <><C>roles/compute.instanceAdmin.v1</C>, or a custom role with start, stop and reset permissions</>],
+                    ["Azure", "Virtual Machine Contributor, or a custom role with start, power off and restart actions"],
+                  ]}
+                />
+                <Callout type="warning" title="Use a dedicated credential">
+                  Never paste credentials from a production admin account. Create a credential used only by Panoptes so it can be rotated or revoked on its own.
+                </Callout>
+                <H3>Demo accounts</H3>
+                <P>Deployments can allow demo accounts that need no credentials. Demo data is labelled in the console so it is never mistaken for a real account.</P>
+              </Section>
+
+              {/* ───────────── Inventory ───────────── */}
+              <Section id="inventory" title="Inventory" lead="Every VM, storage resource and Kubernetes workload from every connected account, in one list.">
+                <P>The <strong>Virtual machines</strong> and <strong>Storage</strong> pages read from the synced snapshot. Filter by provider, status, region or tag, search by name or ID, and export the current view to CSV.</P>
+                <H3>Freshness</H3>
+                <P>The top bar always shows when data was last synced. Data older than the expected refresh window is marked stale, and its exact UTC timestamp is available on hover. A new sync runs on a schedule set by your administrator (every 10 minutes by default); you can also trigger one from Settings.</P>
+                <H3>VM actions</H3>
+                <P>Users with write access can start, stop and restart VMs from the table, and set auto-stop schedules. Viewers see the data but cannot run actions. Actions are recorded in the audit log.</P>
+              </Section>
+
+              {/* ───────────── Cost ───────────── */}
+              <Section id="cost" title="Cost analysis" lead="Where the money goes, by provider and by service.">
+                <P>The <strong>Cost analysis</strong> page shows this month’s spend by provider with the change against last month, a six-month trend, spend by service for the current month and a month-end forecast with a confidence label.</P>
+                <H3>Missing cost data</H3>
+                <P>If a provider has no cost data yet, the console says so instead of showing $0, and totals state which providers they exclude. On Free, cost analytics is locked and shown as such.</P>
+                <H3>Exports</H3>
+                <P>Use <strong>Export CSV</strong> to download the figures on the page. For a shareable summary, see the Executive report.</P>
+              </Section>
+
+              {/* ───────────── Anomalies ───────────── */}
+              <Section id="anomalies" title="Cost anomalies" lead="Spend that jumped away from its recent normal.">
+                <P>After each successful sync, Panoptes compares the current month’s spend for every provider and service with the average of up to the three most recent complete months. If the increase is larger than the threshold, an anomaly is recorded.</P>
+                <UL>
+                  <li>The default threshold is <strong>40%</strong>; an administrator can change it with the <C>ANOMALY_THRESHOLD_PERCENT</C> environment variable.</li>
+                  <li>Baselines below <strong>$10</strong> are ignored so a $2 to $6 change does not create noise.</li>
+                  <li>Anomalies appear in the Overview’s Needs attention list and on the <strong>Cost anomalies</strong> page.</li>
+                </UL>
+              </Section>
+
+              {/* ───────────── Savings ───────────── */}
+              <Section id="savings" title="Savings recommendations" lead="Candidates for saving money, each with an estimated monthly figure.">
+                <Table
+                  head={["Type", "What it flags"]}
+                  rows={[
+                    ["Idle VM", "A VM that has stayed in the running state for more than 7 days and costs at least $5 a month."],
+                    ["Right-size", "A VM that could move one size smaller in the same instance family."],
+                    ["Tag compliance", <>A resource missing required tags (<C>environment</C>, <C>team</C> and <C>project</C> by default).</>],
+                  ]}
+                />
+                <Callout type="note" title="Estimates, not measurements">
+                  Panoptes does not collect CPU or memory utilization, so idle and right-size findings are estimates from status and instance type. Check the workload before you act.
+                </Callout>
+                <P>Each recommendation can be dismissed or marked as implemented, and the list can be filtered by type and status and exported. Recommendations are advisory; Panoptes never stops or deletes resources by itself.</P>
+              </Section>
+
+              {/* ───────────── Security ───────────── */}
+              <Section id="security" title="Security scanning" lead="Public storage and sensitive ports open to the internet.">
+                <P>Panoptes re-scans connected accounts on a schedule, and you can run a scan on demand with <strong>Scan now</strong>.</P>
+                <H3>What is checked</H3>
+                <Table
+                  head={["Finding", "Severity"]}
+                  rows={[
+                    ["Storage bucket or account that is publicly accessible", "High"],
+                    ["SSH (22) or RDP (3389) open to the whole internet", "Critical"],
+                    ["MySQL (3306) or SQL Server (1433) open to the whole internet", "Medium"],
+                  ]}
+                />
+                <Callout type="warning" title="Limited coverage">
+                  Panoptes is not a compliance certification, a full CSPM or a SIEM. It does not check IAM MFA, disk encryption or root access keys. Use it alongside your provider’s own security tooling.
+                </Callout>
+                <H3>Working with findings</H3>
+                <P>Each finding shows the resource, what is wrong and a recommended fix. You can acknowledge it, resolve it and export the list. Findings that stop appearing in a scan are resolved automatically, and a problem that comes back re-opens its finding.</P>
+              </Section>
+
+              {/* ───────────── Drift ───────────── */}
+              <Section id="drift" title="Terraform drift" lead="Find resources that no longer match your Terraform state.">
+                <P>Upload a Terraform state file (version 4 JSON; OpenTofu state uses the same format) for a cloud account. Panoptes extracts a whitelisted set of resource attributes and compares it with the live inventory.</P>
+                <Table
+                  head={["Drift type", "Meaning"]}
+                  rows={[
+                    ["Unmanaged", "A live VM or storage resource that is not in the state."],
+                    ["Missing in cloud", "A resource in the state that no longer exists."],
+                    ["Attribute mismatch", "The resource exists on both sides, but instance type, region or status differ."],
+                  ]}
+                />
+                <P>The raw state is encrypted at rest and never returned by the API. Drift findings can be exported. Panoptes reports drift only; apply fixes through your normal Terraform workflow.</P>
+              </Section>
+
+              {/* ───────────── Kubernetes ───────────── */}
+              <Section id="kubernetes" title="Kubernetes" lead="Clusters, nodes, pods and deployments in one place.">
+                <H3>Connect a cluster</H3>
+                <Steps
+                  items={[
+                    { title: "Open Kubernetes", body: <>Choose <strong>Connect cluster</strong>.</> },
+                    { title: "Add the cluster", body: "Enter a name, choose the provider and paste a kubeconfig. It is tested, encrypted and stored in the vault." },
+                    { title: "Browse", body: "Use the Clusters, Nodes and Pods tabs, plus namespaces and deployments for each cluster." },
+                  ]}
+                />
+                <H3>Pod actions</H3>
+                <P>Users with write access can restart a pod and read its logs in the browser. Removing a cluster can require two-factor confirmation. Panoptes does not open shells in pods.</P>
+                <H3>Scale a deployment</H3>
+                <P>On the deployments tab, users with write access can scale a deployment up or down between 0 and 20 replicas. Rollout history and rollback are not available yet.</P>
+              </Section>
+
+              {/* ───────────── Copilot ───────────── */}
+              <Section id="copilot" title="AI Copilot" lead="Ask questions about your cloud in plain English.">
+                <P>The Copilot answers from a compact snapshot of your synced data (resources, spend and findings). It is instructed to show its calculations and to say when the data is not enough to answer. It never receives credentials or raw provider payloads.</P>
+                <H3>Example questions</H3>
+                <UL>
+                  <li>Which region costs the most this month?</li>
+                  <li>How many VMs are stopped across all providers?</li>
+                  <li>Which security findings are critical?</li>
+                </UL>
+                <Callout type="note" title="Setup">
+                  The Copilot is available on Pro and Enterprise. An administrator must set the <C>GROQ_API_KEY</C> environment variable; until then the page explains that setup is required.
+                </Callout>
+              </Section>
+
+              {/* ───────────── Alerts ───────────── */}
+              <Section id="alerts" title="Alerts and notifications" lead="Budget thresholds, checked after every sync.">
+                <H3>Budget alerts</H3>
+                <P>An alert compares your current calendar-month spend, overall or for one provider, with a threshold. When spend crosses the limit the alert triggers once and appears in the dashboard banner. It resets when spend falls back under the threshold, and changing the threshold re-arms it immediately.</P>
+                <H3>Slack and webhooks</H3>
+                <P>On Pro and Enterprise, alerts can also be delivered to a Slack channel or to your own endpoint (<strong>Settings → Slack alerts</strong> and <strong>Webhooks</strong>).</P>
+                <UL>
+                  <li>Webhooks carry an HMAC signature so the receiver can verify them.</li>
+                  <li>Failed deliveries are retried with increasing delays (1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours) and then moved to a dead-letter state.</li>
+                  <li>Each delivery attempt is logged, and history is kept for 30 days.</li>
+                </UL>
+              </Section>
+
+              {/* ───────────── Approvals ───────────── */}
+              <Section id="approvals" title="Approvals" lead="Sign-off for actions that should not run unreviewed.">
+                <P>Action requests appear on the <strong>Approvals</strong> page with a risk level and a status: pending, approved, running, completed or failed. Owners and admins can approve or reject a request, and approved requests can then be executed. Two-factor confirmation applies where it is enabled. Approval workflows are part of the Pro plan.</P>
+              </Section>
+
+              {/* ───────────── Reports ───────────── */}
+              <Section id="reports" title="Executive report" lead="A summary for the person who signs the bill.">
+                <P>The <strong>Executive report</strong> page summarizes spend, security posture and drift for your organization and exports to a spreadsheet. It is part of the Pro plan.</P>
+              </Section>
+
+              {/* ───────────── Team ───────────── */}
+              <Section id="team" title="Team and roles" lead="Every user belongs to one organization and has one role.">
+                <Table
+                  head={["Role", "What it can do"]}
+                  rows={[
+                    ["Owner", "Everything, including billing. One owner per organization."],
+                    ["Admin", "Connect accounts, run operations, invite and manage members. Cannot delete the organization or the owner."],
+                    ["Member", "Connect accounts and run operations. Cannot manage members or organization settings."],
+                    ["Viewer", "Read-only. Cannot run anything that changes data."],
+                  ]}
+                />
+                <P>To invite someone, go to <strong>Settings → Team</strong>, enter their email and choose a role. They receive a link, register and join your organization; they never see another organization’s data. The number of members depends on your plan.</P>
+              </Section>
+
+              {/* ───────────── Account security ───────────── */}
+              <Section id="account-security" title="Account security" lead="How Panoptes protects accounts, credentials and activity.">
+                <H3>Two-factor authentication</H3>
+                <P>Turn on authenticator-app (TOTP) two-factor authentication under <strong>Settings → Two-factor authentication</strong>. It adds a one-time code check to destructive actions such as removing a cloud account or cluster, deleting account data, and executing approved action requests.</P>
+                <H3>Passwords and sign-in</H3>
+                <P>Change your password under <strong>Settings → Profile</strong>. Sign-in is rate limited with account lockout, and requests that change data are checked for same-origin.</P>
+                <H3>Credential vault</H3>
+                <P>Cloud credentials and kubeconfigs are encrypted at rest with AES-256-GCM and excluded from all API responses.</P>
+                <H3>Audit log</H3>
+                <P>Sensitive actions are recorded with who, what and when. Search, filter and export them from <strong>Audit log</strong>. How far back you can read depends on your plan; older entries are not deleted, they become readable again after an upgrade.</P>
+                <Callout type="tip">Turn on two-factor authentication before you invite teammates.</Callout>
+              </Section>
+
+              {/* ───────────── Plans ───────────── */}
+              <Section id="plans" title="Plans and limits" lead={`Every new workspace starts with a ${TRIAL_DAYS}-day Pro trial, then continues on Free unless you subscribe.`}>
+                <Table
+                  head={["Limit", "Free", "Pro", "Enterprise"]}
+                  rows={[
+                    ["Cloud accounts", lim(PLAN_LIMITS.free.maxCloudAccounts), lim(PLAN_LIMITS.pro.maxCloudAccounts), lim(PLAN_LIMITS.ent.maxCloudAccounts)],
+                    ["Resources", lim(PLAN_LIMITS.free.maxResources), lim(PLAN_LIMITS.pro.maxResources), lim(PLAN_LIMITS.ent.maxResources)],
+                    ["Team members", lim(PLAN_LIMITS.free.maxMembers), lim(PLAN_LIMITS.pro.maxMembers), lim(PLAN_LIMITS.ent.maxMembers)],
+                    ["Audit log retention", `${PLAN_LIMITS.free.auditLogRetentionDays} days`, `${PLAN_LIMITS.pro.auditLogRetentionDays} days`, `${PLAN_LIMITS.ent.auditLogRetentionDays} days`],
+                  ]}
+                />
+                <P>
+                  See <Link href="/pricing" className="text-primary underline-offset-4 hover:underline">pricing</Link> for the full feature comparison. SSO/SAML for Enterprise is in development.
+                </P>
+              </Section>
             </div>
-            <h1 className="mt-4 text-4xl font-bold text-white">Product Documentation</h1>
-            <p className="mt-3 max-w-2xl text-base text-[#64748B]">
-              Learn how to connect your cloud accounts, monitor costs, detect security issues, and manage your team — all from one unified dashboard.
+
+            {/* Prev / next */}
+            <nav aria-label="Pager" className="mt-16 grid gap-3 border-t border-border pt-8 sm:grid-cols-2">
+              {prev ? (
+                <a href={`#${prev.id}`} onClick={(e) => { e.preventDefault(); go(prev.id); }} className="rounded-md border border-border p-4 hover:border-input hover:bg-muted/50">
+                  <span className="text-xs text-muted-foreground">Previous</span>
+                  <span className="mt-1 block text-[15px] font-medium">{prev.label}</span>
+                </a>
+              ) : <span />}
+              {next ? (
+                <a href={`#${next.id}`} onClick={(e) => { e.preventDefault(); go(next.id); }} className="rounded-md border border-border p-4 text-right hover:border-input hover:bg-muted/50 sm:col-start-2">
+                  <span className="text-xs text-muted-foreground">Next</span>
+                  <span className="mt-1 block text-[15px] font-medium">{next.label}</span>
+                </a>
+              ) : null}
+            </nav>
+            <p className="mt-10 text-sm text-muted-foreground">
+              Something missing or unclear? Email <a className="text-primary underline-offset-4 hover:underline" href="mailto:panoptes.cloud@gmail.com">panoptes.cloud@gmail.com</a>.
             </p>
           </div>
-
-          {/* WHAT IS */}
-          <Section id="what-is" icon={BookOpen} color="#2DD4BF" title="What is Panoptes?">
-            <Para>
-              Panoptes is a multi-cloud observability and management platform for engineering and FinOps teams. It connects to your AWS, GCP, and Azure accounts using either <strong className="text-white">read-only</strong> (monitoring) or <strong className="text-white">limited read-write</strong> (monitoring + VM actions) IAM permissions — your choice.
-            </Para>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FeatureRow icon={Globe} color="#2DD4BF" title="Unified Inventory" desc="See all VMs, storage, and K8s pods across every cloud in one list" />
-              <FeatureRow icon={TrendingDown} color="#F0B429" title="Cost Optimization" desc="Automatically finds idle resources and overprovisioned instances" />
-              <FeatureRow icon={GitCompareArrows} color="#38BDF8" title="IaC Drift Detection" desc="Compares your live cloud against your Terraform state files" />
-              <FeatureRow icon={ShieldCheck} color="#34D399" title="Security Scanning" desc="Detects public buckets, open ports, unencrypted volumes" />
-              <FeatureRow icon={Boxes} color="#A78BFA" title="Kubernetes Hub" desc="Observe pods, nodes, and deployments across EKS, GKE, AKS" />
-              <FeatureRow icon={Bot} color="#FB7185" title="AI Copilot" desc="Ask your cloud questions in plain English" />
-            </div>
-            <Callout type="note">Panoptes never auto-modifies your infrastructure. VM actions (start/stop/restart) only execute when you explicitly click the button — and only if your IAM role includes the specific action permissions listed below.</Callout>
-          </Section>
-
-          {/* QUICK START */}
-          <Section id="quickstart" icon={Zap} color="#F0B429" title="Quick Start">
-            <Para>Get your first cloud account connected and see live data in under 5 minutes.</Para>
-            <div className="space-y-3">
-              <StepCard n="1" title="Create your free account" desc="Go to panoptes.software/register — no credit card needed. Your organization workspace is created automatically." />
-              <StepCard n="2" title="Connect a cloud account" desc="Go to Settings → Cloud Accounts → Add Account. Choose your provider (AWS, GCP, or Azure) and follow the IAM setup wizard." />
-              <StepCard n="3" title="Wait for the first sync" desc="Panoptes fetches your resources and cost data. This takes 30–90 seconds for a typical account with 50–200 resources." />
-              <StepCard n="4" title="Explore your dashboard" desc="Your Overview shows total resources, monthly spend, security score, and AI-powered cost insights right away." />
-            </div>
-            <Callout type="note">First sync may take up to 2 minutes for large accounts (&gt;500 resources) as all cost history is fetched.</Callout>
-          </Section>
-
-          {/* CONNECT ACCOUNTS */}
-          <Section id="connect-accounts" icon={Cloud} color="#38BDF8" title="Connect Cloud Accounts">
-            <Para>
-              Panoptes connects to your cloud providers using IAM roles. Your credentials are encrypted at rest with AES-256 and are never logged or transmitted externally. There are two permission tiers depending on what you need:
-            </Para>
-
-            {/* Permission tier table */}
-            <div className="overflow-hidden rounded-xl border border-white/[0.06]">
-              <table className="w-full text-sm">
-                <thead><tr className="border-b border-white/[0.06] bg-[#111827]">
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase text-[#475569]">Mode</th>
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase text-[#475569]">What you get</th>
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase text-[#475569]">IAM required</th>
-                </tr></thead>
-                <tbody className="divide-y divide-white/[0.04]">
-                  <tr className="bg-[#0D1525]">
-                    <td className="px-4 py-3"><span className="rounded-full bg-[#34D399]/10 px-2.5 py-1 text-[11px] font-semibold text-[#34D399]">Observer</span></td>
-                    <td className="px-4 py-3 text-xs text-[#64748B]">Inventory, costs, security scanning, IaC drift, K8s view, AI Copilot — all read operations</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[#2DD4BF]">Read-only role only</td>
-                  </tr>
-                  <tr className="bg-[#0D1525]">
-                    <td className="px-4 py-3"><span className="rounded-full bg-[#F0B429]/10 px-2.5 py-1 text-[11px] font-semibold text-[#F0B429]">Manager</span></td>
-                    <td className="px-4 py-3 text-xs text-[#64748B]">Everything in Observer + VM start / stop / restart from the dashboard</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[#2DD4BF]">Read-only + specific action permissions</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <H3>Observer mode — read-only IAM (minimum required)</H3>
-            <div className="space-y-2">
-              <ProviderStep provider="aws" role="SecurityAudit" where="AWS Console → IAM → Roles → Create Role → Attach SecurityAudit managed policy" />
-              <ProviderStep provider="gcp" role="Viewer" where="GCP Console → IAM & Admin → IAM → Grant principal → Viewer role" />
-              <ProviderStep provider="azure" role="Reader" where="Azure Portal → Subscriptions → Access Control (IAM) → Add Role Assignment → Reader" />
-            </div>
-
-            <H3>Manager mode — additional action permissions for VM control</H3>
-            <Para>If you want to start, stop, or restart VMs directly from the Panoptes dashboard, add these specific action permissions on top of the read-only role:</Para>
-            <div className="space-y-3">
-              <div className="rounded-xl border border-white/[0.06] bg-[#0D1525] p-4">
-                <div className="mb-2 flex items-center gap-2"><ProviderIcon provider="aws" size={15} /><span className="text-xs font-semibold text-white">AWS — additional inline policy</span></div>
-                <pre className="text-[11px] leading-relaxed text-[#64748B]">{`ec2:StartInstances\nec2:StopInstances\nec2:RebootInstances`}</pre>
-              </div>
-              <div className="rounded-xl border border-white/[0.06] bg-[#0D1525] p-4">
-                <div className="mb-2 flex items-center gap-2"><ProviderIcon provider="gcp" size={15} /><span className="text-xs font-semibold text-white">GCP — additional role</span></div>
-                <pre className="text-[11px] leading-relaxed text-[#64748B]">{`roles/compute.instanceAdmin.v1\n(or custom role with compute.instances.start / stop / reset)`}</pre>
-              </div>
-              <div className="rounded-xl border border-white/[0.06] bg-[#0D1525] p-4">
-                <div className="mb-2 flex items-center gap-2"><ProviderIcon provider="azure" size={15} /><span className="text-xs font-semibold text-white">Azure — additional role</span></div>
-                <pre className="text-[11px] leading-relaxed text-[#64748B]">{`Virtual Machine Contributor\n(or custom role with start / powerOff / restart actions)`}</pre>
-              </div>
-            </div>
-            <Callout type="warn">Panoptes never auto-starts or auto-stops VMs. Actions only run when you explicitly click Start / Stop / Restart in the dashboard. Without action permissions, the buttons are still visible but will return a permission error.</Callout>
-
-            <H3>Adding an account</H3>
-            <div className="space-y-3">
-              <StepCard n="1" title="Go to Settings → Cloud Accounts" desc="Click 'Add Account' in the top right corner of the Cloud Accounts page." />
-              <StepCard n="2" title="Choose your provider" desc="Select AWS, GCP, or Azure. The form will show exactly which credentials are required." />
-              <StepCard n="3" title="Enter your credentials" desc="For AWS: Role ARN + region. For GCP: Service Account JSON key. For Azure: Tenant ID + Client ID + Client Secret + Subscription ID." />
-              <StepCard n="4" title="Verify & save" desc="Panoptes tests the connection before saving. If the credentials are wrong, you'll see a specific error message." />
-            </div>
-            <Callout type="warn">Never paste credentials from a production admin account. Always create a dedicated read-only IAM role specifically for Panoptes.</Callout>
-          </Section>
-
-          {/* INVENTORY */}
-          <Section id="inventory" icon={Globe} color="#2DD4BF" title="Cloud Inventory">
-            <Para>
-              The Inventory page shows every resource across all connected accounts in a single, searchable list. Resources are synced automatically every 30 minutes, or you can trigger a manual sync anytime.
-            </Para>
-            <H3>What&apos;s included</H3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {[
-                { p: "aws" as const, label: "EC2, RDS, S3, Lambda, ELB, EBS" },
-                { p: "gcp" as const, label: "Compute Engine, Cloud SQL, GCS, GKE" },
-                { p: "azure" as const, label: "VMs, Blob Storage, AKS, Azure SQL" },
-                { p: "k8s" as const, label: "Pods, Deployments, Nodes, Services" },
-              ].map((r) => (
-                <div key={r.p} className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-[#0D1525] px-3 py-2.5">
-                  <ProviderIcon provider={r.p} size={16} />
-                  <span className="text-xs text-[#94A3B8]">{r.label}</span>
-                </div>
-              ))}
-            </div>
-            <H3>Filtering & search</H3>
-            <Para>Use the filter bar to narrow by provider, region, resource type, status (running/stopped/idle), or tag. The search box does full-text matching on resource names and IDs.</Para>
-            <H3>Manual sync</H3>
-            <Para>Click the sync icon next to any cloud account in Settings → Cloud Accounts to trigger an immediate refresh. Per-account syncs take 10–30 seconds.</Para>
-          </Section>
-
-          {/* BILLING */}
-          <Section id="billing" icon={PieChart} color="#A78BFA" title="Billing & Forecasts">
-            <Para>
-              Track your cloud spend across AWS, GCP, and Azure in a unified dashboard. Panoptes breaks down costs by service, region, and custom tags.
-            </Para>
-            <H3>Cost by Service & Trends</H3>
-            <Para>View your daily and monthly spend trends. The dashboard automatically categorizes costs (Compute, Storage, Database, Networking) so you can easily spot where your money is going.</Para>
-            <H3>Predictive Forecasting</H3>
-            <Para>Panoptes uses historical spend data to forecast your end-of-month bill, helping you avoid budget overruns before they happen.</Para>
-            <H3>Exporting Data</H3>
-            <Para>Almost all tables in Panoptes (including Billing, Resources, and Optimization) feature an "Export to Excel/CSV" button. This generates a structured, VIP-styled XML Spreadsheet ready for financial reporting.</Para>
-          </Section>
-
-          {/* FINOPS */}
-          <Section id="finops" icon={TrendingDown} color="#F0B429" title="FinOps & Cost Optimization">
-            <Para>
-              Panoptes&apos;s FinOps engine automatically scans your cloud accounts for waste and generates actionable recommendations. No manual configuration required — it runs on every sync.
-            </Para>
-            <H3>Types of recommendations</H3>
-            <div className="space-y-3">
-              {[
-                { icon: Activity, color: "#FB7185", t: "Idle VMs", d: "Instances with < 5% CPU for 7+ days. Safe to stop or resize." },
-                { icon: BarChart3, color: "#F0B429", t: "Overprovisioned instances", d: "Instances consistently using < 20% of allocated memory/CPU." },
-                { icon: FileSpreadsheet, color: "#38BDF8", t: "Orphaned storage", d: "Unattached EBS volumes, unused GCS buckets, empty Azure disks." },
-                { icon: AlertTriangle, color: "#A78BFA", t: "Missing tags", d: "Resources without required tags (env, team, cost-center) for cost allocation." },
-              ].map((r) => <FeatureRow key={r.t} icon={r.icon} color={r.color} title={r.t} desc={r.d} />)}
-            </div>
-            <H3>Excel FinOps report</H3>
-            <Para>
-              Export a board-ready Excel report from the Optimization page. The report includes color-coded severity levels, per-account cost breakdowns, and month-over-month trend charts — formatted for CFO review.
-            </Para>
-            <Callout type="tip">Panoptes never automatically stops or deletes resources. All recommendations are advisory — you act on them manually or approve them one by one.</Callout>
-          </Section>
-
-          {/* DRIFT */}
-          <Section id="drift" icon={GitCompareArrows} color="#38BDF8" title="IaC Drift Detection">
-            <Para>
-              Upload your Terraform <code className="rounded bg-white/[0.06] px-1 text-[#2DD4BF]">.tfstate</code> files and Panoptes continuously compares your declared infrastructure against what&apos;s actually running in your cloud accounts.
-            </Para>
-            <H3>How to upload a state file</H3>
-            <div className="space-y-3">
-              <StepCard n="1" title="Go to IaC Drift" desc="Navigate to IaC Drift in the sidebar." />
-              <StepCard n="2" title="Upload your .tfstate" desc="Click 'Upload State File' and paste or upload your terraform.tfstate JSON, or point to an S3/GCS/Azure Blob backend URL." />
-              <StepCard n="3" title="Run a drift check" desc="Panoptes compares every resource in the state file against live provider data. Results show within seconds." />
-            </div>
-            <H3>Understanding drift results</H3>
-            <Para>Each drift finding shows the resource, the field that changed, the declared vs actual value, and a suggested remediation. Severity is HIGH for security-relevant changes (e.g. security group CIDR), MEDIUM for config drift, LOW for tag/label differences.</Para>
-            <Callout type="warn">Panoptes cannot auto-remediate drift — it can only show you what changed. Apply fixes through your Terraform workflow.</Callout>
-          </Section>
-
-          {/* SECURITY */}
-          <Section id="security" icon={ShieldCheck} color="#34D399" title="Security Scanning">
-            <Para>
-              Panoptes runs automated CSPM (Cloud Security Posture Management) scans across all connected accounts. Your security score (A–F) is calculated from the severity and count of open findings.
-            </Para>
-            <H3>What is scanned</H3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {[
-                { t: "Public S3 / GCS buckets", s: "CRITICAL" },
-                { t: "Open SSH / RDP to 0.0.0.0/0", s: "CRITICAL" },
-                { t: "Unencrypted EBS / disks", s: "HIGH" },
-                { t: "Root account active access keys", s: "HIGH" },
-                { t: "MFA not enabled on IAM users", s: "MEDIUM" },
-                { t: "Resources without required tags", s: "LOW" },
-              ].map((r) => (
-                <div key={r.t} className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#0D1525] px-3 py-2">
-                  <span className="text-xs text-[#94A3B8]">{r.t}</span>
-                  <span className={cn("text-[10px] font-bold", r.s === "CRITICAL" ? "text-[#FB7185]" : r.s === "HIGH" ? "text-[#F0B429]" : r.s === "MEDIUM" ? "text-[#38BDF8]" : "text-[#64748B]")}>{r.s}</span>
-                </div>
-              ))}
-            </div>
-            <H3>Security score</H3>
-            <Para>Your score is calculated as: <code className="text-[#2DD4BF]">100 − (critical×10 + high×5 + medium×2 + low×0.5)</code>, capped at 0. Grade A = 90+, B = 75–89, C = 60–74, D = 45–59, F = below 45.</Para>
-          </Section>
-
-          {/* KUBERNETES */}
-          <Section id="kubernetes" icon={Boxes} color="#A78BFA" title="Kubernetes">
-            <Para>
-              Panoptes connects to EKS, GKE, and AKS clusters via your kubeconfig. It provides a read-only view of pods, nodes, and deployments across all clusters in one place.
-            </Para>
-            <H3>Connecting a cluster</H3>
-            <div className="space-y-3">
-              <StepCard n="1" title="Go to Settings → Kubernetes Clusters" desc="Click 'Add Cluster' and choose your cluster type (EKS / GKE / AKS)." />
-              <StepCard n="2" title="Paste your kubeconfig" desc="Paste the kubeconfig YAML for the cluster. Panoptes validates the format and tests the connection before saving." />
-              <StepCard n="3" title="Browse pods and nodes" desc="Go to the Kubernetes page to see all pods, node pressure metrics, and deployment status in real time." />
-            </div>
-            <H3>Live Metrics (CPU & RAM)</H3>
-            <Para>Panoptes integrates natively with your cluster's Metrics Server. You can monitor live CPU and Memory (RAM) utilization for every Node and Pod. If a node crosses 80% utilization, Panoptes flags it with a capacity warning.</Para>
-            <H3>Pod logs & Scaling</H3>
-            <Para>Click any pod in the Kubernetes view to tail its last 100 lines of logs directly in the browser. You can also easily Scale Up or Scale Down your Deployment replicas directly from the dashboard.</Para>
-            <Callout type="note">Panoptes requires proper RBAC permissions in your kubeconfig to read metrics and scale deployments. However, it cannot exec into pods or delete core cluster workloads.</Callout>
-          </Section>
-
-          {/* AI COPILOT */}
-          <Section id="ai-copilot" icon={Bot} color="#FB7185" title="AI Cloud Copilot">
-            <Para>
-              The AI Copilot answers natural language questions about your cloud — costs, resource counts, drift findings, and anomalies — using your own live data as context.
-            </Para>
-            <H3>Example questions you can ask</H3>
-            <div className="space-y-2">
-              {[
-                "Which of my accounts had the highest cost increase this month?",
-                "How many idle VMs do I have across all providers?",
-                "What are my top 3 most expensive services in AWS?",
-                "Are there any critical security findings I should fix today?",
-                "What is my current monthly spend trend vs last month?",
-              ].map((q) => (
-                <div key={q} className="flex items-start gap-2.5 rounded-lg border border-white/[0.06] bg-[#0D1525] px-4 py-2.5">
-                  <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[#FB7185]" />
-                  <span className="text-sm text-[#94A3B8]">{q}</span>
-                </div>
-              ))}
-            </div>
-            <H3>Privacy</H3>
-            <Para>The AI analyzes only sanitized metadata from your Panoptes dashboard — resource counts, spend figures, region labels. Your raw credentials, application code, and actual cloud resource contents are never sent to the AI model.</Para>
-            <Callout type="note">AI Copilot requires a Groq API key configured by your workspace admin under Settings → AI Configuration.</Callout>
-          </Section>
-
-          {/* ALERTS */}
-          <Section id="alerts" icon={Bell} color="#F0B429" title="Alerts & Anomalies">
-            <Para>Panoptes monitors your cloud spend and notifies you when thresholds are breached or unusual patterns are detected.</Para>
-            <H3>Budget alerts</H3>
-            <Para>Set a monthly spend threshold (e.g. $2,500/month). When your total cloud bill crosses that amount, you get an in-dashboard alert. You can set separate thresholds per provider.</Para>
-            <H3>Anomaly detection</H3>
-            <Para>Panoptes compares your current month&apos;s spend against the previous 3 months. If any service spikes more than 30% above its baseline, an anomaly finding is created automatically — no configuration needed.</Para>
-            <H3>Slack & Webhook Integrations</H3>
-            <Para>Receive instant notifications for high severity security drift, cost anomalies, or manual action requests. Navigate to Settings → Notifications to configure custom Slack channels or arbitrary JSON webhooks.</Para>
-          </Section>
-
-          {/* REPORTS */}
-          <Section id="reports" icon={Clock} color="#38BDF8" title="Reports & Automation">
-            <Para>Panoptes allows you to automate repetitive tasks and generate high-level summaries for stakeholders.</Para>
-            <H3>Executive Reports</H3>
-            <Para>Generate a comprehensive, board-ready executive summary encompassing your global cloud spend, security posture, and infrastructure drift. These reports can be exported to styled Excel files for offline review.</Para>
-            <H3>Scheduled Jobs</H3>
-            <Para>Configure recurring cron schedules to automatically trigger cloud account syncs, Kubernetes metric pulls, or security scans during off-peak hours.</Para>
-          </Section>
-
-          {/* TEAM */}
-          <Section id="team" icon={Users} color="#2DD4BF" title="Team & Roles">
-            <Para>Panoptes uses organization-based multi-tenancy. Every user belongs to exactly one organization and has one role.</Para>
-            <H3>Roles</H3>
-            <div className="overflow-hidden rounded-xl border border-white/[0.06]">
-              <table className="w-full text-sm">
-                <thead><tr className="border-b border-white/[0.06] bg-[#111827]">
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase text-[#475569]">Role</th>
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase text-[#475569]">Can do</th>
-                </tr></thead>
-                <tbody className="divide-y divide-white/[0.04]">
-                  {[
-                    ["Owner", "Everything — billing, team management, connect/remove accounts"],
-                    ["Admin", "All features except billing and removing the owner"],
-                    ["Member", "View all data, trigger syncs, manage alerts and schedules"],
-                    ["Viewer", "Read-only access to all dashboards — no mutations"],
-                  ].map(([role, can]) => (
-                    <tr key={role} className="bg-[#0D1525]">
-                      <td className="px-4 py-2.5 text-[13px] font-medium text-[#2DD4BF]">{role}</td>
-                      <td className="px-4 py-2.5 text-xs text-[#64748B]">{can}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <H3>Inviting teammates</H3>
-            <Para>Go to Settings → Team → Invite Member. Enter the email and choose a role. The invitee receives a link to register and is automatically added to your organization.</Para>
-          </Section>
-
-          {/* SETTINGS */}
-          <Section id="settings" icon={Settings} color="#A78BFA" title="Settings & Security">
-            <H3>Two-factor authentication (2FA)</H3>
-            <Para>Enable TOTP-based 2FA from Settings → Security. Scan the QR code with any authenticator app (Google Authenticator, Authy, 1Password). Each login will require a 6-digit code.</Para>
-            <H3>Password management</H3>
-            <Para>Change your password from Settings → Security → Change Password. Panoptes uses bcrypt hashing — passwords are never stored in plaintext.</Para>
-            <H3>Credential vault</H3>
-            <Para>All cloud provider credentials are encrypted at rest with AES-256-GCM before being stored in the database. The encryption key is rotated automatically. Credentials are never returned in any API response.</Para>
-            <H3>Audit Logs (SOC 2 Ready)</H3>
-            <Para>Panoptes maintains a detailed, immutable audit log of all organizational activity. This includes user logins, password changes, infra state uploads, and credential modifications. Pro and Enterprise teams can export this log as CSV/Excel for compliance reporting.</Para>
-            <Callout type="tip">Enable 2FA before inviting team members to ensure your organization meets SOC 2 baseline requirements.</Callout>
-          </Section>
-
-          {/* Footer CTA */}
-          <div className="mt-12 rounded-2xl border border-[#2DD4BF]/20 bg-[#2DD4BF]/[0.04] p-8 text-center">
-            <h3 className="text-xl font-bold text-white">Ready to get started?</h3>
-            <p className="mt-2 text-sm text-[#64748B]">Connect your first cloud account in under 5 minutes. Free forever, no credit card.</p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-              <Link href="/register" className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#2DD4BF] px-5 text-sm font-semibold text-[#060A14] hover:bg-[#5EEAD4]">
-                Create free account <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link href="/" className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.08] px-5 text-sm font-medium text-white hover:bg-white/[0.04]">
-                Back to home
-              </Link>
-            </div>
-          </div>
-
         </main>
+
+        {/* On this page */}
+        <aside className="hidden w-56 shrink-0 xl:block">
+          <div className="sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto py-12 pl-2">
+            {toc.length > 0 && (
+              <nav aria-label="On this page">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">On this page</p>
+                <ul className="space-y-2 border-l border-border">
+                  {toc.map((t) => (
+                    <li key={t.id}>
+                      <a
+                        href={`#${t.id}`}
+                        className={cn(
+                          "-ml-px block border-l-2 py-0.5 pl-3 text-[13px] leading-5 transition-colors motion-reduce:transition-none",
+                          activeHeading === t.id ? "border-primary font-medium text-primary" : "border-transparent text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {t.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

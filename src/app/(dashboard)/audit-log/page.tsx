@@ -309,7 +309,7 @@ export default function AuditLogPage() {
           </Select>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <CalendarDays aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
           <Input
             type="date"
@@ -373,16 +373,16 @@ export default function AuditLogPage() {
               <thead>
                 <tr className="border-b border-border bg-surface-hover/50">
                   <th className="w-10 px-3 py-2.5" />
-                  <th className="px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-3 py-2.5 text-xs font-medium text-muted-foreground">
                     When
                   </th>
-                  <th className="px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-3 py-2.5 text-xs font-medium text-muted-foreground">
                     Action
                   </th>
-                  <th className="px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-3 py-2.5 text-xs font-medium text-muted-foreground">
                     User
                   </th>
-                  <th className="px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-3 py-2.5 text-xs font-medium text-muted-foreground">
                     Subject
                   </th>
                 </tr>

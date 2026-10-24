@@ -67,10 +67,10 @@ const STATUS_TABS = [
 ] as const;
 
 const RISK_COLORS: Record<RiskLevel, string> = {
-  low: "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
-  medium: "bg-amber-500/15 text-amber-400 border border-amber-500/30",
+  low: "bg-success-muted text-success border border-success-border",
+  medium: "bg-warning-muted text-warning border border-warning-border",
   high: "bg-orange-500/15 text-orange-400 border border-orange-500/30",
-  critical: "bg-red-500/15 text-red-400 border border-red-500/30",
+  critical: "bg-error-muted text-error border border-error-border",
 };
 
 const STATUS_CONFIG: Record<
@@ -80,12 +80,12 @@ const STATUS_CONFIG: Record<
   pending_approval: {
     label: "Pending Approval",
     icon: <Clock className="h-3.5 w-3.5" />,
-    color: "text-amber-400",
+    color: "text-warning",
   },
   approved: {
     label: "Approved",
     icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-    color: "text-emerald-400",
+    color: "text-success",
   },
   executing: {
     label: "Executing",
@@ -95,12 +95,12 @@ const STATUS_CONFIG: Record<
   completed: {
     label: "Completed",
     icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-    color: "text-emerald-400",
+    color: "text-success",
   },
   failed: {
     label: "Failed",
     icon: <XCircle className="h-3.5 w-3.5" />,
-    color: "text-red-400",
+    color: "text-error",
   },
   rejected: {
     label: "Rejected",
@@ -222,9 +222,9 @@ export default function ActionRequestsPage() {
 
       {/* Pending alert banner */}
       {pendingCount > 0 && (
-        <div className="flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-          <ShieldAlert className="h-5 w-5 shrink-0 text-amber-400" />
-          <span className="text-sm text-amber-300">
+        <div className="flex items-center gap-3 rounded-lg border border-warning-border bg-warning-muted px-4 py-3">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-warning" />
+          <span className="text-sm text-warning">
             <span className="font-semibold">{pendingCount}</span> request
             {pendingCount > 1 ? "s" : ""} awaiting your approval.
           </span>
@@ -232,7 +232,7 @@ export default function ActionRequestsPage() {
       )}
 
       {/* Status filter tabs */}
-      <div className="flex gap-1 rounded-lg border border-border bg-surface p-1 w-fit">
+      <div className="flex gap-1 rounded-lg border border-border bg-card p-1 w-fit max-w-full overflow-x-auto">
         {STATUS_TABS.map((tab) => {
           const count =
             tab.key === "all"
@@ -245,7 +245,7 @@ export default function ActionRequestsPage() {
               className={cn(
                 "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
                 activeTab === tab.key
-                  ? "bg-accent-primary text-white shadow-sm"
+                  ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -255,7 +255,7 @@ export default function ActionRequestsPage() {
                   className={cn(
                     "ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
                     activeTab === tab.key
-                      ? "bg-white/20 text-white"
+                      ? "bg-primary-foreground/20 text-primary-foreground"
                       : "bg-surface-hover text-muted-foreground"
                   )}
                 >
@@ -273,11 +273,11 @@ export default function ActionRequestsPage() {
           <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-400">
+        <div className="rounded-lg border border-error-border bg-error-muted p-4 text-sm text-error">
           {error}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface py-20 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-surface py-20 text-center">
           <ClipboardList className="h-10 w-10 text-muted-foreground/40" />
           <p className="text-sm font-medium text-muted-foreground">
             No {activeTab === "all" ? "" : activeTab.replace("_", " ")}{" "}
@@ -297,7 +297,7 @@ export default function ActionRequestsPage() {
             return (
               <div
                 key={req._id}
-                className="rounded-xl border border-border bg-surface p-4 transition-shadow hover:shadow-md hover:shadow-black/20"
+                className="rounded-lg border border-border bg-surface p-4"
               >
                 <div className="flex items-start justify-between gap-4">
                   {/* Left: info */}
@@ -309,7 +309,7 @@ export default function ActionRequestsPage() {
                       {/* Risk badge */}
                       <span
                         className={cn(
-                          "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
                           RISK_COLORS[req.riskLevel ?? "low"]
                         )}
                       >
@@ -353,7 +353,7 @@ export default function ActionRequestsPage() {
 
                     {/* Error detail */}
                     {req.errorDetail && (
-                      <p className="rounded-md bg-red-500/10 px-2 py-1 text-xs text-red-400">
+                      <p className="rounded-md bg-error-muted px-2 py-1 text-xs text-error">
                         {req.errorDetail}
                       </p>
                     )}
@@ -384,7 +384,7 @@ export default function ActionRequestsPage() {
                       <button
                         onClick={() => handleReject(req._id)}
                         disabled={!!actionLoading}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-red-500/50 hover:text-red-400 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-error-border hover:text-error disabled:opacity-50"
                       >
                         {isRejecting ? (
                           <RefreshCw className="h-3 w-3 animate-spin" />
@@ -396,7 +396,7 @@ export default function ActionRequestsPage() {
                       <button
                         onClick={() => handleApprove(req._id)}
                         disabled={!!actionLoading}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-accent-primary px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-accent-primary px-3 py-1.5 text-xs font-semibold text-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                       >
                         {isApproving ? (
                           <RefreshCw className="h-3 w-3 animate-spin" />
@@ -410,7 +410,7 @@ export default function ActionRequestsPage() {
 
                   {req.status === "failed" && (
                     <div className="shrink-0">
-                      <AlertTriangle className="h-5 w-5 text-red-400" />
+                      <AlertTriangle className="h-5 w-5 text-error" />
                     </div>
                   )}
                 </div>

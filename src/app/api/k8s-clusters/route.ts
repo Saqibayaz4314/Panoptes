@@ -8,6 +8,7 @@
  *        then vault-encrypt and store. Duplicate E11000 → 409.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
@@ -70,6 +71,8 @@ function serializeCluster(
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
     await connectDB();
 
     const clusters = await K8sCluster.find({ organizationId: session.organizationId })
@@ -137,6 +140,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
     requireWriteAccess(session, "POST");
 
     // 512 KB body cap — enforced before JSON parsing (413 when exceeded).

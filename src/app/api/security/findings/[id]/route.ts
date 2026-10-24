@@ -5,6 +5,7 @@
  * existence leaks). Viewers get 403. Every mutation is audit-logged.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -45,6 +46,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "security_scanning");
+    if (gated) return gated;
     requireWriteAccess(session, "PATCH");
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).

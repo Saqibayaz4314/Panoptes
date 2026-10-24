@@ -169,6 +169,26 @@ const config: Config = {
   				network: 'hsl(var(--category-network) / <alpha-value>)',
   				database: 'hsl(var(--category-database) / <alpha-value>)'
   			},
+  			/* -- Marketing site palette (scoped via .pl in globals.css) -- */
+  			pl: {
+  				ink: 'rgb(var(--pl-ink) / <alpha-value>)',
+  				night: 'rgb(var(--pl-night) / <alpha-value>)',
+  				panel: 'rgb(var(--pl-panel) / <alpha-value>)',
+  				line: 'rgb(var(--pl-line) / <alpha-value>)',
+  				fog: 'rgb(var(--pl-fog) / <alpha-value>)',
+  				snow: 'rgb(var(--pl-snow) / <alpha-value>)',
+  				paper: 'rgb(var(--pl-paper) / <alpha-value>)',
+  				'paper-deep': 'rgb(var(--pl-paper-deep) / <alpha-value>)',
+  				graphite: 'rgb(var(--pl-graphite) / <alpha-value>)',
+  				slate: 'rgb(var(--pl-slate) / <alpha-value>)',
+  				rule: 'rgb(var(--pl-rule) / <alpha-value>)',
+  				teal: 'rgb(var(--pl-teal) / <alpha-value>)',
+  				'teal-deep': 'rgb(var(--pl-teal-deep) / <alpha-value>)',
+  				amber: 'rgb(var(--pl-amber) / <alpha-value>)',
+  				'amber-deep': 'rgb(var(--pl-amber-deep) / <alpha-value>)',
+  				coral: 'rgb(var(--pl-coral) / <alpha-value>)',
+  				'coral-deep': 'rgb(var(--pl-coral-deep) / <alpha-value>)'
+  			},
   			overlay: 'hsl(var(--overlay) / var(--overlay-opacity))',
   			'shadow-color': 'hsl(var(--shadow-color) / <alpha-value>)'
   		},
@@ -178,14 +198,19 @@ const config: Config = {
   			modal: 'var(--shadow-modal)'
   		},
   		fontFamily: {
-  			display: ['var(--font-display)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+  			/* Legacy aliases: display/serif utilities resolve to Inter so no
+  			   serif or display face can render anywhere (spec §3.2). */
+  			display: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+  			serif: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
   			sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
   			mono: ['var(--font-mono)', 'ui-monospace', 'monospace']
   		},
   		borderRadius: {
-  			lg: 'var(--radius)',
-  			md: 'calc(var(--radius) - 2px)',
-  			sm: 'calc(var(--radius) - 4px)'
+  			sm: 'calc(var(--radius) - 2px)',
+  			md: 'var(--radius)',
+  			lg: 'calc(var(--radius) + 2px)',
+  			xl: 'calc(var(--radius) + 4px)',
+  			'2xl': 'calc(var(--radius) + 6px)'
   		}
   	}
   },

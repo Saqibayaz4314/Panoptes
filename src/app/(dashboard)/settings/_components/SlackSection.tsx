@@ -94,7 +94,7 @@ export default function SlackSection({ canWrite }: { canWrite: boolean }) {
 
   if (loading) {
     return (
-      <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
+      <section className="rounded-lg border border-border bg-surface p-6">
         <h2 className="text-lg font-semibold text-foreground">Slack Notifications</h2>
         <div className="mt-4">
           <SkeletonLoader variant="table" count={1} />
@@ -105,7 +105,7 @@ export default function SlackSection({ canWrite }: { canWrite: boolean }) {
 
   if (error) {
     return (
-      <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
+      <section className="rounded-lg border border-border bg-surface p-6">
         <h2 className="text-lg font-semibold text-foreground">Slack Notifications</h2>
         <div className="mt-4 text-sm text-accent-error">{error}</div>
       </section>
@@ -113,7 +113,7 @@ export default function SlackSection({ canWrite }: { canWrite: boolean }) {
   }
 
   return (
-    <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
+    <section className="rounded-lg border border-border bg-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-foreground">Slack Notifications</h2>
@@ -122,7 +122,7 @@ export default function SlackSection({ canWrite }: { canWrite: boolean }) {
           </p>
         </div>
         {canWrite && (
-          <Button onClick={() => setCreateOpen(true)} className="bg-[#4A154B] text-white hover:bg-[#3E113F]">
+          <Button onClick={() => setCreateOpen(true)} className="">
             <Hash aria-hidden="true" className="mr-2 h-4 w-4" />
             Connect Slack
           </Button>

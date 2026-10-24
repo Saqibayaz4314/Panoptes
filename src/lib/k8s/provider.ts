@@ -91,9 +91,35 @@ export interface K8sProvider {
   scaleDeployment(namespace: string, name: string, replicas: number): Promise<void>;
 }
 
+/**
+ * Optional pre-call guard (plan enforcement). Registered by
+ * lib/billing/k8sGuard.ts; when set, EVERY provider method awaits it first, so
+ * a route that forgets to check the plan still cannot touch a cluster.
+ */
+type K8sGuard = (clusterId: string) => Promise<void>;
+let k8sGuard: K8sGuard | null = null;
+
+export function setK8sGuard(guard: K8sGuard | null): void {
+  k8sGuard = guard;
+}
+
+function guarded(provider: K8sProvider, clusterId: string, guard: K8sGuard): K8sProvider {
+  return new Proxy(provider, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        await guard(clusterId);
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
 /** Factory — mock clusters never touch the crypto vault or the network. */
 export function getK8sProvider(ctx: K8sClusterContext): K8sProvider {
-  return ctx.isMock ? new MockK8sProvider(ctx) : new LiveK8sProvider(ctx);
+  const provider = ctx.isMock ? new MockK8sProvider(ctx) : new LiveK8sProvider(ctx);
+  return k8sGuard ? guarded(provider, ctx.clusterId, k8sGuard) : provider;
 }
 
 // ---------------------------------------------------------------------------

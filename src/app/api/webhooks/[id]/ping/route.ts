@@ -1,44 +1,60 @@
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
-import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import Webhook from "@/models/Webhook";
-import crypto from "crypto";
+import NotificationDelivery from "@/models/NotificationDelivery";
+import { attemptDelivery, enqueueDelivery, hostLabel } from "@/lib/notify/deliveryService";
 
+/**
+ * Sends a signed test event. It goes through the delivery ledger (so it shows
+ * up in the webhook's history) but with a single attempt — the user wants an
+ * immediate verdict, not a background retry schedule.
+ */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireSession();
+    requireWriteAccess(session, req.method);
+    const gated = await requireFeature(session, "webhook_alerts");
+    if (gated) return gated;
     await connectDB();
-    const webhook = await Webhook.findOne({ _id: params.id, userId: session.userId });
+    if (!mongoose.isValidObjectId(params.id)) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const webhook = await Webhook.findOne({
+      _id: params.id,
+      organizationId: session.organizationId,
+    }).lean();
     if (!webhook) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    const timestamp = Date.now().toString();
-    const body = JSON.stringify({
-      id: crypto.randomUUID(),
+    const delivery = await enqueueDelivery({
+      organizationId: session.organizationId,
+      channel: "webhook",
+      targetId: params.id,
+      targetLabel: hostLabel(webhook.url),
       event: "webhook:ping",
-      timestamp,
-      data: { message: "Test event from Panoptes" },
+      payload: { message: "Test event from Panoptes" },
+      maxAttempts: 1,
     });
+    await attemptDelivery(delivery);
+    const result = await NotificationDelivery.findById(delivery._id).lean();
 
-    const hmac = crypto.createHmac("sha256", webhook.secret);
-    hmac.update(`${timestamp}.${body}`);
-    const signature = hmac.digest("hex");
-
-    const res = await fetch(webhook.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-panoptes-timestamp": timestamp,
-        "x-panoptes-signature": signature,
-      },
-      body,
-      signal: AbortSignal.timeout(10000), // 10s timeout for ping
-    });
-
-    if (!res.ok) {
-      return NextResponse.json({ error: `Webhook returned status ${res.status}` }, { status: 400 });
+    if (result?.status !== "success") {
+      return NextResponse.json(
+        {
+          error: result?.lastError ?? "Delivery failed",
+          statusCode: result?.lastStatusCode ?? null,
+          deliveryId: String(delivery._id),
+        },
+        { status: 400 }
+      );
     }
-
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      statusCode: result.lastStatusCode ?? null,
+      deliveryId: String(delivery._id),
+    });
   } catch (err) {
     return toAuthErrorResponse(err);
   }

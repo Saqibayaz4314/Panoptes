@@ -108,7 +108,7 @@ const TYPE_META: Record<string, { label: string; icon: React.ReactNode; color: s
   idle_resource: {
     label: "Idle",
     icon: <Zap className="h-3.5 w-3.5" />,
-    color: "text-amber-400 bg-amber-400/15 border-amber-400/30",
+    color: "text-warning bg-warning-muted border-warning-border",
   },
   right_size: {
     label: "Right-size",
@@ -118,14 +118,14 @@ const TYPE_META: Record<string, { label: string; icon: React.ReactNode; color: s
   tag_compliance: {
     label: "Tags",
     icon: <Tag className="h-3.5 w-3.5" />,
-    color: "text-purple-400 bg-purple-400/15 border-purple-400/30",
+    color: "text-info bg-info-muted border-info-border",
   },
 };
 
 const SEVERITY_META: Record<string, { label: string; color: string }> = {
-  high: { label: "High", color: "text-red-400 bg-red-400/15 border-red-400/30" },
-  medium: { label: "Medium", color: "text-amber-400 bg-amber-400/15 border-amber-400/30" },
-  low: { label: "Low", color: "text-emerald-400 bg-emerald-400/15 border-emerald-400/30" },
+  high: { label: "High", color: "text-error bg-error-muted border-error-border" },
+  medium: { label: "Medium", color: "text-warning bg-warning-muted border-warning-border" },
+  low: { label: "Low", color: "text-success bg-success-muted border-success-border" },
 };
 
 function TypeBadge({ type }: { type: string }) {
@@ -152,7 +152,7 @@ function SeverityBadge({ severity }: { severity: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
         meta.color
       )}
     >
@@ -175,7 +175,7 @@ function StatCard({
   accent?: string;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4">
+    <div className="rounded-lg border border-border bg-surface p-4">
       <div className="flex items-center gap-2.5">
         <span
           className={cn(
@@ -207,7 +207,7 @@ function StatCard({
 function TrendIndicator({ trend, change }: { trend: string; change: number }) {
   if (trend === "increasing") {
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-red-400">
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-error">
         <ArrowUpRight className="h-3.5 w-3.5" />
         +{formatCurrency(Math.abs(change))}/mo
       </span>
@@ -215,7 +215,7 @@ function TrendIndicator({ trend, change }: { trend: string; change: number }) {
   }
   if (trend === "decreasing") {
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
         <ArrowDownRight className="h-3.5 w-3.5" />
         −{formatCurrency(Math.abs(change))}/mo
       </span>
@@ -392,7 +392,7 @@ export default function OptimizationPage() {
           action={
             <Button
               onClick={() => void load(typeFilter, statusFilter)}
-              className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="mt-5 bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               Retry
             </Button>
@@ -413,7 +413,7 @@ export default function OptimizationPage() {
           <h1 className="flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-foreground">
             <Lightbulb
               aria-hidden="true"
-              className="h-5 w-5 text-amber-400"
+              className="h-5 w-5 text-warning"
             />
             Cost Optimization
           </h1>
@@ -442,7 +442,7 @@ export default function OptimizationPage() {
             {exporting ? (
               <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
             ) : (
-              <Download aria-hidden="true" className="mr-2 h-4 w-4 text-emerald-400" />
+              <Download aria-hidden="true" className="mr-2 h-4 w-4 text-success" />
             )}
             {exporting ? "Exporting…" : "Export Excel"}
           </Button>
@@ -477,21 +477,21 @@ export default function OptimizationPage() {
           label="Potential Monthly Savings"
           value={formatCurrency(summary.totalPotentialSavings)}
           sub={`${summary.openRecommendations} open recommendation${summary.openRecommendations !== 1 ? "s" : ""}`}
-          accent="border-emerald-400/30 bg-emerald-400/10 text-emerald-400"
+          accent="border-success-border bg-success-muted text-success"
         />
         <StatCard
           icon={AlertTriangle}
           label="High Priority"
           value={String(summary.bySeverity.high ?? 0)}
           sub="Needs immediate attention"
-          accent="border-red-400/30 bg-red-400/10 text-red-400"
+          accent="border-error-border bg-error-muted text-error"
         />
         <StatCard
           icon={Tag}
           label="Tag Compliance"
           value={`${summary.tagCompliance.compliancePercent}%`}
           sub={`${summary.tagCompliance.compliantResources}/${summary.tagCompliance.totalResources} resources tagged`}
-          accent="border-purple-400/30 bg-purple-400/10 text-purple-400"
+          accent="border-info-border bg-info-muted text-info"
         />
         <StatCard
           icon={TrendingUp}
@@ -513,7 +513,7 @@ export default function OptimizationPage() {
 
       {/* Savings breakdown by type */}
       {Object.keys(summary.byType).length > 0 ? (
-        <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="rounded-lg border border-border bg-surface p-4">
           <h2 className="mb-3 text-sm font-semibold text-foreground">
             Savings Breakdown
           </h2>
@@ -542,7 +542,7 @@ export default function OptimizationPage() {
 
       {/* Forecast trend summary */}
       {summary.forecast.historical.length > 0 ? (
-        <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="rounded-lg border border-border bg-surface p-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground">
               Spend Trend
@@ -621,7 +621,7 @@ export default function OptimizationPage() {
 
       {/* Tag compliance by provider */}
       {summary.tagCompliance.totalResources > 0 ? (
-        <div className="rounded-xl border border-border bg-surface p-4">
+        <div className="rounded-lg border border-border bg-surface p-4">
           <h2 className="mb-3 text-sm font-semibold text-foreground">
             Tag Compliance by Provider
           </h2>
@@ -640,10 +640,10 @@ export default function OptimizationPage() {
                       className={cn(
                         "text-xs font-semibold tabular-nums",
                         data.percent >= 80
-                          ? "text-emerald-400"
+                          ? "text-success"
                           : data.percent >= 50
-                            ? "text-amber-400"
-                            : "text-red-400"
+                            ? "text-warning"
+                            : "text-error"
                       )}
                     >
                       {data.percent}%
@@ -654,10 +654,10 @@ export default function OptimizationPage() {
                       className={cn(
                         "h-full rounded-full transition-all duration-500",
                         data.percent >= 80
-                          ? "bg-emerald-400"
+                          ? "bg-success"
                           : data.percent >= 50
-                            ? "bg-amber-400"
-                            : "bg-red-400"
+                            ? "bg-warning"
+                            : "bg-error"
                       )}
                       style={{ width: `${data.percent}%` }}
                     />
@@ -672,7 +672,7 @@ export default function OptimizationPage() {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">
         <div className="space-y-1">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-[10px] font-semibold text-muted-foreground">
             Type
           </p>
           <div
@@ -707,7 +707,7 @@ export default function OptimizationPage() {
           </div>
         </div>
         <div className="space-y-1">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-[10px] font-semibold text-muted-foreground">
             Status
           </p>
           <div
@@ -801,7 +801,7 @@ export default function OptimizationPage() {
                   </TableCell>
                   <TableCell className="text-right">
                     {item.estimatedMonthlySavings > 0 ? (
-                      <span className="font-semibold tabular-nums text-emerald-400">
+                      <span className="font-semibold tabular-nums text-success">
                         {formatCurrency(item.estimatedMonthlySavings)}
                         <span className="text-xs font-normal text-muted-foreground">
                           /mo
@@ -822,7 +822,7 @@ export default function OptimizationPage() {
                             onClick={() =>
                               void updateStatus(item, "implemented")
                             }
-                            className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                            className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-success-muted hover:text-success focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                           >
                             <Check
                               aria-hidden="true"

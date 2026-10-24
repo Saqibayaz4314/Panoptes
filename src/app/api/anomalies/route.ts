@@ -4,6 +4,7 @@
  * accounts). Optional ?status=new|acknowledged|dismissed filter.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -16,6 +17,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
     await connectDB();
 
     // Phase 4: use orgCache to avoid an extra CloudAccount round-trip.

@@ -6,6 +6,7 @@
  * organization.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import {
@@ -28,6 +29,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "savings_recommendations");
+    if (gated) return gated;
 
     await connectDB();
 

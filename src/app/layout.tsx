@@ -1,19 +1,14 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { Analytics } from "@vercel/analytics/react";
-import BetaBadge from "@/components/BetaBadge";
+import { DEFAULT_APP_URL } from "@/lib/appUrl";
 import "./globals.css";
 
-const displayFont = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-display",
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-});
-
+/* One sans family (Inter) for every surface + JetBrains Mono for IDs, logs
+   and code. No serif and no display face anywhere (UI-UX-DESIGN.md §3.2). */
 const bodyFont = Inter({
   subsets: ["latin"],
   variable: "--font-sans",
@@ -27,7 +22,7 @@ const monoFont = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? DEFAULT_APP_URL),
   title: {
     default: "Panoptes Beta",
     template: "%s | Panoptes Beta",
@@ -47,7 +42,7 @@ export const metadata: Metadata = {
     siteName: "Panoptes",
     images: [
       {
-        url: "/logo.png",
+        url: "https://www.panoptes.software/logo.png",
         width: 800,
         height: 800,
         alt: "Panoptes Logo",
@@ -55,6 +50,12 @@ export const metadata: Metadata = {
     ],
     locale: "en_US",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Panoptes — Multi-Cloud Management Console",
+    description: "Manage AWS, GCP and Azure from one calm dashboard.",
+    images: ["https://www.panoptes.software/logo.png"],
   },
 };
 
@@ -68,11 +69,10 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${displayFont.variable} ${bodyFont.variable} ${monoFont.variable} font-sans antialiased`}
+        className={`${bodyFont.variable} ${monoFont.variable} font-sans antialiased`}
       >
         <ThemeProvider nonce={nonce}>
           {children}
-          <BetaBadge />
           <Toaster position="bottom-right" richColors />
           <Analytics />
         </ThemeProvider>

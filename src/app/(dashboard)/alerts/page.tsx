@@ -185,7 +185,7 @@ function AlertFormDialog({
             <Button
               type="submit"
               disabled={!amountValid || submitting}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {submitting
                 ? "Saving…"
@@ -272,7 +272,7 @@ function AlertRow({
       className={cn(
         "flex flex-wrap items-center gap-3 rounded-lg border bg-surface px-4 py-3 transition-colors",
         alert.triggered
-          ? "border-accent-cost/40 shadow-[inset_3px_0_0_0] shadow-accent-cost/70"
+          ? "border-warning-border "
           : "border-border hover:bg-surface-hover/40"
       )}
     >
@@ -281,7 +281,7 @@ function AlertRow({
         className={cn(
           "flex h-9 w-9 shrink-0 items-center justify-center rounded-md border",
           alert.triggered
-            ? "border-accent-cost/30 bg-accent-cost/10 text-accent-cost"
+            ? "border-warning-border bg-warning-muted text-warning"
             : "border-border bg-surface-hover/60 text-muted-foreground"
         )}
       >
@@ -326,9 +326,9 @@ function AlertRow({
                 className={cn(
                   "h-full rounded-full transition-[width] duration-500",
                   progress >= 1
-                    ? "bg-accent-cost"
+                    ? "bg-warning"
                     : progress >= 0.8
-                      ? "bg-accent-cost/70"
+                      ? "bg-warning-muted"
                       : "bg-accent-primary/70"
                 )}
                 style={{ width: `${progress * 100}%` }}
@@ -343,8 +343,8 @@ function AlertRow({
 
       {/* status badge */}
       {alert.triggered ? (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cost/40 bg-accent-cost/15 px-2.5 py-1 text-xs font-semibold text-accent-cost">
-          <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-cost" />
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-muted px-2.5 py-1 text-xs font-semibold text-warning">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
           Triggered
         </span>
       ) : (
@@ -521,7 +521,7 @@ export default function AlertsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-foreground">
-            <Bell aria-hidden="true" className="h-5 w-5 text-accent-cost" />
+            <Bell aria-hidden="true" className="h-5 w-5 text-muted-foreground" />
             Budget Alerts
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -542,7 +542,7 @@ export default function AlertsPage() {
                 setFormInitial({ provider: "overall", amount: "" });
                 setFormOpen(true);
               }}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
               New alert
@@ -557,7 +557,7 @@ export default function AlertsPage() {
         <p className="text-sm leading-relaxed text-muted-foreground">
           Each alert compares your <strong className="text-foreground">current calendar-month spend</strong> —
           overall or for a single provider — against its threshold. When spend
-          crosses the limit the alert <span className="text-accent-cost">triggers once</span> and
+          crosses the limit the alert <span className="text-foreground">triggers once</span> and
           appears in the dashboard banner; it resets automatically when spend
           falls back under the threshold. Changing a threshold re-arms the
           alert immediately.
@@ -583,7 +583,7 @@ export default function AlertsPage() {
                   setFormInitial({ provider: "overall", amount: "" });
                   setFormOpen(true);
                 }}
-                className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                className="mt-5 bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
                 Create your first alert
@@ -617,7 +617,7 @@ export default function AlertsPage() {
       {/* current-spend context footer */}
       {alerts.length > 0 && summary ? (
         <div className="rounded-lg border border-dashed border-border bg-surface/40 px-4 py-3 text-xs text-muted-foreground">
-          <p className="font-medium uppercase tracking-[0.08em]">
+          <p className="font-medium">
             This month so far
           </p>
           <p className="mt-1.5 tabular-nums">

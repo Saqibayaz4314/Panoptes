@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import { ROLE_LABELS, isRole } from "@/lib/roles";
 
 const FIELD_CLASSES =
-  "border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]";
+  "text-foreground placeholder:text-muted-foreground focus-visible:ring-ring";
 
 interface InviteInfo {
   organizationName: string;
@@ -132,12 +132,12 @@ function RegisterForm() {
     invite && isRole(invite.role) ? ROLE_LABELS[invite.role] : invite?.role;
 
   return (
-    <Card className="border-[#22304D] bg-[#131B2E]/95 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur">
+    <Card className="border-border bg-card shadow-popover">
       <CardHeader className="pb-4">
-        <CardTitle className="text-lg text-[#E8ECF4]">
+        <CardTitle className="text-lg text-foreground">
           {joining ? "Join your team" : "Create your workspace"}
         </CardTitle>
-        <CardDescription className="text-sm text-[#8B98B8]">
+        <CardDescription className="text-sm text-muted-foreground">
           {inviteState === "checking"
             ? "Checking your invitation…"
             : joining
@@ -147,8 +147,8 @@ function RegisterForm() {
       </CardHeader>
       <CardContent>
         {joining ? (
-          <div className="mb-4 flex items-start gap-2.5 rounded-md border border-[#2DD4BF]/30 bg-[#2DD4BF]/10 px-3 py-2.5 text-sm text-[#E8ECF4]">
-            <Users aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[#2DD4BF]" />
+          <div className="mb-4 flex items-start gap-2.5 rounded-md border border-border bg-muted px-3 py-2.5 text-sm text-foreground">
+            <Users aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <span>
               <strong className="font-medium">{invite?.organizationName}</strong>{" "}
               invited you as <strong className="font-medium">{roleLabel}</strong>.
@@ -159,7 +159,7 @@ function RegisterForm() {
         {inviteState === "invalid" ? (
           <div
             role="alert"
-            className="mb-4 rounded-md border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-3 py-2.5 text-sm text-[#FBBF24]"
+            className="mb-4 rounded-md border border-warning-border bg-warning-muted px-3 py-2.5 text-sm text-warning"
           >
             That invitation link is invalid or has expired — ask your admin for a
             fresh one. You can still create your own workspace below.
@@ -168,7 +168,7 @@ function RegisterForm() {
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor="name" className="text-[#8B98B8]">
+            <Label htmlFor="name" className="text-muted-foreground">
               Your name
             </Label>
             <Input
@@ -185,7 +185,7 @@ function RegisterForm() {
 
           {!joining ? (
             <div className="space-y-1.5">
-              <Label htmlFor="organizationName" className="text-[#8B98B8]">
+              <Label htmlFor="organizationName" className="text-muted-foreground">
                 Company / workspace name
               </Label>
               <Input
@@ -199,14 +199,14 @@ function RegisterForm() {
                 onChange={(e) => setOrganizationName(e.target.value)}
                 className={FIELD_CLASSES}
               />
-              <p className="text-xs text-[#8B98B8]/80">
+              <p className="text-xs text-muted-foreground">
                 Your team&apos;s cloud accounts and spend live here.
               </p>
             </div>
           ) : null}
 
           <div className="space-y-1.5">
-            <Label htmlFor="email" className="text-[#8B98B8]">
+            <Label htmlFor="email" className="text-muted-foreground">
               Email
             </Label>
             <Input
@@ -226,7 +226,7 @@ function RegisterForm() {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="password" className="text-[#8B98B8]">
+            <Label htmlFor="password" className="text-muted-foreground">
               Password
             </Label>
             <Input
@@ -245,7 +245,7 @@ function RegisterForm() {
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-sm text-[#F87171]"
+              className="rounded-md border border-error-border bg-error-muted px-3 py-2 text-sm text-error"
             >
               {error}
             </div>
@@ -254,7 +254,7 @@ function RegisterForm() {
           <Button
             type="submit"
             disabled={loading || inviteState === "checking"}
-            className="w-full bg-[#2DD4BF] text-[#0B1120] hover:bg-[#5EEAD4] focus-visible:ring-[#2DD4BF]"
+            className="w-full bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {loading
@@ -266,17 +266,17 @@ function RegisterForm() {
           
           <div className="relative my-4">
             <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-[#22304D]" />
+              <span className="w-full border-t border-border" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-[#131B2E] px-2 text-[#8B98B8]">Or</span>
+              <span className="bg-card px-2 text-muted-foreground">Or</span>
             </div>
           </div>
           
           <Button
             type="button"
             variant="outline"
-            className="w-full border-[#22304D] bg-[#0B1120] text-[#E8ECF4] hover:bg-[#1C2740] hover:text-white focus-visible:ring-[#2DD4BF]"
+            className="w-full border-border bg-background text-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring"
             onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
           >
             <svg className="mr-2 h-4 w-4" aria-hidden="true" focusable="false" data-prefix="fab" data-icon="google" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 512">
@@ -292,33 +292,33 @@ function RegisterForm() {
 
 export default function RegisterPage() {
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[#0B1120] px-4 py-12 text-[#E8ECF4]">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
       <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <Logo className="w-11 h-11 rounded-xl shadow-sm" />
+          <Logo className="w-11 h-11 rounded-lg" />
           <h1 className="text-xl font-semibold tracking-tight">
             Panoptes
           </h1>
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.22em] text-[#8B98B8]">
+          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
             Multi-cloud console
           </p>
         </div>
 
         <Suspense
           fallback={
-            <div className="flex h-64 items-center justify-center rounded-lg border border-[#22304D] bg-[#131B2E]/95">
-              <Loader2 className="h-5 w-5 animate-spin text-[#2DD4BF]" />
+            <div className="flex h-64 items-center justify-center rounded-lg border border-border bg-card">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
             </div>
           }
         >
           <RegisterForm />
         </Suspense>
 
-        <p className="mt-6 text-center text-sm text-[#8B98B8]">
+        <p className="mt-6 text-center text-sm text-muted-foreground">
           Already have an account?{" "}
           <Link
             href="/login"
-            className="font-medium text-[#2DD4BF] underline-offset-4 transition-colors hover:text-[#5EEAD4] hover:underline"
+            className="font-medium text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline"
           >
             Sign in
           </Link>

@@ -45,37 +45,37 @@ function LoginForm() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[#0B1120] px-4 py-12 text-[#E8ECF4]">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
       <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <Logo className="w-11 h-11 rounded-xl shadow-sm" />
+          <Logo className="w-11 h-11 rounded-lg" />
           <h1 className="text-xl font-semibold tracking-tight">
             Panoptes
           </h1>
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.22em] text-[#8B98B8]">
+          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
             Multi-cloud console
           </p>
         </div>
 
         {/* Password-reset success banner */}
         {justReset && (
-          <div className="mb-4 flex items-center gap-2 rounded-lg border border-[#2DD4BF]/30 bg-[#2DD4BF]/10 px-3 py-2.5 text-sm text-[#2DD4BF]">
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2.5 text-sm text-primary">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             Password updated successfully. Sign in with your new password.
           </div>
         )}
 
-        <Card className="border-[#22304D] bg-[#131B2E]/95 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur">
+        <Card className="border-border bg-card shadow-popover">
           <CardHeader className="pb-4">
-            <CardTitle className="text-lg text-[#E8ECF4]">Sign in</CardTitle>
-            <CardDescription className="text-sm text-[#8B98B8]">
+            <CardTitle className="text-lg text-foreground">Sign in</CardTitle>
+            <CardDescription className="text-sm text-muted-foreground">
               Access your unified AWS, GCP and Azure view.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
               <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-[#8B98B8]">
+                <Label htmlFor="email" className="text-muted-foreground">
                   Email
                 </Label>
                 <Input
@@ -86,18 +86,18 @@ function LoginForm() {
                   placeholder="you@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
+                  className="text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="password" className="text-[#8B98B8]">
+                  <Label htmlFor="password" className="text-muted-foreground">
                     Password
                   </Label>
                   <Link
                     href="/forgot-password"
-                    className="text-xs text-[#2DD4BF] underline-offset-4 transition-colors hover:text-[#5EEAD4] hover:underline"
+                    className="text-xs text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline"
                   >
                     Forgot password?
                   </Link>
@@ -111,13 +111,13 @@ function LoginForm() {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="border-[#22304D] bg-[#0B1120] pr-10 text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
+                    className="border-border bg-background pr-10 text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                   />
                   <button
                     type="button"
                     aria-label={showPw ? "Hide password" : "Show password"}
                     onClick={() => setShowPw((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8B98B8] transition-colors hover:text-[#E8ECF4]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
                   >
                     {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -127,7 +127,7 @@ function LoginForm() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-md border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-sm text-[#F87171]"
+                  className="rounded-md border border-error-border bg-error-muted px-3 py-2 text-sm text-error"
                 >
                   {error}
                 </div>
@@ -136,7 +136,7 @@ function LoginForm() {
               <Button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-[#2DD4BF] text-[#0B1120] hover:bg-[#5EEAD4] focus-visible:ring-[#2DD4BF]"
+                className="w-full bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {loading ? "Signing in…" : "Sign in"}
@@ -144,17 +144,17 @@ function LoginForm() {
               
               <div className="relative my-4">
                 <div className="absolute inset-0 flex items-center">
-                  <span className="w-full border-t border-[#22304D]" />
+                  <span className="w-full border-t border-border" />
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-[#131B2E] px-2 text-[#8B98B8]">Or</span>
+                  <span className="bg-card px-2 text-muted-foreground">Or</span>
                 </div>
               </div>
               
               <Button
                 type="button"
                 variant="outline"
-                className="w-full border-[#22304D] bg-[#0B1120] text-[#E8ECF4] hover:bg-[#1C2740] hover:text-white focus-visible:ring-[#2DD4BF]"
+                className="w-full border-border bg-background text-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring"
                 onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
               >
                 <svg className="mr-2 h-4 w-4" aria-hidden="true" focusable="false" data-prefix="fab" data-icon="google" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 512">
@@ -166,11 +166,11 @@ function LoginForm() {
           </CardContent>
         </Card>
 
-        <p className="mt-6 text-center text-sm text-[#8B98B8]">
+        <p className="mt-6 text-center text-sm text-muted-foreground">
           No account yet?{" "}
           <Link
             href="/register"
-            className="font-medium text-[#2DD4BF] underline-offset-4 transition-colors hover:text-[#5EEAD4] hover:underline"
+            className="font-medium text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline"
           >
             Create one
           </Link>
@@ -184,8 +184,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#0B1120]">
-          <Loader2 className="h-6 w-6 animate-spin text-[#2DD4BF]" />
+        <div className="flex min-h-screen items-center justify-center bg-background">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
         </div>
       }
     >

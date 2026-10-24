@@ -11,6 +11,7 @@
  */
 
 import type { NotifyEmail } from "./email";
+import { DEFAULT_APP_URL, publicAppUrl } from "@/lib/appUrl";
 
 // ---------------------------------------------------------------------------
 // Shared constants
@@ -21,8 +22,9 @@ const BRAND_DARK = "#0B1120";
 const BRAND_SURFACE = "#131B2E";
 const TEXT_MUTED = "#8B98B8";
 
-const appUrl = () =>
-  process.env.NEXTAUTH_URL?.replace(/\/$/, "") ?? "https://app.panoptes.software";
+// Outbound email links must NEVER point at localhost — real recipients get
+// the canonical public origin (see lib/appUrl.ts).
+const appUrl = () => publicAppUrl() ?? DEFAULT_APP_URL;
 
 // ---------------------------------------------------------------------------
 // Shared HTML wrapper
@@ -381,4 +383,149 @@ export function alertTriggeredEmail(p: AlertTriggeredEmailParams): NotifyEmail {
     html,
     text,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Billing emails — trial lifecycle + payment problems
+// ---------------------------------------------------------------------------
+
+function esc(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export interface TrialEndingEmailParams {
+  to: string;
+  name: string;
+  orgName: string;
+  daysLeft: number;
+}
+
+export function trialEndingEmail(p: TrialEndingEmailParams): NotifyEmail {
+  const url = `${appUrl()}/plans`;
+  const days = `${p.daysLeft} day${p.daysLeft === 1 ? "" : "s"}`;
+  const html = htmlWrapper(
+    "Your Panoptes Pro trial is ending soon",
+    `
+    <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Your Pro trial ends in ${days}</h1>
+    <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6;">
+      Hi ${esc(p.name)}, the free Pro trial for <strong>${esc(p.orgName)}</strong> ends in ${days}.
+      Subscribe now to keep AI Copilot, Kubernetes, IaC drift, savings recommendations and
+      unlimited cloud accounts. If you do nothing, your organization moves to the Free plan —
+      nothing is deleted, but Pro features and limits stop applying.
+    </p>
+    ${ctaButton(url, "Keep Pro")}
+    `
+  );
+  const text = [
+    `Hi ${p.name},`,
+    "",
+    `The free Pro trial for ${p.orgName} ends in ${days}.`,
+    "Subscribe to keep AI Copilot, Kubernetes, IaC drift, savings recommendations and unlimited accounts.",
+    "If you do nothing, your organization moves to the Free plan. Nothing is deleted.",
+    "",
+    `Keep Pro: ${url}`,
+    "",
+    "— The Panoptes Team",
+  ].join("\n");
+  return { to: p.to, subject: `Your Panoptes Pro trial ends in ${days}`, html, text };
+}
+
+export interface TrialEndedEmailParams {
+  to: string;
+  name: string;
+  orgName: string;
+}
+
+export function trialEndedEmail(p: TrialEndedEmailParams): NotifyEmail {
+  const url = `${appUrl()}/plans`;
+  const html = htmlWrapper(
+    "Your Panoptes Pro trial has ended",
+    `
+    <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Your Pro trial has ended</h1>
+    <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6;">
+      Hi ${esc(p.name)}, <strong>${esc(p.orgName)}</strong> is now on the Free plan. Your data is safe —
+      you can upgrade at any time to turn Pro features back on.
+    </p>
+    ${ctaButton(url, "Upgrade to Pro")}
+    `
+  );
+  const text = [
+    `Hi ${p.name},`,
+    "",
+    `${p.orgName} is now on the Free plan. Your data is safe.`,
+    `Upgrade any time: ${url}`,
+    "",
+    "— The Panoptes Team",
+  ].join("\n");
+  return { to: p.to, subject: "Your Panoptes Pro trial has ended", html, text };
+}
+
+export interface PaymentFailedEmailParams {
+  to: string;
+  name: string;
+  orgName: string;
+}
+
+export function paymentFailedEmail(p: PaymentFailedEmailParams): NotifyEmail {
+  const url = `${appUrl()}/settings`;
+  const html = htmlWrapper(
+    "We couldn't process your Panoptes payment",
+    `
+    <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Payment failed</h1>
+    <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6;">
+      Hi ${esc(p.name)}, we couldn't charge the card on file for <strong>${esc(p.orgName)}</strong>.
+      Update your payment method to keep Pro active — Stripe will retry automatically, but until the
+      payment succeeds your organization is limited to Free plan features.
+    </p>
+    ${ctaButton(url, "Update payment method")}
+    `
+  );
+  const text = [
+    `Hi ${p.name},`,
+    "",
+    `We couldn't charge the card on file for ${p.orgName}.`,
+    "Update your payment method to keep Pro active. Until payment succeeds, Free plan limits apply.",
+    "",
+    `Update payment method: ${url}`,
+    "",
+    "— The Panoptes Team",
+  ].join("\n");
+  return { to: p.to, subject: "Action needed: Panoptes payment failed", html, text };
+}
+
+export interface SubscriptionStartedEmailParams {
+  to: string;
+  name: string;
+  orgName: string;
+}
+
+export function subscriptionStartedEmail(p: SubscriptionStartedEmailParams): NotifyEmail {
+  const url = `${appUrl()}/`;
+  const html = htmlWrapper(
+    "Welcome to Panoptes Pro",
+    `
+    <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">You're on Pro 🎉</h1>
+    <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6;">
+      Hi ${esc(p.name)}, thanks for subscribing. <strong>${esc(p.orgName)}</strong> now has Pro:
+      unlimited cloud accounts and resources, AI Copilot, Kubernetes, IaC drift, savings
+      recommendations and up to 25 team members. Manage your plan and invoices any time from Settings.
+    </p>
+    ${ctaButton(url, "Open dashboard")}
+    `
+  );
+  const text = [
+    `Hi ${p.name},`,
+    "",
+    `Thanks for subscribing — ${p.orgName} is now on Pro.`,
+    "Manage your plan and invoices from Settings.",
+    "",
+    `Open dashboard: ${url}`,
+    "",
+    "— The Panoptes Team",
+  ].join("\n");
+  return { to: p.to, subject: "Welcome to Panoptes Pro", html, text };
 }

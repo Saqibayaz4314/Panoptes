@@ -1,22 +1,24 @@
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "mongoose";
 
 /**
- * Organization subscription — Phase 11 (Billing & Commercial Readiness).
+ * Organization subscription (Billing & Commercial Readiness).
  *
- * Plan tiers match the entitlements matrix in lib/billing/entitlements.ts:
+ * Stored tiers match the entitlements matrix in lib/billing/entitlements.ts:
  *   free | starter | growth | enterprise
+ * The customer-facing name of `growth` is "Pro" (see lib/billing/plans.ts).
  *
  * Status lifecycle:
- *   trialing → active  (trial converted)
- *   active   → past_due (payment failed, grace period)
- *   past_due → active  (payment recovered) | cancelled (grace expired)
- *   active   → cancelled (user cancels)
+ *   (signup)  → trialing   14-day Pro trial, no card
+ *   trialing  → active     customer subscribed through Stripe Checkout
+ *   trialing  → active/free  trial expired without paying → plan "free"
+ *   active    → past_due   payment failed (Stripe retries; access = Free)
+ *   past_due  → active     payment recovered
+ *   active    → cancelled  subscription ended (access = Free)
  *
- * stripeCustomerId + stripeSubscriptionId are only populated when Stripe is
- * wired. The webhook route (/api/billing/webhook) keeps these in sync.
+ * Stripe fields are written ONLY by the webhook / checkout routes. Entitlement
+ * checks never read them — they use getEffectiveTier(plan, status, trialEndsAt).
  *
- * Backwards-compatibility: old "pro" records are aliased to "starter" at
- * read time by the GET /api/subscription route.
+ * Legacy "pro" plan strings are still accepted and map to `growth`.
  */
 
 export const PLAN_TIERS = ["free", "starter", "growth", "enterprise"] as const;
@@ -49,25 +51,46 @@ const subscriptionSchema = new Schema(
       enum: SUBSCRIPTION_STATUSES,
       default: "active",
     },
-    /** ISO date when the free trial ends (null = not on trial). */
+
+    /** When the trial started (null = never trialed). Used to give each org ONE trial. */
+    trialStartedAt: { type: Date, default: null },
+    /** When the trial ends (null = not on trial). */
     trialEndsAt: { type: Date, default: null },
-    /** Stripe customer ID — populated only when Stripe is wired. */
+    /** "3 days left" reminder email was sent at this time. */
+    trialReminderSentAt: { type: Date, default: null },
+    /** "Trial ended" email was sent at this time. */
+    trialEndedNotifiedAt: { type: Date, default: null },
+
+    /** Stripe customer ID — set when the owner first starts a checkout. */
     stripeCustomerId: { type: String },
-    /** Stripe subscription ID. */
+    /** Stripe subscription ID of the current/last paid subscription. */
     stripeSubscriptionId: { type: String },
-    /** End of the current billing period (null for free/manual). */
+    /** Stripe price ID of the current subscription (diagnostics). */
+    stripePriceId: { type: String },
+    /** End of the current billing period (null for free/trial/manual). */
     currentPeriodEnd: { type: Date, default: null },
-    /** Stripe event ID of the last webhook processed (idempotency). */
+    /** The customer asked to cancel; access continues until currentPeriodEnd. */
+    cancelAtPeriodEnd: { type: Boolean, default: false },
+    /** When the subscription ended / will end (cancel_at). */
+    cancelAt: { type: Date, default: null },
+    /** Last time a payment failed (cleared when payment succeeds). */
+    paymentFailedAt: { type: Date, default: null },
+
+    /** Stripe event ID of the last webhook applied (diagnostics). */
     lastStripeEventId: { type: String },
+    /** `created` time of the last applied Stripe event — guards out-of-order delivery. */
+    lastStripeEventAt: { type: Date, default: null },
+
     /** Human-readable note (e.g. reason for cancellation). */
     note: { type: String, trim: true, maxlength: 500 },
   },
   { timestamps: true, versionKey: false }
 );
 
-subscriptionSchema.index({ organizationId: 1 }, { unique: true });
 subscriptionSchema.index({ stripeCustomerId: 1 }, { sparse: true });
 subscriptionSchema.index({ stripeSubscriptionId: 1 }, { sparse: true });
+// Lifecycle job scans trials by end date.
+subscriptionSchema.index({ status: 1, trialEndsAt: 1 });
 
 export type SubscriptionDoc = InferSchemaType<typeof subscriptionSchema>;
 export type SubscriptionHydrated = HydratedDocument<SubscriptionDoc>;

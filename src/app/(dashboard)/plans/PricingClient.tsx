@@ -1,192 +1,288 @@
 "use client";
 
 import * as React from "react";
-import { Check, Sparkles, Building2, Zap, ArrowRight, CheckCircle2, CreditCard } from "lucide-react";
+import { ArrowRight, Building2, Check, CheckCircle2, CreditCard, Loader2, Sparkles, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
+import { useSubscription } from "@/components/billing/useSubscription";
+import { redirectToCheckout, redirectToPortal } from "@/components/billing/billingClient";
+import type { PlansDto } from "@/lib/billing/clientTypes";
+import { FALLBACK_PRO_PRICE, formatMoney } from "@/lib/billing/plans";
 
-interface SubData {
-  plan: "free" | "pro" | "enterprise";
-  status: string;
-  currentPeriodEnd: string | null;
+const SALES_EMAIL = "panoptes.cloud@gmail.com";
+
+/** Limits and features mirror lib/billing/entitlements.ts — keep in sync. */
+const FEATURES = {
+  free: [
+    "1 cloud account",
+    "Up to 100 resources",
+    "1 team member",
+    "Resource inventory",
+    "7-day audit log",
+  ],
+  pro: [
+    "Unlimited cloud accounts & resources",
+    "Cost analytics & savings recommendations",
+    "Security scanning & IaC drift",
+    "AI Copilot, unlimited queries",
+    "Kubernetes inventory",
+    "Slack & webhook alerts",
+    "Scheduled & executive reports",
+    "Approval workflows",
+    "Up to 25 members · 90-day audit log",
+  ],
+  enterprise: [
+    "Everything in Pro",
+    "Unlimited members",
+    "365-day audit log",
+    "Custom roles",
+    "SSO / SAML & SCIM (in development)",
+  ],
+};
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-const PLANS = [
-  {
-    id: "free" as const,
-    name: "Free",
-    icon: Zap,
-    price: "$0",
-    period: "forever",
-    description: "Perfect for solo developers and small projects exploring cloud management.",
-    color: "border-border",
-    badgeColor: "bg-muted text-muted-foreground",
-    features: [
-      "Up to 2 cloud accounts",
-      "50 resources tracked",
-      "Basic security scanning",
-      "7-day audit log retention",
-      "Community support",
-    ],
-    ctaVariant: "outline" as const,
-  },
-  {
-    id: "pro" as const,
-    name: "Pro",
-    icon: Sparkles,
-    price: "$29",
-    period: "per month",
-    description: "For growing teams that need full visibility and automation across their cloud.",
-    color: "border-accent-primary ring-2 ring-accent-primary/30",
-    badgeColor: "bg-accent-primary text-white",
-    popular: true,
-    features: [
-      "Unlimited cloud accounts",
-      "Unlimited resources",
-      "Advanced security & IaC drift",
-      "AI Copilot (unlimited queries)",
-      "Slack + Webhook notifications",
-      "90-day audit log retention",
-      "Priority email support",
-      "Team collaboration (up to 10 seats)",
-    ],
-    ctaVariant: "default" as const,
-  },
-  {
-    id: "enterprise" as const,
-    name: "Enterprise",
-    icon: Building2,
-    price: "Custom",
-    period: "per month",
-    description: "Tailored solutions for large organizations with advanced security and compliance needs.",
-    color: "border-border",
-    badgeColor: "bg-foreground/10 text-foreground",
-    features: [
-      "Everything in Pro",
-      "SSO / SAML 2.0",
-      "Custom data retention",
-      "Dedicated SLA & uptime guarantee",
-      "On-prem deployment option",
-      "Advanced RBAC & audit controls",
-      "Unlimited team seats",
-      "24/7 dedicated support",
-    ],
-    ctaVariant: "outline" as const,
-  },
-];
-
 export default function PricingClient() {
-  const [sub, setSub] = React.useState<SubData | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const { sub, loading, reload } = useSubscription();
+  const [plans, setPlans] = React.useState<PlansDto | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [activating, setActivating] = React.useState(false);
 
   React.useEffect(() => {
-    apiGet<SubData>("/api/subscription")
-      .then(setSub)
-      .catch(() => setSub({ plan: "free", status: "active", currentPeriodEnd: null }))
-      .finally(() => setLoading(false));
+    apiGet<PlansDto>("/api/billing/plans").then(setPlans).catch(() => setPlans(null));
   }, []);
 
-  function handleUpgrade(planId: string) {
-    if (planId === "enterprise") {
-      toast.info("Our sales team will reach out shortly!", {
-        description: "Enterprise plan requires a custom quote. Contact us at panoptes.cloud@gmail.com",
-      });
-    } else {
-      toast.info("Stripe integration coming soon!", {
-        description: "Payment processing will be enabled in the next release. We'll notify you!",
-      });
+  // Returning from Stripe Checkout: the webhook activates the plan a moment
+  // later, so poll until it shows up (max ~40 s) instead of showing stale data.
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("checkout");
+    if (!result) return;
+    window.history.replaceState({}, "", window.location.pathname);
+
+    if (result === "cancelled") {
+      toast.info("Checkout cancelled — you have not been charged.");
+      return;
+    }
+    if (result !== "success") return;
+
+    let cancelled = false;
+    setActivating(true);
+    (async () => {
+      for (let i = 0; i < 20 && !cancelled; i++) {
+        const fresh = await reload();
+        if (fresh && fresh.billing.hasSubscription && (fresh.status === "active" || fresh.status === "trialing")) {
+          toast.success("You're on Pro — thank you!");
+          setActivating(false);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      if (!cancelled) {
+        setActivating(false);
+        toast.info("Payment received. Your plan is still being activated — refresh in a minute.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [reload]);
+
+  const price = plans?.pro.price;
+  const priceDisplay = price?.display ?? formatMoney(FALLBACK_PRO_PRICE.amount, FALLBACK_PRO_PRICE.currency);
+  const priceInterval = price?.interval ?? FALLBACK_PRO_PRICE.interval;
+  const trialDays = plans?.trialDays ?? sub?.trialDays ?? 14;
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+      // Browser is navigating to Stripe — keep the spinner.
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      setBusy(false);
     }
   }
 
+  const current = sub?.effectivePublicPlan ?? "free";
+  const onProTrial = sub?.status === "trialing" && !sub.billing.hasSubscription;
+  const paidPro = Boolean(sub?.billing.hasSubscription) && (sub?.status === "active" || sub?.status === "trialing");
+
+  // ---- Pro card call-to-action -------------------------------------------
+  let proCta: React.ReactNode;
+  let proNote: string | null = null;
+  if (loading || !sub) {
+    proCta = <Button className="w-full" disabled>Loading…</Button>;
+  } else if (!sub.billing.canManage) {
+    proCta = <Button className="w-full" variant="outline" disabled>Only the owner can change plans</Button>;
+  } else if (paidPro) {
+    proCta = (
+      <Button className="w-full" variant="outline" disabled={busy} onClick={() => run(redirectToPortal)}>
+        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CreditCard className="mr-2 h-4 w-4" />}
+        Manage billing
+      </Button>
+    );
+  } else if (sub.status === "past_due") {
+    proCta = (
+      <Button className="w-full" disabled={busy || !sub.billing.hasCustomer} onClick={() => run(redirectToPortal)}>
+        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+        Update payment method
+      </Button>
+    );
+  } else if (!sub.billing.configured) {
+    proCta = <Button className="w-full" variant="outline" disabled>Payments not enabled</Button>;
+    proNote = "Online payments aren't configured on this deployment yet.";
+  } else {
+    proCta = (
+      <Button
+        className="w-full bg-primary text-primary-foreground hover:bg-primary-hover"
+        disabled={busy || activating}
+        onClick={() => run(redirectToCheckout)}
+      >
+        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+        {onProTrial ? "Subscribe to Pro" : "Upgrade to Pro"}
+        {!busy && <ArrowRight className="ml-2 h-4 w-4" />}
+      </Button>
+    );
+    if (onProTrial && sub.trialDaysRemaining !== null) {
+      proNote = `Your remaining ${sub.trialDaysRemaining} trial day${sub.trialDaysRemaining === 1 ? "" : "s"} are kept — you're charged after the trial ends.`;
+    }
+  }
+
+  const cards = [
+    {
+      id: "free" as const,
+      name: "Free",
+      icon: Zap,
+      price: "$0",
+      period: "forever",
+      blurb: "For individuals getting a first view of one cloud account.",
+      features: FEATURES.free,
+      border: "border-border",
+    },
+    {
+      id: "pro" as const,
+      name: "Pro",
+      icon: Sparkles,
+      price: priceDisplay,
+      period: `per ${priceInterval}`,
+      blurb: `Everything Panoptes offers for a growing team. Starts with a ${trialDays}-day free trial — no card needed.`,
+      features: FEATURES.pro,
+      border: "border-accent-primary ring-2 ring-accent-primary/30",
+      popular: true,
+    },
+    {
+      id: "enterprise" as const,
+      name: "Enterprise",
+      icon: Building2,
+      price: "Custom",
+      period: "annual agreement",
+      blurb: "For organizations that need longer retention, custom roles and a direct line to us.",
+      features: FEATURES.enterprise,
+      border: "border-border",
+    },
+  ];
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
-      {/* Header */}
       <div className="mb-12 text-center">
         <span className="inline-flex items-center gap-2 rounded-full border border-accent-primary/30 bg-accent-primary/10 px-4 py-1.5 text-sm font-medium text-accent-primary">
           <CreditCard className="h-3.5 w-3.5" />
-          Plans & Pricing
+          Plans &amp; Pricing
         </span>
-        <h1 className="mt-4 text-4xl font-bold tracking-tight text-foreground">
-          Scale your cloud visibility
-        </h1>
-        <p className="mt-3 text-lg text-muted-foreground">
-          Start free. Upgrade as your team and infrastructure grow.
-        </p>
+        <h1 className="mt-4 text-4xl font-bold tracking-tight text-foreground">Scale your cloud visibility</h1>
+        <p className="mt-3 text-lg text-muted-foreground">Start free. Upgrade as your team and infrastructure grow.</p>
 
-        {/* Current plan badge */}
         {!loading && sub && (
           <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-accent-success/30 bg-accent-success/10 px-4 py-1.5 text-sm text-accent-success">
             <CheckCircle2 className="h-4 w-4" />
-            You are on the <strong className="capitalize">{sub.plan}</strong> plan
+            {onProTrial && sub.trialDaysRemaining !== null ? (
+              <span>
+                You&apos;re on the <strong>Pro trial</strong> — {sub.trialDaysRemaining} day{sub.trialDaysRemaining === 1 ? "" : "s"} left
+              </span>
+            ) : (
+              <span>
+                You are on the <strong>{current === "pro" ? "Pro" : current === "enterprise" ? "Enterprise" : "Free"}</strong> plan
+                {sub.cancelAtPeriodEnd && sub.currentPeriodEnd ? ` · ends ${fmtDate(sub.currentPeriodEnd)}` : ""}
+              </span>
+            )}
           </div>
+        )}
+        {activating && (
+          <p role="status" className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Activating your plan…
+          </p>
         )}
       </div>
 
-      {/* Plan Cards */}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-        {PLANS.map((plan) => {
+        {cards.map((plan) => {
           const Icon = plan.icon;
-          const isCurrent = !loading && sub?.plan === plan.id;
-
+          const isCurrent = !loading && !!sub && current === plan.id && !(plan.id === "pro" && onProTrial);
           return (
             <div
               key={plan.id}
-              className={`relative flex flex-col rounded-2xl border bg-surface p-8 shadow-sm transition-all hover:shadow-md ${plan.color}`}
+              className={`relative flex flex-col rounded-lg border bg-surface p-8 transition-all ${plan.border}`}
             >
               {plan.popular && (
                 <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                  <span className="rounded-full bg-accent-primary px-4 py-1 text-xs font-semibold text-white shadow">
-                    Most Popular
+                  <span className="rounded-full bg-accent-primary px-4 py-1 text-xs font-semibold text-foreground shadow">
+                    {trialDays}-day free trial
                   </span>
                 </div>
               )}
 
-              {/* Icon + Name */}
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-primary/10">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent-primary/10">
                   <Icon className="h-5 w-5 text-accent-primary" />
                 </div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-bold text-foreground">{plan.name}</h2>
                   {isCurrent && (
-                    <span className="rounded-full bg-accent-success/15 px-2 py-0.5 text-xs font-medium text-accent-success">
-                      Current
-                    </span>
+                    <span className="rounded-full bg-accent-success/15 px-2 py-0.5 text-xs font-medium text-accent-success">Current</span>
+                  )}
+                  {plan.id === "pro" && onProTrial && (
+                    <span className="rounded-full bg-accent-primary/15 px-2 py-0.5 text-xs font-medium text-accent-primary">Trial</span>
                   )}
                 </div>
               </div>
 
-              {/* Price */}
               <div className="mt-6">
                 <span className="text-4xl font-extrabold text-foreground">{plan.price}</span>
                 <span className="ml-1.5 text-sm text-muted-foreground">/{plan.period}</span>
               </div>
+              <p className="mt-3 text-sm text-muted-foreground">{plan.blurb}</p>
 
-              <p className="mt-3 text-sm text-muted-foreground">{plan.description}</p>
-
-              {/* CTA */}
               <div className="mt-6">
-                {isCurrent ? (
-                  <Button variant="outline" className="w-full" disabled>
-                    ✓ Current Plan
-                  </Button>
+                {plan.id === "pro" ? (
+                  <>
+                    {proCta}
+                    {proNote && <p className="mt-2 text-xs text-muted-foreground">{proNote}</p>}
+                  </>
+                ) : plan.id === "enterprise" ? (
+                  isCurrent ? (
+                    <Button variant="outline" className="w-full" disabled>✓ Current plan</Button>
+                  ) : (
+                    <Button asChild variant="outline" className="w-full">
+                      <a href={`mailto:${SALES_EMAIL}?subject=Panoptes%20Enterprise`}>
+                        Contact sales <ArrowRight className="ml-2 h-4 w-4" />
+                      </a>
+                    </Button>
+                  )
                 ) : (
-                  <Button
-                    variant={plan.ctaVariant}
-                    className={`w-full ${plan.id === "pro" ? "bg-accent-primary text-white hover:bg-accent-primary/90" : ""}`}
-                    onClick={() => handleUpgrade(plan.id)}
-                  >
-                    {plan.id === "enterprise" ? "Contact Sales" : `Upgrade to ${plan.name}`}
-                    <ArrowRight className="ml-2 h-4 w-4" />
+                  <Button variant="outline" className="w-full" disabled>
+                    {isCurrent ? "✓ Current plan" : "Included — no payment needed"}
                   </Button>
                 )}
               </div>
 
-              {/* Divider */}
               <div className="my-6 border-t border-border" />
 
-              {/* Features */}
               <ul className="flex-1 space-y-3">
                 {plan.features.map((feature) => (
                   <li key={feature} className="flex items-start gap-2.5 text-sm text-foreground">
@@ -200,12 +296,11 @@ export default function PricingClient() {
         })}
       </div>
 
-      {/* Footer */}
       <p className="mt-12 text-center text-sm text-muted-foreground">
-        All plans include a 14-day free trial. No credit card required.
+        New workspaces get a {trialDays}-day Pro trial with no credit card. Cancel anytime from the billing portal.
         <br />
         Questions?{" "}
-        <a href="mailto:panoptes.cloud@gmail.com" className="text-accent-primary hover:underline">
+        <a href={`mailto:${SALES_EMAIL}`} className="text-accent-primary hover:underline">
           Contact our team
         </a>
       </p>

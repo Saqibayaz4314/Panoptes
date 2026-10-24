@@ -18,6 +18,7 @@
  *               tags, lastSyncedAt
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -86,6 +87,8 @@ function buildCsvRow(
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "advanced_exports");
+    if (gated) return gated;
     await connectDB();
 
     const params = req.nextUrl.searchParams;

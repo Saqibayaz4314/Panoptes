@@ -228,14 +228,17 @@ Legend:
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Subscription model | ✅ | Implemented |
-| Plan display (pricing page) | 🖼️ | UI Only |
-| Feature entitlement enforcement | ❌ | Missing — no server-side enforcement |
-| Usage limits | ❌ | Missing |
-| Trial flow | ❌ | Missing |
-| Upgrade flow | ❌ | Missing |
-| Stripe webhook handling | ❌ | Missing |
-| Failed payment handling | ❌ | Missing |
+| Subscription model | ✅ | Plan, status, trial dates, Stripe ids, cancel-at-period-end |
+| Plan display (pricing page) | ✅ | Live Pro price read from Stripe; honest limits from the entitlement matrix |
+| Feature entitlement enforcement | ✅ | Server-side 402 on every paid route (`lib/billing/gate.ts`), k8s provider guard, coverage test; UI locks + upgrade prompt |
+| Usage limits | ✅ | Cloud accounts, members, resources (sync cap), audit-log retention (7/90/365 days) |
+| Trial flow | ✅ | 14-day Pro trial at registration, reminder + auto-downgrade, `migrate-grant-trials` for old orgs |
+| Upgrade flow | ✅ | Stripe Checkout, owner-only, trial days carried over |
+| Billing portal | ✅ | Stripe Billing Portal, owner-only |
+| Invoice history | ✅ | Settings → Plan, usage & billing |
+| Stripe webhook handling | ✅ | Signature, idempotency ledger, out-of-order + stale guards |
+| Failed payment handling | ✅ | past_due → Free access, owner email, auto-recover on paid invoice |
+| Real-money end-to-end check | 🔎 | Needs a test-mode run with real keys (docs/BILLING.md) |
 
 ---
 

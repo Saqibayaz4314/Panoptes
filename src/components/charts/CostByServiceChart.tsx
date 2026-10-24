@@ -10,7 +10,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 
 import { cn, formatCurrency } from "@/lib/utils";
 import {
-  AMBER_RAMP,
+  CATEGORICAL_RAMP,
   ChartTooltip,
   PROVIDER_COLORS,
   PROVIDER_LABELS,
@@ -48,13 +48,13 @@ export default function CostByServiceChart({
       <div className="flex items-center gap-2">
         <span
           aria-hidden="true"
-          className="h-2.5 w-2.5 rounded-full ring-1 ring-white/10"
+          className="h-2.5 w-2.5 rounded-full ring-1 ring-border"
           style={{ background: PROVIDER_COLORS[provider] }}
         />
         <h3 className="font-display text-sm font-semibold text-foreground">
           {PROVIDER_LABELS[provider]}
         </h3>
-        <span className="ml-auto font-display text-sm font-semibold tabular-nums text-accent-cost">
+        <span className="ml-auto font-display text-sm font-semibold tabular-nums text-foreground">
           {formatCurrency(total)}
         </span>
       </div>
@@ -83,7 +83,7 @@ export default function CostByServiceChart({
                     {services.map((slice, i) => (
                       <Cell
                         key={slice.service}
-                        fill={AMBER_RAMP[i % AMBER_RAMP.length]}
+                        fill={CATEGORICAL_RAMP[i % CATEGORICAL_RAMP.length]}
                       />
                     ))}
                   </Pie>
@@ -92,7 +92,7 @@ export default function CostByServiceChart({
             ) : null}
             {/* centre total */}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+              <span className="text-[10px] text-muted-foreground">
                 month
               </span>
               <span className="font-display text-sm font-semibold tabular-nums text-foreground">
@@ -112,7 +112,7 @@ export default function CostByServiceChart({
                   <span
                     aria-hidden="true"
                     className="h-2 w-2 shrink-0 rounded-[3px]"
-                    style={{ background: AMBER_RAMP[i % AMBER_RAMP.length] }}
+                    style={{ background: CATEGORICAL_RAMP[i % CATEGORICAL_RAMP.length] }}
                   />
                   <span className="truncate text-muted-foreground">
                     {slice.service}

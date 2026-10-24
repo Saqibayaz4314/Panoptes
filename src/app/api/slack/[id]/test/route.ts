@@ -1,39 +1,57 @@
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
-import { requireSession } from "@/lib/session";
+import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import SlackIntegration from "@/models/SlackIntegration";
 import { sendSlackSecurityAlert } from "@/lib/slack";
 
+/** Sends one test message to THIS integration and reports the real result. */
 export async function POST(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
     const session = await requireSession();
+    requireWriteAccess(session, req.method);
+    const gated = await requireFeature(session, "slack_alerts");
+    if (gated) return gated;
     await connectDB();
+    if (!mongoose.isValidObjectId(params.id)) {
+      return NextResponse.json({ error: "Integration not found" }, { status: 404 });
+    }
     const integration = await SlackIntegration.findOne({
       _id: params.id,
       organizationId: session.organizationId,
-    });
+    }).lean();
 
     if (!integration) {
       return NextResponse.json({ error: "Integration not found" }, { status: 404 });
     }
+    if (!integration.active) {
+      return NextResponse.json(
+        { error: "This integration is disabled. Enable it first." },
+        { status: 400 }
+      );
+    }
 
-    // Trigger a test alert
-    await sendSlackSecurityAlert(
+    const results = await sendSlackSecurityAlert(
       session.organizationId,
       "Test Alert Configuration",
       "low",
-      "This is a test notification to verify your Slack webhook configuration is working properly."
+      "This is a test notification to verify your Slack webhook configuration is working properly.",
+      undefined,
+      { onlyIntegrationId: params.id, singleAttempt: true, event: "slack:test" }
     );
-
-    return NextResponse.json({ success: true });
-  } catch (error: unknown) {
-    if (typeof error === "object" && error !== null && "status" in error) {
-      const e = error as { status: number; message: string };
-      return NextResponse.json({ error: e.message }, { status: e.status });
+    const result = results[0];
+    if (!result || result.status !== "success") {
+      return NextResponse.json(
+        { error: result?.error ?? "Slack did not accept the message", deliveryId: result?.deliveryId ?? null },
+        { status: 400 }
+      );
     }
-    return NextResponse.json({ error: "Failed to send test message" }, { status: 500 });
+    return NextResponse.json({ success: true, deliveryId: result.deliveryId });
+  } catch (error) {
+    return toAuthErrorResponse(error);
   }
 }

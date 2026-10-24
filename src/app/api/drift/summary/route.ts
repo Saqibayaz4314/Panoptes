@@ -7,6 +7,7 @@
  * is a plain map — externalId → open finding count.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -18,6 +19,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "iac_drift");
+    if (gated) return gated;
     await connectDB();
 
     // Ownership root: findings are only visible through the user's accounts.

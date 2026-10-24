@@ -19,6 +19,71 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 | 11 | Billing & Commercial Readiness | ✅ Complete |
 | 12 | Production Readiness | ✅ Complete |
 
+## [Unreleased] — UI redesign ("Operations Atlas")
+
+### Changed
+- New design-token system (neutral surfaces, single blue action colour, AA contrast, flat cards), Inter + JetBrains Mono only, light/dark/system without flash.
+- Console shell: grouped sidebar from one navigation config, topbar with search (Ctrl K), sync status and theme toggle, skip link.
+- Overview rewritten around a prioritised "Needs attention" list, cost state (locked / no accounts / no data / available), per-provider coverage and exact last-sync time.
+- All console pages, auth pages, docs, status, privacy/terms and error pages restyled to the new tokens.
+- Landing page rebuilt: real screenshots, plan limits derived from the billing entitlement config, no invented figures.
+- Brand mark recoloured for light and dark surfaces.
+
+### Added
+- `GET /api/dashboard/overview`: `costState`, `providerCoverage`, `hasDemoAccounts` (additive).
+- `lib/freshness.ts`, `lib/navigation.ts`, `lib/dashboardState.ts` with unit tests.
+- `UI-REDESIGN-PROGRESS.md` (route checklist, wiring notes, contrast audit).
+
+### Removed
+- Fake "99.99% uptime" figure on the status page; invented sample figures on the landing page; serif display type and the old `.pl` marketing palette.
+
+## [Unreleased] — Alerts & webhook reliability
+
+### Added
+- **Delivery ledger** (`NotificationDelivery`) for webhooks and Slack: automatic retries with exponential backoff (1m/5m/30m/2h/6h), `Retry-After` support, dead-letter state, per-attempt log, 30-day history, cron worker every minute with lease-based locking.
+- **Delivery history UI** (Settings → Webhooks / Slack → History): filters, attempt log, payload inspection, one-click re-send; `GET /api/deliveries/:id`, `POST /api/deliveries/:id/redeliver`.
+- **Auto-disable** of endpoints after 10 consecutive dead deliveries (+ email to owners/admins), enable/disable toggle, health status in the UI.
+- **New events:** `anomaly.detected`, `security.critical_finding`, `sync.failed` → webhooks + Slack (new-only, burst-capped); event picker and prefix wildcards for webhook subscriptions.
+- Webhook **secret shown once**, `rotate-secret` endpoint.
+- Docs: `docs/NOTIFICATIONS.md`.
+
+### Fixed / security
+- SSRF protection for webhook and Slack URLs (save-time and delivery-time DNS check, redirects not followed).
+- `PATCH /api/webhooks/:id` no longer accepts arbitrary fields (mass-assignment).
+- Webhooks/Slack are organization-scoped; mutations require a write role; webhook secrets and Slack URLs are no longer returned by list endpoints.
+- Slack test button now reports the real result instead of always succeeding.
+
+---
+
+## [Unreleased] — Billing: real checkout, trials and lifecycle
+
+### Added
+- **Stripe Checkout / Billing Portal / invoices**: `POST /api/billing/checkout`, `POST /api/billing/portal`, `GET /api/billing/invoices`, public `GET /api/billing/plans`. Owner-only (`requireBillingManager`), same-origin guarded, rate limited.
+- **Automatic 14-day Pro trial** for every new organization (no card); `lib/billing/trial.ts`, `startTrial()`, hourly `runTrialLifecycle()` cron (3-day reminder, auto-downgrade to Free, emails).
+- **Webhook rewrite** (`lib/billing/webhookProcessor.ts`, `models/BillingEvent.ts`): `verifyStripeSignature` (timing-safe, 5-min window), event idempotency ledger with stale-claim recovery, out-of-order and stale-subscription guards, `checkout.session.completed`, `invoice.paid|payment_succeeded|payment_failed`, welcome / payment-failed emails.
+- **UI**: new Plans page with real checkout, post-checkout activation polling, trial/past-due/cancellation banner in the console, Settings → "Plan, usage & billing" with usage meters, portal button and invoice table.
+- **Live price**: Pro price is read from Stripe (10-min cache, $29 fallback) and shown on the landing and pricing pages.
+- `scripts/migrate-grant-trials.ts` (`npm run migrate-grant-trials [-- --dry-run]`), `docs/BILLING.md`, Stripe variables in `.env.example`.
+- 100+ new unit tests (signature, status mapping, reducers, trial maths, Stripe client, webhook route, checkout route, lifecycle).
+
+### Plan enforcement
+- **`lib/billing/gate.ts`**: `requireFeature(session, feature)` returns `402 {code:"plan_required", feature, requiredPlan, reason}` using the effective plan (expired trial / past_due / cancelled = Free). Applied to 44 routes: cost, anomalies, security, optimization, action requests, Kubernetes, IaC drift, Slack, webhooks, executive reports, exports, AI history/query. `gateCoverage.test.ts` fails if a gated handler loses its check.
+- **Kubernetes provider guard** (`lib/billing/k8sGuard.ts`): every provider call re-checks the plan, covering routes outside the gated list. K8s cron sync skips unentitled organizations.
+- **Quotas**: sync caps stored resources to the plan (`applyResourceCap`), audit-log API/export honour 7/90/365-day retention, dashboard overview blanks paid sections server-side (`locked` flags).
+- **UI**: `SubscriptionProvider` shared by the whole shell, sidebar lock icons, `UpgradePrompt` full-page gate, `LockedStatCard` on the dashboard, `PlanLocked` for Slack/Webhook settings. `ApiClientError` now exposes `code` / `requiredPlan`.
+- AI Copilot denial changed from 403 to 402 for consistency.
+
+### Changed
+- Stored tier `growth` is now called **Pro** everywhere; legacy `pro` records resolve to Pro (previously mis-mapped to Starter in `/api/subscription`).
+- `getEffectiveTier` now honours trial expiry; all enforcement call sites use `getOrgEntitlement()`.
+- `/api/subscription` returns real member counts (was reading a non-existent `Organization.memberCount`) plus billing capabilities and cancellation info.
+- A subscription in Stripe status `incomplete`/`paused` no longer grants a paid plan; unknown Stripe prices no longer downgrade a customer to Free.
+
+### Removed
+- Fake "Stripe integration coming soon" upgrade toast and the duplicate hard-coded Plan section in Settings.
+
+---
+
 ## [Unreleased] — Phase 12: Production Readiness
 
 ### Added

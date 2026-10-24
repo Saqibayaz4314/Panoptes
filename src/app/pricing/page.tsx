@@ -1,19 +1,23 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import LandingPage from "@/components/landing/LandingPage";
+import { getProPrice } from "@/lib/billing/pricing";
 
 export const metadata = {
   title: "Pricing — Panoptes Multi-Cloud Platform",
   description:
-    "Predictable, transparent plans for modern platform and FinOps teams. Start free with 1 cloud, upgrade for unlimited AWS, GCP & Azure fleets.",
+    "Free to start, 14-day Pro trial with no card, then one simple monthly price. See what each Panoptes plan unlocks across AWS, Azure and Google Cloud.",
 };
 
 export default async function PricingPage() {
   const session = await getServerSession(authOptions);
+  const price = await getProPrice();
   return (
     <LandingPage
+      proPrice={{ display: price.display, interval: price.interval }}
       isAuthenticated={Boolean(session?.user?.userId)}
       userName={session?.user?.name ?? undefined}
+      scrollTo="pricing"
     />
   );
 }

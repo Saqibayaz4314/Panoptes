@@ -16,6 +16,8 @@
 import { connectDB } from "@/lib/db";
 import CostAnomaly from "@/models/CostAnomaly";
 import CostRecord from "@/models/CostRecord";
+import CloudAccount from "@/models/CloudAccount";
+import { emitAnomalies, type AnomalyNotice } from "@/lib/notify/emitters";
 
 /** Default deviation (%) that qualifies as an anomaly. */
 export const DEFAULT_ANOMALY_THRESHOLD_PERCENT = 40;
@@ -258,8 +260,9 @@ export async function detectAnomaliesForAccount(
 
   const periodEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
 
+  const fresh: AnomalyNotice[] = [];
   for (const finding of findings) {
-    await CostAnomaly.findOneAndUpdate(
+    const res = await CostAnomaly.findOneAndUpdate(
       {
         cloudAccountId: accountId,
         provider,
@@ -278,9 +281,32 @@ export async function detectAnomaliesForAccount(
         // an acknowledged/dismissed finding back to "new".
         $setOnInsert: { status: "new" },
       },
-      { upsert: true }
+      { upsert: true, includeResultMetadata: true }
     );
     report.recorded += 1;
+    // Only a brand-new anomaly notifies; a re-detection that merely refreshes
+    // the amounts must not re-alert every sync.
+    if (res?.lastErrorObject?.updatedExisting === false) {
+      fresh.push({
+        accountId: String(accountId),
+        provider,
+        service: finding.service ?? "unknown",
+        baselineAmount: finding.baselineAmount,
+        actualAmount: finding.actualAmount,
+        deviationPercent: finding.deviationPercent,
+      });
+    }
+  }
+
+  if (fresh.length > 0) {
+    try {
+      const account = await CloudAccount.findById(accountId).select("organizationId").lean();
+      if (account?.organizationId) {
+        void emitAnomalies(String(account.organizationId), fresh);
+      }
+    } catch (err) {
+      console.error("[anomaly] notification lookup failed (ignored):", err);
+    }
   }
 
   if (report.recorded > 0) {

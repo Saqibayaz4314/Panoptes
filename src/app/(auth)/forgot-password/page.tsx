@@ -49,38 +49,38 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[#0B1120] px-4 py-12 text-[#E8ECF4]">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
       <div className="relative w-full max-w-sm">
         {/* Logo */}
         <div className="mb-8 flex flex-col items-center text-center">
-          <Logo className="w-11 h-11 rounded-xl shadow-sm" />
+          <Logo className="w-11 h-11 rounded-lg" />
           <h1 className="text-xl font-semibold tracking-tight">Panoptes</h1>
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.22em] text-[#8B98B8]">
+          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
             Multi-cloud console
           </p>
         </div>
 
-        <Card className="border-[#22304D] bg-[#131B2E]/95 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur">
+        <Card className="border-border bg-card shadow-popover">
           {sent ? (
             /* ── Success state ── */
             <CardContent className="pt-6">
               <div className="flex flex-col items-center gap-4 py-4 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#2DD4BF]/30 bg-[#2DD4BF]/10">
-                  <MailCheck className="h-7 w-7 text-[#2DD4BF]" />
+                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-muted">
+                  <MailCheck className="h-7 w-7 text-primary" />
                 </div>
                 <div>
-                  <p className="text-base font-semibold text-[#E8ECF4]">Check your inbox</p>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#8B98B8]">
-                    If <span className="text-[#E8ECF4]">{email}</span> is registered, you&apos;ll
+                  <p className="text-base font-semibold text-foreground">Check your inbox</p>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                    If <span className="text-foreground">{email}</span> is registered, you&apos;ll
                     receive a reset link shortly. It expires in 1 hour.
                   </p>
                 </div>
-                <p className="text-xs text-[#8B98B8]">
+                <p className="text-xs text-muted-foreground">
                   Didn&apos;t receive it? Check your spam folder or{" "}
                   <button
                     type="button"
                     onClick={() => setSent(false)}
-                    className="text-[#2DD4BF] underline-offset-4 hover:underline"
+                    className="text-primary underline-offset-4 hover:underline"
                   >
                     try again
                   </button>
@@ -92,15 +92,15 @@ export default function ForgotPasswordPage() {
             /* ── Form state ── */
             <>
               <CardHeader className="pb-4">
-                <CardTitle className="text-lg text-[#E8ECF4]">Reset your password</CardTitle>
-                <CardDescription className="text-sm text-[#8B98B8]">
+                <CardTitle className="text-lg text-foreground">Reset your password</CardTitle>
+                <CardDescription className="text-sm text-muted-foreground">
                   Enter your email and we&apos;ll send you a reset link.
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                   <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-[#8B98B8]">
+                    <Label htmlFor="email" className="text-muted-foreground">
                       Email address
                     </Label>
                     <Input
@@ -111,14 +111,14 @@ export default function ForgotPasswordPage() {
                       placeholder="you@company.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
+                      className="text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                     />
                   </div>
 
                   {error && (
                     <div
                       role="alert"
-                      className="rounded-md border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-sm text-[#F87171]"
+                      className="rounded-md border border-error-border bg-error-muted px-3 py-2 text-sm text-error"
                     >
                       {error}
                     </div>
@@ -127,7 +127,7 @@ export default function ForgotPasswordPage() {
                   <Button
                     type="submit"
                     disabled={loading || !email.trim()}
-                    className="w-full bg-[#2DD4BF] text-[#0B1120] hover:bg-[#5EEAD4] focus-visible:ring-[#2DD4BF]"
+                    className="w-full bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring"
                   >
                     {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                     {loading ? "Sending…" : "Send reset link"}
@@ -138,10 +138,10 @@ export default function ForgotPasswordPage() {
           )}
         </Card>
 
-        <p className="mt-6 text-center text-sm text-[#8B98B8]">
+        <p className="mt-6 text-center text-sm text-muted-foreground">
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 font-medium text-[#2DD4BF] underline-offset-4 transition-colors hover:text-[#5EEAD4] hover:underline"
+            className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to sign in

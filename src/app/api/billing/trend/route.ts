@@ -4,6 +4,7 @@
  * overall series. Feeds the billing trend line chart.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -20,6 +21,8 @@ const TREND_MONTHS = 6;
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
     await connectDB();
 
     const accountIds = await getOrgAccountIds(session.organizationId);

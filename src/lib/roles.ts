@@ -70,6 +70,15 @@ export function canManageMembers(role: RoleState | undefined): boolean {
 }
 
 /**
+ * Can this role manage billing (subscribe, open the customer portal, see
+ * invoices)? Billing belongs to the organization owner. Mirrors
+ * requireBillingManager() on the server.
+ */
+export function canManageBilling(role: RoleState | undefined): boolean {
+  return role === "owner";
+}
+
+/**
  * A known role with no write access — i.e. show the "read-only" notice.
  * False while loading and false with no session, so the notice never flashes.
  */

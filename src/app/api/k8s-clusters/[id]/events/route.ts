@@ -10,6 +10,7 @@
  * Response capped at 200 events.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -28,6 +29,8 @@ const MAX_EVENTS = 200;
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     const rl = rateLimit(`k8s-events:${context.params.id}`, 10, 60_000);
     if (rl.limited) {

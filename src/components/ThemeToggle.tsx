@@ -23,9 +23,11 @@ const themeOptions = [
 
 export interface ThemeToggleProps {
   className?: string;
+  /** Icon-only 36px button (topbar). Default shows the current label. */
+  compact?: boolean;
 }
 
-export function ThemeToggle({ className }: ThemeToggleProps) {
+export function ThemeToggle({ className, compact = false }: ThemeToggleProps) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -39,13 +41,14 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant={compact ? "ghost" : "outline"}
+          size={compact ? "icon" : "default"}
           disabled={!mounted}
           aria-label={mounted ? `Theme: ${selected.label}. Change theme` : "Choose theme (loading)"}
-          className={cn("h-9 w-32 shrink-0 gap-2 touch-manipulation", className)}
+          className={cn("shrink-0 touch-manipulation", !compact && "h-9 w-32 gap-2", className)}
         >
           <Icon aria-hidden="true" />
-          <span>{mounted ? selected.label : "Theme"}</span>
+          {compact ? null : <span>{mounted ? selected.label : "Theme"}</span>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={8} collisionPadding={12} className="w-44">
@@ -62,7 +65,7 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
             <DropdownMenuRadioItem
               key={value}
               value={value}
-              className="min-h-11 gap-2 touch-manipulation data-[state=checked]:bg-primary/10 data-[state=checked]:font-semibold data-[state=checked]:text-primary"
+              className="min-h-11 gap-2 touch-manipulation data-[state=checked]:font-medium"
             >
               <OptionIcon className="h-4 w-4" aria-hidden="true" />
               {label}

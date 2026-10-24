@@ -19,29 +19,29 @@ const STATUS_META: Record<
   running: {
     label: "Running",
     Icon: CircleCheck,
-    textClass: "text-accent-success",
-    tintClass: "bg-accent-success/10",
-    borderClass: "border-accent-success/25",
+    textClass: "text-success",
+    tintClass: "bg-success-muted",
+    borderClass: "border-success-border",
   },
   stopped: {
     label: "Stopped",
     Icon: Square,
-    textClass: "text-accent-error",
-    tintClass: "bg-accent-error/10",
-    borderClass: "border-accent-error/25",
+    textClass: "text-error",
+    tintClass: "bg-error-muted",
+    borderClass: "border-error-border",
   },
   error: {
     label: "Error",
     Icon: AlertTriangle,
-    textClass: "text-accent-error",
-    tintClass: "bg-accent-error/10",
-    borderClass: "border-accent-error/25",
+    textClass: "text-error",
+    tintClass: "bg-error-muted",
+    borderClass: "border-error-border",
   },
   unknown: {
     label: "Unknown",
     Icon: HelpCircle,
     textClass: "text-muted-foreground",
-    tintClass: "bg-surface-hover/60",
+    tintClass: "bg-muted",
     borderClass: "border-border",
   },
 };
@@ -63,7 +63,7 @@ export default function StatusBadge({ status, label, className }: StatusBadgePro
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
         meta.borderClass,
         meta.tintClass,
         meta.textClass,

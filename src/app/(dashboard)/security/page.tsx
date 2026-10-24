@@ -81,7 +81,7 @@ function StatusChip({ status }: { status: FindingStatus }) {
       <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-error/40 bg-accent-error/15 px-2.5 py-1 text-xs font-semibold text-accent-error">
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-error"
+          className="h-1.5 w-1.5 rounded-full bg-accent-error"
         />
         Open
       </span>
@@ -107,10 +107,10 @@ function SeverityBadge({ severity, tone }: { severity: FindingSeverity; tone: "e
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+        "inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold",
         tone === "error"
           ? "border-accent-error/40 bg-accent-error/15 text-accent-error"
-          : "border-accent-cost/40 bg-accent-cost/15 text-accent-cost"
+          : "border-warning-border bg-warning-muted text-warning"
       )}
     >
       {severity}
@@ -134,11 +134,11 @@ function SummaryStrip({ summary }: { summary: SecuritySummary }) {
             cell.count > 0
               ? cell.tone === "error"
                 ? "border-accent-error/40"
-                : "border-accent-cost/40"
+                : "border-warning-border"
               : "border-border"
           )}
         >
-          <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+          <p className="text-[11px] text-muted-foreground">
             {cell.label}
           </p>
           <p
@@ -147,7 +147,7 @@ function SummaryStrip({ summary }: { summary: SecuritySummary }) {
               cell.count > 0
                 ? cell.tone === "error"
                   ? "text-accent-error"
-                  : "text-accent-cost"
+                  : "text-foreground"
                 : "text-muted-foreground"
             )}
           >

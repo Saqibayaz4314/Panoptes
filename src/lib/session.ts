@@ -2,6 +2,9 @@ import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 import { authOptions } from "@/lib/auth";
 import { MEMBER_MANAGER_ROLES, type UserRole } from "@/lib/roles";
+import { isPlanRequiredError } from "@/lib/billing/planError";
+// Side effect: registers the Kubernetes plan guard for every API route.
+import "@/lib/billing/k8sGuard";
 
 export interface SessionUser {
   userId: string;
@@ -102,9 +105,25 @@ export function requireManageMembers(session: SessionUser): void {
 }
 
 /**
+ * RBAC gate for billing (checkout, customer portal, invoices). Only the
+ * organization owner qualifies — see roles.ts ("Full control including billing").
+ */
+export function requireBillingManager(session: SessionUser): void {
+  if (session.role !== "owner") {
+    throw new AuthApiError(
+      "Only the organization owner can manage billing.",
+      403
+    );
+  }
+}
+
+/**
  * Convert an AuthApiError (or unknown error) into a NextResponse.
  */
 export function toAuthErrorResponse(err: unknown): NextResponse {
+  if (isPlanRequiredError(err)) {
+    return NextResponse.json(err.payload, { status: 402 });
+  }
   if (err instanceof AuthApiError) {
     return NextResponse.json({ error: err.message }, { status: err.status });
   }

@@ -9,6 +9,7 @@
  * rate-limited to prevent hammering the cluster API.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -25,6 +26,8 @@ interface RouteContext {
 export async function GET(_req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     // Rate limit: 10 deployment list fetches per cluster per minute.
     const rl = rateLimit(`k8s-deployments:${context.params.id}`, 10, 60_000);

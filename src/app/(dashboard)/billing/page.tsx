@@ -21,7 +21,7 @@ import CostTrendChart, { type TrendPoint } from "@/components/charts/CostTrendCh
 import CostByServiceChart, { type ServiceSlice } from "@/components/charts/CostByServiceChart";
 import ProviderComparisonChart from "@/components/charts/ProviderComparisonChart";
 import {
-  COST_AMBER,
+  COST_PRIMARY,
   PREVIOUS_MONTH_COLOR,
   PROVIDER_COLORS,
   PROVIDER_LABELS,
@@ -174,7 +174,7 @@ function SectionHeading({ id, children }: { id: string; children: React.ReactNod
   return (
     <h2
       id={id}
-      className="mb-3 font-display text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+      className="mb-3 text-sm font-semibold text-muted-foreground"
     >
       {children}
     </h2>
@@ -228,7 +228,7 @@ export default function BillingPage() {
           <Skeleton className="h-9 w-36" />
         </div>
         <SkeletonLoader variant="card" count={4} />
-        <Skeleton className="h-80 w-full rounded-xl" />
+        <Skeleton className="h-80 w-full rounded-lg" />
         <SkeletonLoader variant="card" count={3} />
         <span className="sr-only">Loading billing data…</span>
       </div>
@@ -329,12 +329,12 @@ export default function BillingPage() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2
             id="cost-trend"
-            className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+            className="text-sm font-semibold text-muted-foreground"
           >
             Spend trend — last 6 months
           </h2>
           <div className="flex flex-wrap items-center gap-4">
-            <ChartLegendChip color={COST_AMBER} label="Overall" />
+            <ChartLegendChip color={COST_PRIMARY} label="Overall" />
             <ChartLegendChip color={PROVIDER_COLORS.aws} label="AWS" />
             <ChartLegendChip color={PROVIDER_COLORS.gcp} label="GCP" />
             <ChartLegendChip color={PROVIDER_COLORS.azure} label="Azure" dashed />
@@ -365,13 +365,13 @@ export default function BillingPage() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2
             id="provider-comparison"
-            className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+            className="text-sm font-semibold text-muted-foreground"
           >
             Provider comparison — this month vs last
           </h2>
           <div className="flex items-center gap-4">
             <ChartLegendChip color={PREVIOUS_MONTH_COLOR} label="Previous month" />
-            <ChartLegendChip color={COST_AMBER} label="This month (per-provider color)" />
+            <ChartLegendChip color={COST_PRIMARY} label="This month (per-provider color)" />
           </div>
         </div>
         <ProviderComparisonChart
@@ -391,8 +391,8 @@ function BillingHeader({ onExport }: { onExport: (() => void) | null }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-foreground">
-          <DollarSign aria-hidden="true" className="h-5 w-5 text-accent-cost" />
+        <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-foreground">
+          <DollarSign aria-hidden="true" className="h-5 w-5 text-muted-foreground" />
           Billing
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">

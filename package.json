@@ -4,6 +4,9 @@
   "description": "Multi-cloud dashboard: unified AWS/GCP/Azure resources, spend, VM controls, alerts and audit log.",
   "private": true,
   "scripts": {
+    "cli": "node packages/cli/dist/bin.js",
+    "cli:build": "npm --prefix packages/cli run build",
+    "cli:test": "npm --prefix packages/cli test",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -12,6 +15,7 @@
     "seed": "tsx scripts/seed.ts",
     "migrate-resource-indexes": "tsx scripts/migrate-resource-indexes.ts",
     "migrate-add-organizations": "tsx scripts/migrate-add-organizations.ts",
+    "migrate-grant-trials": "tsx scripts/migrate-grant-trials.ts",
     "rotate-key": "tsx scripts/rotate-encryption-key.ts",
     "test": "vitest run"
   },

@@ -11,6 +11,7 @@
  * Security: session-scoped, org-owned cluster only, rate-limited (10/min).
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -26,6 +27,8 @@ interface RouteContext {
 export async function GET(_req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     const rl = rateLimit(`k8s-metrics:${context.params.id}`, 10, 60_000);
     if (rl.limited) {

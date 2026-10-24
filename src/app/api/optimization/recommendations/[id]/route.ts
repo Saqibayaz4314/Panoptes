@@ -6,6 +6,7 @@
  * Scoped to the caller's organization; viewers are denied (403).
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -43,6 +44,8 @@ export async function PATCH(
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "savings_recommendations");
+    if (gated) return gated;
     requireWriteAccess(session, req.method);
 
     const { id } = context.params;

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { signOut } from "next-auth/react";
-import { ChevronDown, LogOut, RefreshCw, Search, Settings, User } from "lucide-react";
+import { ChevronDown, LogOut, Search, Settings, User } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import SyncStatus from "@/components/layout/SyncStatus";
 
 interface TopbarProps {
   /** Controlled search value — wiring lands in a later milestone. */
@@ -25,6 +26,8 @@ interface TopbarProps {
   onSearchSubmit?: () => void;
   /** When the cached cloud snapshot was last refreshed. */
   lastSyncedAt?: Date | string | null;
+  /** Minutes after which the snapshot is shown as stale. */
+  staleAfterMinutes?: number;
   userName?: string;
   userEmail?: string;
   className?: string;
@@ -41,60 +44,35 @@ function initialsOf(name?: string) {
     .toUpperCase();
 }
 
-function relativeSyncLabel(value: Date | string): string {
-  const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "Synced recently";
-  const diffMs = Date.now() - date.getTime();
-  const minutes = Math.round(diffMs / 60_000);
-  if (minutes < 1) return "Synced just now";
-  if (minutes < 60) return `Synced ${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Synced ${hours}h ago`;
-  return `Synced ${date.toLocaleDateString()}`;
-}
-
-/** Deterministic (locale-free) absolute label — safe for server rendering. */
-function absoluteSyncLabel(value: Date | string): string {
-  const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "Synced recently";
-  return `Synced ${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
-}
-
 export default function Topbar({
   searchValue,
   onSearchChange,
   onSearchSubmit,
   lastSyncedAt,
+  staleAfterMinutes,
   userName,
   userEmail,
   className,
 }: TopbarProps) {
-  // Hydration-safe relative time (BUG 5): the relative label depends on
-  // Date.now() and would mismatch between server and client renders
-  // (minute boundaries, dev-server clock skew). Server + first client
-  // render therefore show a deterministic ABSOLUTE label; after mount we
-  // swap to the relative one and re-tick it every 30s.
-  const [now, setNow] = React.useState<number | null>(null);
-  React.useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const searchRef = React.useRef<HTMLInputElement>(null);
 
-  let syncLabel: string;
-  let syncTitle: string | undefined;
-  if (lastSyncedAt == null) {
-    syncLabel = "Not synced yet";
-    syncTitle = undefined;
-  } else {
-    syncTitle = absoluteSyncLabel(lastSyncedAt);
-    syncLabel = now === null ? syncTitle : relativeSyncLabel(lastSyncedAt);
-  }
+  // Ctrl/Cmd+K focuses global search from anywhere in the console.
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <header
       className={cn(
-        "sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-[hsl(var(--bg-base-hsl)/0.85)] px-4 backdrop-blur",
+        "sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background px-4",
         className
       )}
     >
@@ -112,43 +90,47 @@ export default function Topbar({
           className="pointer-events-none absolute left-14 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground lg:left-3"
         />
         <input
+          ref={searchRef}
           type="search"
           aria-label="Search resources"
-          placeholder="Search resources, IDs, regions..."
+          placeholder="Search resources, IDs, regions…"
           value={searchValue ?? ""}
           onChange={(event) => onSearchChange?.(event.target.value)}
           className={cn(
-            "h-9 w-full rounded-md border border-border bg-surface pl-9 pr-3 text-sm text-foreground",
+            "h-9 w-full rounded-md border border-input bg-card pl-9 pr-12 text-sm text-foreground",
             "placeholder:text-muted-foreground transition-colors",
-            "hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           )}
         />
+        <kbd
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground sm:inline"
+        >
+          Ctrl K
+        </kbd>
       </form>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-4">
-        {/* Last-synced indicator */}
-        <span
-          suppressHydrationWarning
-          className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex"
-          title={syncTitle}
-        >
-          <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-accent-primary" />
-          {syncLabel}
-        </span>
+        {/* Last-synced indicator: exact time in the tooltip, stale = warning */}
+        <SyncStatus
+          lastSyncedAt={lastSyncedAt}
+          staleAfterMinutes={staleAfterMinutes}
+          className="hidden sm:inline-flex"
+        />
 
-        {/* Theme toggle */}
-        <ThemeToggle className="h-9 w-auto px-3 text-sm" />
+        {/* Theme toggle (icon-only) */}
+        <ThemeToggle compact />
 
         {/* User menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              className="h-9 gap-2 rounded-md px-2 text-foreground hover:bg-surface-hover hover:text-foreground"
+              className="h-9 gap-2 rounded-md px-2 text-foreground"
               aria-label="Account menu"
             >
               <Avatar className="h-7 w-7">
-                <AvatarFallback className="bg-accent-primary/15 font-display text-xs font-semibold text-accent-primary">
+                <AvatarFallback className="bg-muted text-xs font-semibold text-foreground">
                   {initialsOf(userName)}
                 </AvatarFallback>
               </Avatar>
@@ -182,7 +164,7 @@ export default function Topbar({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              className="cursor-pointer text-accent-error focus:text-accent-error"
+              className="cursor-pointer text-error focus:text-error"
               onSelect={() =>
                 // Absolute same-origin target: NextAuth resolves a relative
                 // callbackUrl against NEXTAUTH_URL, which can differ from the

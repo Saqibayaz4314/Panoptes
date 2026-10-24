@@ -326,7 +326,7 @@ export default function ConnectCloudAccountModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 font-display">
+          <DialogTitle className="flex items-center gap-2">
             <Cloud aria-hidden="true" className="h-5 w-5 text-accent-primary" />
             {isReauth ? `Re-authenticate ${account?.label ?? "account"}` : "Connect a cloud account"}
           </DialogTitle>
@@ -356,7 +356,7 @@ export default function ConnectCloudAccountModal({
                     <span
                       aria-hidden="true"
                       className={cn(
-                        "mr-1.5 h-2 w-2 rounded-full ring-1 ring-white/10",
+                        "mr-1.5 h-2 w-2 rounded-full ring-1 ring-border",
                         p === "aws" && "bg-provider-aws",
                         p === "gcp" && "bg-provider-gcp",
                         p === "azure" && "bg-provider-azure"
@@ -554,7 +554,7 @@ export default function ConnectCloudAccountModal({
               type="button"
               onClick={() => void handleSubmit()}
               disabled={submitting}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {submitting ? (
                 <>

@@ -15,6 +15,9 @@
  * IMPORTANT: Never import this module in client bundles — it is server-only.
  */
 
+import { normalizeStoredPlan } from "@/lib/billing/plans";
+import { isTrialExpired } from "@/lib/billing/trial";
+
 export const PLAN_TIERS = ["free", "starter", "growth", "enterprise"] as const;
 export type PlanTier = (typeof PLAN_TIERS)[number];
 
@@ -105,7 +108,7 @@ const PLAN_CONFIGS: Record<PlanTier, PlanConfig> = {
   },
 
   growth: {
-    displayName: "Growth",
+    displayName: "Pro",
     features: new Set<FeatureKey>([
       "cost_analytics",
       "security_scanning",
@@ -252,7 +255,7 @@ export function checkUsageLimit(
       return {
         allowed: false,
         status: 402,
-        reason: "AI Copilot is not available on your current plan. Upgrade to Growth or Enterprise to enable it.",
+        reason: "AI Copilot is not available on your current plan. Upgrade to Pro or Enterprise to enable it.",
         upgradeToTier: "growth",
       };
     }
@@ -279,6 +282,27 @@ export function checkUsageLimit(
   return { allowed: true, status: 200, reason: null, upgradeToTier: null };
 }
 
+/** Customer-facing names of the gated capabilities. */
+export const FEATURE_LABELS: Record<FeatureKey, string> = {
+  cost_analytics: "Cost Analytics",
+  security_scanning: "Security Scanning",
+  ai_copilot: "AI Copilot",
+  savings_recommendations: "Savings Recommendations",
+  approval_workflows: "Approval Workflows",
+  kubernetes: "Kubernetes management",
+  iac_drift: "IaC Drift detection",
+  advanced_exports: "Advanced Exports",
+  slack_alerts: "Slack Alerts",
+  webhook_alerts: "Webhook Alerts",
+  audit_log_extended: "Extended Audit Log",
+  scheduled_reports: "Scheduled Reports",
+  custom_roles: "Custom Roles",
+  sso_saml: "SSO/SAML",
+  scim: "SCIM provisioning",
+  team_collaboration: "Team Collaboration",
+  executive_reports: "Executive Reports",
+};
+
 /**
  * Check whether an org's plan includes a specific feature.
  * Returns a 402 descriptor when the feature is not on the plan.
@@ -292,25 +316,7 @@ export function checkFeatureAccess(tier: string, feature: FeatureKey): LimitChec
   const upgradeToTier =
     (PLAN_TIERS.find((t) => PLAN_CONFIGS[t].features.has(feature)) as PlanTier) ?? "growth";
 
-  const featureNames: Record<FeatureKey, string> = {
-    cost_analytics: "Cost Analytics",
-    security_scanning: "Security Scanning",
-    ai_copilot: "AI Copilot",
-    savings_recommendations: "Savings Recommendations",
-    approval_workflows: "Approval Workflows",
-    kubernetes: "Kubernetes management",
-    iac_drift: "IaC Drift detection",
-    advanced_exports: "Advanced Exports",
-    slack_alerts: "Slack Alerts",
-    webhook_alerts: "Webhook Alerts",
-    audit_log_extended: "Extended Audit Log",
-    scheduled_reports: "Scheduled Reports",
-    custom_roles: "Custom Roles",
-    sso_saml: "SSO/SAML",
-    scim: "SCIM provisioning",
-    team_collaboration: "Team Collaboration",
-    executive_reports: "Executive Reports",
-  };
+  const featureNames = FEATURE_LABELS;
 
   return {
     allowed: false,
@@ -321,11 +327,29 @@ export function checkFeatureAccess(tier: string, feature: FeatureKey): LimitChec
 }
 
 /**
- * Convenience: check both subscription status AND feature/limit.
- * A `past_due` subscription is treated as downgraded to free for enforcement.
+ * Resolve the tier that is actually *enforced* for an organization.
+ *
+ *  - past_due / cancelled  → free (payment problem or ended subscription)
+ *  - trialing              → full access ONLY while `trialEndsAt` is in the
+ *                            future. An expired trial is free immediately,
+ *                            even if the hourly lifecycle job has not yet
+ *                            rewritten the stored record. A trial with no end
+ *                            date (manually granted in MongoDB) stays open.
+ *  - active                → the stored tier
+ *
+ * Legacy "pro" values are mapped to `growth` (see normalizeStoredPlan).
  */
-export function getEffectiveTier(tier: string, status: SubscriptionStatus): PlanTier {
+export function getEffectiveTier(
+  tier: string,
+  status: SubscriptionStatus,
+  trialEndsAt?: Date | string | null,
+  now: Date = new Date()
+): PlanTier {
   if (status === "past_due" || status === "cancelled") return "free";
-  if (status === "trialing") return tier as PlanTier; // trial = full access
-  return (PLAN_TIERS.includes(tier as PlanTier) ? tier : "free") as PlanTier;
+  const stored = normalizeStoredPlan(tier);
+  if (status === "trialing") {
+    if (isTrialExpired(status, trialEndsAt, now)) return "free";
+    return stored;
+  }
+  return stored;
 }

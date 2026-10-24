@@ -5,6 +5,7 @@
  * 403), in-memory rate limit of 3 syncs per cluster per 60s, audit-logged.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
     // Sync mutates cached state (upserts + stale sweep) — viewers get 403.
     requireWriteAccess(session, "POST");
 

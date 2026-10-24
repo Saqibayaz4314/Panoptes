@@ -7,6 +7,7 @@
  * 403. Audit-logged (`iac_state_deleted`).
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -34,6 +35,8 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "iac_drift");
+    if (gated) return gated;
     requireWriteAccess(session, "DELETE");
 
     const { id } = context.params;

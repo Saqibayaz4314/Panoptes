@@ -11,6 +11,9 @@ import { syncAll } from "@/lib/sync/engine";
 import { syncAllK8s } from "@/lib/sync/k8s";
 import { processDueSchedules } from "@/lib/sync/schedules";
 import { scanAllAccounts } from "@/lib/sync/securityScan";
+import { connectDB } from "@/lib/db";
+import { runTrialLifecycle } from "@/lib/billing/subscriptionService";
+import { processDueDeliveries } from "@/lib/notify/deliveryService";
 
 const FLAG_KEY = "__panoptesCronRegistered";
 
@@ -110,6 +113,38 @@ export function registerCronJobs(): void {
     })
   );
   console.log("[cron] registered processDueSchedules every minute");
+
+  // Hourly trial lifecycle: "3 days left" reminders + downgrade of trials that
+  // ended without a subscription. Conditional updates make overlap harmless.
+  tasks.push(
+    schedule("5 * * * *", () => {
+      connectDB()
+        .then(() => runTrialLifecycle())
+        .then((r) => {
+          if (r.expired || r.reminded) {
+            console.log(`[cron] trial lifecycle: ${r.reminded} reminded, ${r.expired} expired`);
+          }
+        })
+        .catch((err) => console.error("[cron] runTrialLifecycle failed:", err));
+    })
+  );
+  console.log("[cron] registered trial lifecycle hourly");
+
+  // Per-minute notification retry worker: sends webhook / Slack deliveries
+  // whose backoff has elapsed (and re-picks any whose lease expired after a
+  // crash). The lease in claimDue() makes overlapping runs harmless.
+  tasks.push(
+    schedule("* * * * *", () => {
+      processDueDeliveries().then((r) => {
+        if (r.claimed > 0) {
+          console.log(
+            `[cron] deliveries: ${r.claimed} due → ${r.succeeded} ok, ${r.retried} retry, ${r.dead} dead, ${r.cancelled} cancelled`
+          );
+        }
+      });
+    })
+  );
+  console.log("[cron] registered notification delivery worker every minute");
 
   globalForCron.__panoptesCronTasks = tasks;
 }

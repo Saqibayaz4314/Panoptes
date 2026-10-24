@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
+  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
   {
     variants: {
       variant: {
@@ -15,6 +15,14 @@ const badgeVariants = cva(
         destructive:
           "border-transparent bg-destructive text-destructive-foreground shadow-control hover:bg-destructive-hover",
         outline: "text-foreground",
+        /* Operations Atlas status family: tinted surface + readable ink +
+           border, so state never relies on colour alone (pair with an icon
+           or a word). */
+        success: "border-success-border bg-success-muted text-success",
+        warning: "border-warning-border bg-warning-muted text-warning",
+        danger: "border-error-border bg-error-muted text-error",
+        info: "border-info-border bg-info-muted text-info",
+        neutral: "border-border bg-muted text-muted-foreground",
       },
     },
     defaultVariants: {

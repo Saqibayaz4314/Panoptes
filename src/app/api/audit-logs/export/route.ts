@@ -1,3 +1,6 @@
+import { loadEntitlement, requireFeature } from "@/lib/billing/gate";
+import { getPlanLimits } from "@/lib/billing/entitlements";
+import { retentionCutoff } from "@/lib/billing/retention";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -7,9 +10,13 @@ import { logAudit } from "@/lib/audit";
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "advanced_exports");
+    if (gated) return gated;
     await connectDB();
 
-    const logs = await AuditLog.find({ userId: session.userId }).sort({ createdAt: -1 }).lean();
+    const { effectiveTier } = await loadEntitlement(session);
+    const cutoff = retentionCutoff(getPlanLimits(effectiveTier).auditLogRetentionDays);
+    const logs = await AuditLog.find({ userId: session.userId, createdAt: { $gte: cutoff } }).sort({ createdAt: -1 }).lean();
 
     const csvRows = [
       ["Date", "Action", "Context"]

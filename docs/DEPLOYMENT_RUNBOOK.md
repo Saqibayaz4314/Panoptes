@@ -23,6 +23,7 @@ Copy `.env.example` to `.env.local` and fill every required value before deployi
 | `MONGODB_URI` | ✅ | MongoDB connection string (SRV format for Atlas) |
 | `NEXTAUTH_SECRET` | ✅ | 32+ byte random secret (`openssl rand -hex 32`) |
 | `NEXTAUTH_URL` | ✅ | Full public URL, e.g. `https://app.panoptes.io` |
+| `NEXT_PUBLIC_APP_URL` | ✅ | Canonical public origin used in outbound links (emails, Stripe redirects, metadata). Never `localhost` |
 | `ENCRYPTION_KEY` | ✅ | 32-byte hex AES-256 key for credential vault |
 | `OPENROUTER_API_KEY` | AI features | OpenRouter key for AI Copilot |
 | `STRIPE_WEBHOOK_SECRET` | Billing | Stripe endpoint signing secret |
@@ -67,6 +68,13 @@ npm run build
 # 5. Restart (PM2 example)
 pm2 restart panoptes --update-env
 ```
+
+> **Warning — env precedence:** Next.js loads `.env.local` in EVERY environment
+> (including production) and it OVERRIDES `.env`. A stale `.env.local` with
+> `NEXTAUTH_URL=http://localhost:3000` on the server sends `localhost` links in
+> real emails, disables `Secure` session cookies and HSTS. Deploy with
+> `.env.production` (or the platform's env settings) and keep
+> `NEXTAUTH_URL` / `NEXT_PUBLIC_APP_URL` set to the https public URL.
 
 ---
 

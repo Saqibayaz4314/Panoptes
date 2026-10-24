@@ -38,21 +38,21 @@ export default function EmptyState({
       className={cn(
         "flex flex-col items-center justify-center px-6 py-12 text-center",
         variant === "panel" &&
-          "rounded-lg border border-dashed border-border bg-surface/40",
+          "rounded-lg border border-dashed border-border bg-card",
         className
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          "flex h-12 w-12 items-center justify-center rounded-full border",
-          "border-accent-primary/25 bg-accent-primary/10 text-accent-primary"
+          "flex h-10 w-10 items-center justify-center rounded-md border",
+          "border-border bg-muted text-muted-foreground"
         )}
       >
         <Icon className="h-5 w-5" strokeWidth={2} />
       </span>
 
-      <h3 className="mt-4 font-display text-base font-semibold text-foreground">
+      <h3 className="mt-4 text-base font-semibold text-foreground">
         {title}
       </h3>
       {description ? (
@@ -63,10 +63,7 @@ export default function EmptyState({
 
       {action ?? (
         actionLabel ? (
-          <Button
-            asChild={Boolean(actionHref)}
-            className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
-          >
+          <Button asChild={Boolean(actionHref)} className="mt-5">
             {actionHref ? <Link href={actionHref}>{actionLabel}</Link> : actionLabel}
           </Button>
         ) : null

@@ -403,7 +403,7 @@ export default function OnboardingWizard({
     <div className="mx-auto max-w-3xl">
       {/* Header -------------------------------------------------------------- */}
       <header className="mb-8">
-        <p className="text-xs font-medium uppercase tracking-[0.14em] text-accent-primary">
+        <p className="text-xs font-medium text-accent-primary">
           Setup · {step === "select" ? "Step 1 of 2" : step === "finish" ? "Finished" : "Step 2 of 2"}
         </p>
         <h1 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-foreground">
@@ -458,7 +458,7 @@ export default function OnboardingWizard({
             type="button"
             onClick={() => void createDemoAccounts()}
             disabled={demoLoading || submitting}
-            className="shrink-0 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+            className="shrink-0 bg-primary text-primary-foreground hover:bg-primary-hover"
           >
             {demoLoading ? (
               <>
@@ -477,7 +477,7 @@ export default function OnboardingWizard({
 
       {/* Provider steps -------------------------------------------------------- */}
       {step === "select" ? (
-        <section aria-labelledby="select-provider" className="rounded-xl border border-border bg-surface p-6 sm:p-10 text-center">
+        <section aria-labelledby="select-provider" className="rounded-lg border border-border bg-surface p-6 sm:p-10 text-center">
           <h2 id="select-provider" className="font-display text-2xl font-semibold tracking-tight text-foreground mb-6">
             Which cloud provider would you like to connect?
           </h2>
@@ -486,7 +486,7 @@ export default function OnboardingWizard({
               <button
                 key={p}
                 onClick={() => setStep(p)}
-                className="group relative flex flex-col items-center justify-center gap-4 rounded-xl border border-border bg-background p-8 transition-all hover:border-accent-primary hover:bg-accent-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
+                className="group relative flex flex-col items-center justify-center gap-4 rounded-lg border border-border bg-background p-8 transition-all hover:border-accent-primary hover:bg-accent-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-primary"
               >
                 <span className={cn("absolute right-4 top-4 h-2.5 w-2.5 rounded-full opacity-50 group-hover:opacity-100 transition-opacity", PROVIDER_META[p].dotClass)} />
                 <h3 className="text-xl font-bold text-foreground">{PROVIDER_META[p].name}</h3>
@@ -503,7 +503,7 @@ export default function OnboardingWizard({
       ) : provider !== null ? (
         <section
           aria-labelledby={`onboarding-${provider}`}
-          className="rounded-xl border border-border bg-surface p-5 sm:p-6"
+          className="rounded-lg border border-border bg-surface p-5 sm:p-6"
         >
           <div className="flex items-center gap-2.5">
             <span
@@ -524,7 +524,7 @@ export default function OnboardingWizard({
           <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
             {/* Instructions */}
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              <h3 className="text-xs font-semibold text-muted-foreground">
                 Where to get credentials
               </h3>
               <ol className="mt-3 space-y-2.5">
@@ -659,7 +659,7 @@ export default function OnboardingWizard({
                   type="button"
                   onClick={() => void connectProvider(provider)}
                   disabled={submitting}
-                  className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {submitting ? (
                     <>
@@ -681,7 +681,7 @@ export default function OnboardingWizard({
         /* Final step ---------------------------------------------------------- */
         <section
           aria-labelledby="onboarding-finish"
-          className="rounded-xl border border-border bg-surface p-6 text-center sm:p-10"
+          className="rounded-lg border border-border bg-surface p-6 text-center sm:p-10"
         >
           <h2
             id="onboarding-finish"
@@ -739,7 +739,7 @@ export default function OnboardingWizard({
                 }
                 router.push("/");
               }}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               Go to Dashboard
               <ArrowRight aria-hidden="true" className="h-4 w-4" />

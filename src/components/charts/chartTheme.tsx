@@ -1,7 +1,8 @@
 /**
- * Shared chart theme for the billing charts — provider brand colors, the
- * amber cost ramp for service donuts, and a dark tooltip consistent with
- * the Panoptes surface tokens.
+ * Shared chart theme — provider brand colours, a blue/neutral/green
+ * categorical ramp for per-service slices, and a tooltip that follows the
+ * Operations Atlas surface tokens in light and dark. Cost is data, not a
+ * brand colour, so series use the single action hue.
  */
 
 import { formatCurrency } from "@/lib/utils";
@@ -23,11 +24,13 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   azure: "Azure",
 };
 
-/** The signature billing accent. */
-export const COST_AMBER = "hsl(var(--chart-cost))";
+/** Primary series colour (the single action hue). */
+export const COST_PRIMARY = "hsl(var(--chart-cost))";
+/** @deprecated kept so existing imports keep compiling; use COST_PRIMARY. */
+export const COST_AMBER = COST_PRIMARY;
 
-/** Amber ramp for per-service donut slices — warm, high-contrast on dark. */
-export const AMBER_RAMP = [
+/** Categorical ramp for per-service slices (blue / slate / green family). */
+export const CATEGORICAL_RAMP = [
   "rgb(var(--chart-cost-1-rgb))",
   "rgb(var(--chart-cost-2-rgb))",
   "rgb(var(--chart-cost-3-rgb))",
@@ -37,11 +40,13 @@ export const AMBER_RAMP = [
   "rgb(var(--chart-cost-7-rgb))",
   "rgb(var(--chart-cost-8-rgb))",
 ];
+/** @deprecated alias for CATEGORICAL_RAMP. */
+export const AMBER_RAMP = CATEGORICAL_RAMP;
 
 /** Muted tone for "previous month" comparison bars. */
 export const PREVIOUS_MONTH_COLOR = "rgb(var(--chart-previous-rgb))";
 
-/** Shared axis/grid ink derived from the dark surface tokens. */
+/** Shared axis/grid ink derived from the surface tokens. */
 export const CHART_GRID = "hsl(var(--chart-grid))";
 export const CHART_TICK = "hsl(var(--chart-tick))";
 
@@ -61,7 +66,7 @@ interface TooltipEntry {
 }
 
 /**
- * Dark surface tooltip shared by all billing charts.
+ * Tooltip shared by all charts (theme-aware popover surface).
  */
 export function ChartTooltip({
   active,
@@ -75,9 +80,9 @@ export function ChartTooltip({
   if (!active || !payload || payload.length === 0) return null;
 
   return (
-    <div className="rounded-md border border-border bg-surface-hover/95 px-3 py-2 shadow-xl shadow-black/40 backdrop-blur-sm">
+    <div className="rounded-md border border-border bg-popover px-3 py-2 text-popover-foreground shadow-popover">
       {label !== undefined && label !== "" ? (
-        <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+        <p className="mb-1 text-xs font-medium text-muted-foreground">
           {label}
         </p>
       ) : null}

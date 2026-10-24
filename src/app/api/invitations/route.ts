@@ -30,8 +30,8 @@ import { invitationEmail } from "@/lib/notify/emailTemplates";
 import Invitation, { INVITABLE_ROLES } from "@/models/Invitation";
 import Organization from "@/models/Organization";
 import User from "@/models/User";
-import Subscription from "@/models/Subscription";
-import { checkUsageLimit, getEffectiveTier, SubscriptionStatus } from "@/lib/billing/entitlements";
+import { checkUsageLimit } from "@/lib/billing/entitlements";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
 
 export const dynamic = "force-dynamic";
 
@@ -115,19 +115,16 @@ export async function POST(req: NextRequest) {
     await connectDB();
 
     // Enforce maxMembers limit
-    const [sub, currentMembers] = await Promise.all([
-      Subscription.findOne({ organizationId: session.organizationId }).lean(),
+    const [entitlement, currentMembers] = await Promise.all([
+      getOrgEntitlement(session.organizationId),
       User.countDocuments({ organizationId: session.organizationId }),
     ]);
 
-    const effectiveTier = getEffectiveTier(
-      (sub?.plan as string) ?? "free",
-      (sub?.status as SubscriptionStatus) ?? "active"
-    );
+    const effectiveTier = entitlement.effectiveTier;
     const limitCheck = checkUsageLimit(effectiveTier, "maxMembers", currentMembers);
     if (!limitCheck.allowed) {
       return NextResponse.json(
-        { error: limitCheck.reason, upgradeToTier: limitCheck.upgradeToTier },
+        { error: limitCheck.reason, code: "plan_limit", upgradeToTier: limitCheck.upgradeToTier, requiredPlan: "pro" },
         { status: limitCheck.status }
       );
     }

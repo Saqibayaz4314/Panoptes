@@ -5,6 +5,7 @@
  * Returns the scan result summary.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import {
@@ -25,6 +26,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "savings_recommendations");
+    if (gated) return gated;
     requireWriteAccess(session, req.method);
 
     const limit = rateLimit(`optimization-scan:${session.userId}`, 2, 60_000);

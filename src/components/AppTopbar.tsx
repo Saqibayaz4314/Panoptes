@@ -17,12 +17,14 @@ import ProviderChip from "@/components/ProviderChip";
 
 interface AppTopbarProps {
   lastSyncedAt?: string | null;
+  staleAfterMinutes?: number;
   userName?: string;
   userEmail?: string;
 }
 
 export default function AppTopbar({
   lastSyncedAt,
+  staleAfterMinutes,
   userName,
   userEmail,
 }: AppTopbarProps) {
@@ -104,6 +106,7 @@ export default function AppTopbar({
             }
           }}
           lastSyncedAt={lastSyncedAt}
+          staleAfterMinutes={staleAfterMinutes}
           userName={userName}
           userEmail={userEmail}
           className="w-full"
@@ -127,7 +130,7 @@ export default function AppTopbar({
             }
           }}
           className={cn(
-            "absolute left-4 top-12 z-50 w-full max-w-md overflow-hidden rounded-lg border border-border bg-surface shadow-xl shadow-black/40",
+            "absolute left-4 top-12 z-50 w-full max-w-md overflow-hidden rounded-lg border border-border bg-popover shadow-popover",
             "lg:left-0"
           )}
         >
@@ -153,13 +156,13 @@ export default function AppTopbar({
                     onClick={() => goTo(hit)}
                     className={cn(
                       "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors",
-                      index === highlighted ? "bg-surface-hover" : ""
+                      index === highlighted ? "bg-muted" : ""
                     )}
                   >
                     {hit.type === "vm" ? (
-                      <Server aria-hidden="true" className="h-4 w-4 shrink-0 text-accent-primary" />
+                      <Server aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
                     ) : (
-                      <HardDrive aria-hidden="true" className="h-4 w-4 shrink-0 text-accent-cost" />
+                      <HardDrive aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm text-foreground">{hit.name}</span>

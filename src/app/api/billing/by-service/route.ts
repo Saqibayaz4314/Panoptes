@@ -4,6 +4,7 @@
  * Optional query filter: ?provider=aws|gcp|azure.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
 
     const providerFilter = req.nextUrl.searchParams.get("provider");
     if (

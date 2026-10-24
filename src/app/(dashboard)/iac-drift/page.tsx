@@ -100,11 +100,11 @@ function DriftTypeBadge({ driftType }: { driftType: string }) {
       ? "border-accent-error/40 bg-accent-error/15 text-accent-error"
       : driftType === "attribute_mismatch"
         ? "border-accent-primary/30 bg-accent-primary/10 text-accent-primary"
-        : "border-accent-cost/40 bg-accent-cost/15 text-accent-cost";
+        : "border-warning-border bg-warning-muted text-warning";
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold",
         tone
       )}
     >
@@ -121,10 +121,10 @@ function DriftTypeBadge({ driftType }: { driftType: string }) {
 function StatusChip({ status }: { status: string }) {
   if (status === "open") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cost/40 bg-accent-cost/15 px-2.5 py-1 text-xs font-semibold text-accent-cost">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-muted px-2.5 py-1 text-xs font-semibold text-warning">
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-cost"
+          className="h-1.5 w-1.5 rounded-full bg-warning"
         />
         Open
       </span>
@@ -149,7 +149,7 @@ function DriftDetails({ finding }: { finding: DriftFindingItem }) {
             <span className="text-muted-foreground">{diff.field}:</span>{" "}
             <span className="text-foreground">{diff.stateValue}</span>
             <span className="text-muted-foreground"> (state) → </span>
-            <span className="text-accent-cost">
+            <span className="text-foreground">
               {diff.cloudValue ?? "—"}
             </span>
             <span className="text-muted-foreground"> (cloud)</span>
@@ -400,7 +400,7 @@ export default function IacDriftPage() {
               aria-hidden="true"
               className={cn(
                 "h-5 w-5",
-                openTotal > 0 ? "text-accent-cost" : "text-accent-primary"
+                openTotal > 0 ? "text-foreground" : "text-accent-primary"
               )}
             />
             IaC Drift
@@ -568,7 +568,7 @@ export default function IacDriftPage() {
                   type="button"
                   disabled={uploading}
                   onClick={() => void upload()}
-                  className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {uploading ? (
                     <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -650,7 +650,7 @@ export default function IacDriftPage() {
                       {state.openFindingCount > 0 ? (
                         <Badge
                           variant="outline"
-                          className="border-accent-cost/40 bg-accent-cost/15 text-xs text-accent-cost"
+                          className="border-warning-border bg-warning-muted text-xs text-warning"
                         >
                           {state.openFindingCount}
                         </Badge>

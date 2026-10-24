@@ -5,7 +5,9 @@ import AppTopbar from "@/components/AppTopbar";
 import AiChatPanel from "@/components/AiChatPanel";
 import HomeDashboard from "@/components/HomeDashboard";
 import { requireDashboardContext } from "@/lib/dashboardContext";
+import TrialBanner from "@/components/billing/TrialBanner";
 import LandingPage from "@/components/landing/LandingPage";
+import { getProPrice } from "@/lib/billing/pricing";
 
 /**
  * "/" — Root route.
@@ -20,7 +22,8 @@ export default async function Home() {
   const session = await getServerSession(authOptions);
 
   if (!session?.user?.userId) {
-    return <LandingPage isAuthenticated={false} />;
+    const price = await getProPrice();
+    return <LandingPage isAuthenticated={false} proPrice={{ display: price.display, interval: price.interval }} />;
   }
 
   const topbarData = await requireDashboardContext();
@@ -35,6 +38,7 @@ export default async function Home() {
         />
       }
     >
+      <TrialBanner />
       <HomeDashboard />
       {/* AI Cost Assistant — launcher always visible; panel shows a setup
           notice when GROQ_API_KEY is unset. */}

@@ -72,29 +72,29 @@ function ResetPasswordForm() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[#0B1120] px-4 py-12 text-[#E8ECF4]">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
       <div className="relative w-full max-w-sm">
         {/* Logo */}
         <div className="mb-8 flex flex-col items-center text-center">
-          <Logo className="w-11 h-11 rounded-xl shadow-sm" />
+          <Logo className="w-11 h-11 rounded-lg" />
           <h1 className="text-xl font-semibold tracking-tight">Panoptes</h1>
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.22em] text-[#8B98B8]">
+          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
             Multi-cloud console
           </p>
         </div>
 
-        <Card className="border-[#22304D] bg-[#131B2E]/95 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur">
+        <Card className="border-border bg-card shadow-popover">
           {/* Invalid link */}
           {isInvalidLink ? (
             <CardContent className="pt-6">
               <div className="py-4 text-center">
-                <p className="text-sm font-semibold text-[#F87171]">Invalid reset link</p>
-                <p className="mt-2 text-sm text-[#8B98B8]">
+                <p className="text-sm font-semibold text-error">Invalid reset link</p>
+                <p className="mt-2 text-sm text-muted-foreground">
                   This link is missing required parameters. Please request a new one.
                 </p>
                 <Link
                   href="/forgot-password"
-                  className="mt-4 inline-block text-sm font-medium text-[#2DD4BF] underline-offset-4 hover:underline"
+                  className="mt-4 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline"
                 >
                   Request a new link
                 </Link>
@@ -104,12 +104,12 @@ function ResetPasswordForm() {
             /* ── Success state ── */
             <CardContent className="pt-6">
               <div className="flex flex-col items-center gap-4 py-4 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#2DD4BF]/30 bg-[#2DD4BF]/10">
-                  <CheckCircle2 className="h-7 w-7 text-[#2DD4BF]" />
+                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-muted">
+                  <CheckCircle2 className="h-7 w-7 text-primary" />
                 </div>
                 <div>
-                  <p className="text-base font-semibold text-[#E8ECF4]">Password updated!</p>
-                  <p className="mt-1.5 text-sm text-[#8B98B8]">
+                  <p className="text-base font-semibold text-foreground">Password updated!</p>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
                     Redirecting you to sign in…
                   </p>
                 </div>
@@ -119,17 +119,17 @@ function ResetPasswordForm() {
             /* ── Form state ── */
             <>
               <CardHeader className="pb-4">
-                <CardTitle className="text-lg text-[#E8ECF4]">Set new password</CardTitle>
-                <CardDescription className="text-sm text-[#8B98B8]">
+                <CardTitle className="text-lg text-foreground">Set new password</CardTitle>
+                <CardDescription className="text-sm text-muted-foreground">
                   Choose a strong password for{" "}
-                  <span className="text-[#E8ECF4]">{email}</span>
+                  <span className="text-foreground">{email}</span>
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                   {/* New password */}
                   <div className="space-y-1.5">
-                    <Label htmlFor="password" className="text-[#8B98B8]">
+                    <Label htmlFor="password" className="text-muted-foreground">
                       New password
                     </Label>
                     <div className="relative">
@@ -142,13 +142,13 @@ function ResetPasswordForm() {
                         placeholder="At least 8 characters"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="border-[#22304D] bg-[#0B1120] pr-10 text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
+                        className="border-border bg-background pr-10 text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                       />
                       <button
                         type="button"
                         aria-label={showPw ? "Hide password" : "Show password"}
                         onClick={() => setShowPw((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8B98B8] transition-colors hover:text-[#E8ECF4]"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
                       >
                         {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
@@ -157,7 +157,7 @@ function ResetPasswordForm() {
 
                   {/* Confirm password */}
                   <div className="space-y-1.5">
-                    <Label htmlFor="confirm" className="text-[#8B98B8]">
+                    <Label htmlFor="confirm" className="text-muted-foreground">
                       Confirm password
                     </Label>
                     <Input
@@ -168,14 +168,14 @@ function ResetPasswordForm() {
                       placeholder="Repeat the password"
                       value={confirm}
                       onChange={(e) => setConfirm(e.target.value)}
-                      className="border-[#22304D] bg-[#0B1120] text-[#E8ECF4] placeholder:text-[#8B98B8]/60 focus-visible:ring-[#2DD4BF]"
+                      className="text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                     />
                   </div>
 
                   {error && (
                     <div
                       role="alert"
-                      className="rounded-md border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-sm text-[#F87171]"
+                      className="rounded-md border border-error-border bg-error-muted px-3 py-2 text-sm text-error"
                     >
                       {error}
                     </div>
@@ -184,7 +184,7 @@ function ResetPasswordForm() {
                   <Button
                     type="submit"
                     disabled={loading || !password || !confirm}
-                    className="w-full bg-[#2DD4BF] text-[#0B1120] hover:bg-[#5EEAD4] focus-visible:ring-[#2DD4BF]"
+                    className="w-full bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring"
                   >
                     {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                     {loading ? "Updating…" : "Update password"}
@@ -195,10 +195,10 @@ function ResetPasswordForm() {
           )}
         </Card>
 
-        <p className="mt-6 text-center text-sm text-[#8B98B8]">
+        <p className="mt-6 text-center text-sm text-muted-foreground">
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 font-medium text-[#2DD4BF] underline-offset-4 transition-colors hover:text-[#5EEAD4] hover:underline"
+            className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 transition-colors hover:text-primary-hover hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to sign in
@@ -216,8 +216,8 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#0B1120]">
-          <Loader2 className="h-6 w-6 animate-spin text-[#2DD4BF]" />
+        <div className="flex min-h-screen items-center justify-center bg-background">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
         </div>
       }
     >

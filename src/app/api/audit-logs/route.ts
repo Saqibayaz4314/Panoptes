@@ -17,6 +17,9 @@ import { NextRequest, NextResponse } from "next/server";
 import type { FilterQuery } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { loadEntitlement } from "@/lib/billing/gate";
+import { getPlanLimits } from "@/lib/billing/entitlements";
+import { clampToRetention } from "@/lib/billing/retention";
 import AuditLog, { type AuditLogDoc } from "@/models/AuditLog";
 
 function escapeRegex(value: string): string {
@@ -70,10 +73,11 @@ export async function GET(req: NextRequest) {
       filter.action = action;
     }
 
-    const range = parseRange(params.get("from"), params.get("to"));
-    if (range) {
-      filter.createdAt = range;
-    }
+    // Plan retention window (Free 7 days / Pro 90 / Enterprise 365): older
+    // entries stay stored but unreadable until the plan allows them.
+    const { effectiveTier } = await loadEntitlement(session);
+    const retentionDays = getPlanLimits(effectiveTier).auditLogRetentionDays;
+    filter.createdAt = clampToRetention(parseRange(params.get("from"), params.get("to")), retentionDays);
 
     if (q) {
       const rx = new RegExp(escapeRegex(q), "i");
@@ -111,7 +115,7 @@ export async function GET(req: NextRequest) {
           : null,
     }));
 
-    return NextResponse.json({ items, total, page, totalPages });
+    return NextResponse.json({ items, total, page, totalPages, retentionDays });
   } catch (err) {
     return toAuthErrorResponse(err);
   }

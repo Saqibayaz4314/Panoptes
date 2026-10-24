@@ -7,6 +7,7 @@
  * existence leaks). Viewers get 403. Audit-logged (`drift_finding_resolved`).
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -46,6 +47,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "iac_drift");
+    if (gated) return gated;
     requireWriteAccess(session, "PATCH");
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).

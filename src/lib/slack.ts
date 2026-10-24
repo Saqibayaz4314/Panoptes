@@ -1,94 +1,131 @@
 import SlackIntegration from "@/models/SlackIntegration";
+import NotificationDelivery from "@/models/NotificationDelivery";
 import { connectDB } from "./db";
+import { planHasFeature } from "@/lib/billing/entitlements";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
+import {
+  attemptDelivery,
+  enqueueDelivery,
+  hostLabel,
+} from "@/lib/notify/deliveryService";
 
-/**
- * Sends a raw text message to a Slack Webhook URL.
- */
-async function sendToWebhook(webhookUrl: string, payload: Record<string, unknown>) {
-  const response = await fetch(webhookUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
+export type SlackSeverity = "critical" | "high" | "medium" | "low";
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Slack webhook failed: ${response.status} ${errorText}`);
-  }
+const COLORS: Record<SlackSeverity, string> = {
+  critical: "#EF4444",
+  high: "#F97316",
+  medium: "#EAB308",
+  low: "#3B82F6",
+};
 
-  return response.text(); // Slack usually returns "ok"
+/** Slack Block Kit payload for one alert. Pure — unit-testable. */
+export function buildSlackAlertPayload(
+  alertTitle: string,
+  severity: SlackSeverity,
+  details: string,
+  resourceId?: string,
+  heading = "Security Alert"
+): Record<string, unknown> {
+  return {
+    text: `🚨 ${heading}: ${alertTitle}`,
+    blocks: [
+      {
+        type: "header",
+        text: { type: "plain_text", text: `🚨 ${alertTitle}`.slice(0, 150), emoji: true },
+      },
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `*Severity:* ${severity.toUpperCase()}\n*Details:* ${details}${
+            resourceId ? `\n*Resource:* \`${resourceId}\`` : ""
+          }`.slice(0, 3000),
+        },
+      },
+      { type: "divider" },
+      {
+        type: "context",
+        elements: [{ type: "mrkdwn", text: "Detected by Panoptes Cloud Management" }],
+      },
+    ],
+    attachments: [{ color: COLORS[severity], blocks: [] }],
+  };
+}
+
+export interface SlackSendResult {
+  integrationId: string;
+  deliveryId: string;
+  status: string;
+  error?: string | null;
 }
 
 /**
- * Sends a security alert to all active Slack integrations for a user.
+ * Sends an alert to every active Slack integration of the organization (or
+ * only `onlyIntegrationId`). Each send is recorded in the delivery ledger
+ * and retried with backoff on failure. Never throws.
+ *
+ * `singleAttempt` is used by "Send test" so the user gets an immediate verdict
+ * instead of a background retry schedule.
  */
 export async function sendSlackSecurityAlert(
   organizationId: string,
   alertTitle: string,
-  severity: "critical" | "high" | "medium" | "low",
+  severity: SlackSeverity,
   details: string,
-  resourceId?: string
-) {
+  resourceId?: string,
+  opts: {
+    onlyIntegrationId?: string;
+    singleAttempt?: boolean;
+    event?: string;
+    /** Message prefix, default "Security Alert". */
+    heading?: string;
+  } = {}
+): Promise<SlackSendResult[]> {
+  const results: SlackSendResult[] = [];
   try {
     await connectDB();
-    const integrations = await SlackIntegration.find({ organizationId, active: true }).lean();
-    if (!integrations.length) return; // No integrations configured
 
-    const colorMap = {
-      critical: "#EF4444", // Red
-      high: "#F97316", // Orange
-      medium: "#EAB308", // Yellow
-      low: "#3B82F6", // Blue
-    };
+    const ent = await getOrgEntitlement(organizationId);
+    if (!planHasFeature(ent.effectiveTier, "slack_alerts")) return results;
 
-    const payload = {
-      text: `🚨 Security Alert: ${alertTitle}`,
-      blocks: [
-        {
-          type: "header",
-          text: {
-            type: "plain_text",
-            text: `🚨 ${alertTitle}`,
-            emoji: true,
-          },
-        },
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn",
-            text: `*Severity:* ${severity.toUpperCase()}\n*Details:* ${details}${
-              resourceId ? `\n*Resource:* \`${resourceId}\`` : ""
-            }`,
-          },
-        },
-        {
-          type: "divider",
-        },
-        {
-          type: "context",
-          elements: [
-            {
-              type: "mrkdwn",
-              text: "Detected by Panoptes Cloud Management",
-            },
-          ],
-        },
-      ],
-      attachments: [
-        {
-          color: colorMap[severity],
-          blocks: [],
-        },
-      ],
-    };
+    const integrations = await SlackIntegration.find({
+      organizationId,
+      active: true,
+      ...(opts.onlyIntegrationId ? { _id: opts.onlyIntegrationId } : {}),
+    }).lean();
+    if (!integrations.length) return results;
 
-    // Dispatch to all user integrations concurrently
+    const payload = buildSlackAlertPayload(
+      alertTitle,
+      severity,
+      details,
+      resourceId,
+      opts.heading
+    );
+
     await Promise.allSettled(
-      integrations.map((integration) => sendToWebhook(integration.webhookUrl, payload))
+      integrations.map(async (integration) => {
+        const delivery = await enqueueDelivery({
+          organizationId,
+          channel: "slack",
+          targetId: String(integration._id),
+          targetLabel: integration.channelName || hostLabel(integration.webhookUrl),
+          event: opts.event ?? "security.alert",
+          payload,
+          maxAttempts: opts.singleAttempt ? 1 : undefined,
+        });
+        await attemptDelivery(delivery);
+        const fresh = await NotificationDelivery.findById(delivery._id);
+        results.push({
+          integrationId: String(integration._id),
+          deliveryId: String(delivery._id),
+          status: fresh?.status ?? "unknown",
+          error: fresh?.lastError ?? null,
+        });
+      })
     );
   } catch (error) {
     console.error("Failed to dispatch Slack alert:", error);
   }
+  return results;
 }

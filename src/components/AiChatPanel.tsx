@@ -131,9 +131,9 @@ export default function AiChatPanel() {
         aria-haspopup="dialog"
         className={cn(
           "fixed bottom-5 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full",
-          "border border-[#22304D] bg-[#131B2E] text-accent-primary",
-          "shadow-lg shadow-black/50",
-          "transition-colors hover:border-[#2DD4BF]/50 hover:text-accent-primary-hover hover:bg-[#1B2540]",
+          "border border-border bg-card text-accent-primary",
+          "shadow-popover",
+          "transition-colors hover:border-border hover:text-accent-primary-hover hover:bg-muted",
           "focus-visible:ring-2 focus-visible:ring-ring"
         )}
       >
@@ -142,7 +142,7 @@ export default function AiChatPanel() {
         {!unconfigured ? (
           <span
             aria-hidden="true"
-            className="absolute right-0.5 top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-accent-success ring-2 ring-background"
+            className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-accent-success ring-2 ring-background"
           />
         ) : null}
       </button>
@@ -153,7 +153,7 @@ export default function AiChatPanel() {
           className="flex w-full flex-col gap-0 bg-surface p-0 sm:max-w-md"
         >
           <SheetHeader className="border-b border-border px-5 pb-4 pt-5 text-left">
-            <SheetTitle className="flex items-center gap-2 font-display text-base">
+            <SheetTitle className="flex items-center gap-2 text-base">
               <Sparkles aria-hidden="true" className="h-4 w-4 text-accent-primary" />
               Cost Assistant
             </SheetTitle>
@@ -169,7 +169,7 @@ export default function AiChatPanel() {
             <div className="flex flex-1 flex-col justify-center gap-4 px-6 py-4 text-center">
               <span
                 aria-hidden="true"
-                className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-accent-cost/25 bg-accent-cost/10 text-accent-cost"
+                className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-warning-border bg-warning-muted text-warning"
               >
                 <TriangleAlert className="h-5 w-5" />
               </span>
@@ -230,7 +230,7 @@ export default function AiChatPanel() {
                       ? "ml-auto rounded-br-sm border border-accent-primary/25 bg-accent-primary/10 text-foreground"
                       : "mr-auto rounded-bl-sm border border-border bg-surface-hover/60 text-foreground",
                     m.role === "assistant" && "border-l-2 border-l-accent-primary/60",
-                    m.isError && "border-l-accent-cost text-accent-cost"
+                    m.isError && "border-l-error text-foreground"
                   )}
                 >
                   {m.text}

@@ -48,7 +48,7 @@ function StatusBadge({ desired, ready }: { desired: number; ready: number }) {
       </Badge>
     );
   return (
-    <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 border-0 text-xs">
+    <Badge className="bg-warning-muted text-warning dark:text-warning hover:bg-warning-muted border-0 text-xs">
       Degraded {ready}/{desired}
     </Badge>
   );
@@ -115,7 +115,7 @@ export default function DeploymentTable({
 
   if (!clusterId) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface py-16 text-center">
+      <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface py-16 text-center">
         <Layers className="mx-auto h-8 w-8 text-muted-foreground" />
         <p className="mt-3 text-sm font-medium text-foreground">No cluster selected</p>
         <p className="mt-1 text-xs text-muted-foreground">Connect a cluster to view its deployments.</p>
@@ -160,20 +160,20 @@ export default function DeploymentTable({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface py-12 text-center">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface py-12 text-center">
           <Layers className="mx-auto h-7 w-7 text-muted-foreground" />
           <p className="mt-2 text-sm text-muted-foreground">No deployments found</p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-surface-hover/40">
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Name</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Namespace</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Age</th>
-                {canWrite && <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Replicas</th>}
+                <th className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground">Name</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground">Namespace</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground">Status</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-muted-foreground">Age</th>
+                {canWrite && <th className="px-4 py-3 text-right text-xs font-semibold text-muted-foreground">Replicas</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -202,7 +202,7 @@ export default function DeploymentTable({
                           <Button variant="ghost" size="sm" className="h-6 w-6 p-0" disabled={isScaling || d.desiredReplicas <= 0} onClick={() => void handleScale(d, -1)} title="Scale down">
                             {isScaling ? <Loader2 className="h-3 w-3 animate-spin" /> : <Minus className="h-3 w-3" />}
                           </Button>
-                          <span className={cn("min-w-[2rem] text-center text-sm font-semibold tabular-nums", d.readyReplicas < d.desiredReplicas ? "text-amber-500" : "text-foreground")}>
+                          <span className={cn("min-w-[2rem] text-center text-sm font-semibold tabular-nums", d.readyReplicas < d.desiredReplicas ? "text-warning0" : "text-foreground")}>
                             {d.desiredReplicas}
                           </span>
                           <Button variant="ghost" size="sm" className="h-6 w-6 p-0" disabled={isScaling || d.desiredReplicas >= 20} onClick={() => void handleScale(d, 1)} title="Scale up">

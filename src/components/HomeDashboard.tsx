@@ -1,11 +1,14 @@
 "use client";
 
 /**
- * HomeDashboard — dashboard home (spec §8.2).
+ * HomeDashboard — the Overview.
  *
- * Layout: Resource Map signature strip → optional budget-alert banner →
- * stat cards → per-provider cards → recent activity feed. When no cloud
- * accounts are connected, an actionable empty state takes over.
+ * Reads ONE cached endpoint (/api/dashboard/overview). Nothing here is live
+ * cloud state, and the page says so: the header shows the exact last sync,
+ * stale data is flagged, and "no data" is shown differently from "zero".
+ *
+ * Order: header (+ freshness) → needs attention → key metrics → cloud
+ * coverage → distribution → your recent activity.
  */
 
 import * as React from "react";
@@ -23,6 +26,7 @@ import {
   ScrollText,
   Server,
   Square,
+  CircleCheck,
 } from "lucide-react";
 
 import { cn, formatCurrency, formatRelativeTime } from "@/lib/utils";
@@ -31,27 +35,30 @@ import {
   type OverviewActivityEntry,
   type OverviewResponse,
 } from "@/lib/api";
+import { buildAttentionItems } from "@/lib/dashboardState";
+import { getFreshness, staleAfterFor } from "@/lib/freshness";
 import ResourceMapStrip from "@/components/ResourceMapStrip";
 import StatCard from "@/components/StatCard";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
 import ProviderChip from "@/components/ProviderChip";
 import ProviderIcon from "@/components/ProviderIcon";
-import AnomalyBanner from "@/components/AnomalyBanner";
 import SecuritySummaryCard from "@/components/SecuritySummaryCard";
 import K8sSummaryCard from "@/components/K8sSummaryCard";
+import LockedStatCard from "@/components/billing/LockedStatCard";
+import PageHeader from "@/components/layout/PageHeader";
+import SyncStatus from "@/components/layout/SyncStatus";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
-const ACTIVITY_ICONS: Record<
-  string,
-  { Icon: typeof Play; className: string }
-> = {
-  vm_start: { Icon: Play, className: "text-accent-success" },
-  vm_stop: { Icon: Square, className: "text-accent-error" },
-  vm_restart: { Icon: RotateCw, className: "text-accent-primary" },
-  account_connected: { Icon: Plug, className: "text-accent-primary" },
-  account_synced: { Icon: RefreshCw, className: "text-accent-primary" },
-  account_disconnected: { Icon: CloudOff, className: "text-accent-error" },
+const ACTIVITY_ICONS: Record<string, typeof Play> = {
+  vm_start: Play,
+  vm_stop: Square,
+  vm_restart: RotateCw,
+  account_connected: Plug,
+  account_synced: RefreshCw,
+  account_disconnected: CloudOff,
 };
 
 function activitySummary(entry: OverviewActivityEntry): string {
@@ -63,8 +70,7 @@ function activitySummary(entry: OverviewActivityEntry): string {
         ? d.label
         : null;
   const provider = typeof d.provider === "string" ? d.provider.toUpperCase() : null;
-  const parts = [provider, name].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : "";
+  return [provider, name].filter(Boolean).join(" · ");
 }
 
 function actionLabel(action: string): string {
@@ -85,6 +91,8 @@ function actionLabel(action: string): string {
       return action.replace(/_/g, " ");
   }
 }
+
+const PROVIDER_NAMES: Record<string, string> = { aws: "AWS", gcp: "GCP", azure: "Azure" };
 
 export default function HomeDashboard() {
   const [data, setData] = React.useState<OverviewResponse | null>(null);
@@ -113,74 +121,62 @@ export default function HomeDashboard() {
   // -- loading skeleton --------------------------------------------------------
   if (loading) {
     return (
-      <div className="mx-auto max-w-6xl space-y-6">
-        <Skeleton className="h-28 w-full rounded-xl" />
-        <SkeletonLoader variant="card" count={4} />
+      <div className="space-y-6" aria-busy="true">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-4 w-72" />
+        </div>
+        <SkeletonLoader variant="card" count={3} />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
-            <SkeletonLoader variant="card" count={3} />
+            <SkeletonLoader variant="card" count={2} />
           </div>
           <SkeletonLoader variant="row" count={5} />
         </div>
-        <span className="sr-only">Loading dashboard…</span>
+        <span className="sr-only">Loading overview…</span>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="mx-auto max-w-6xl">
-        <EmptyState
-          icon={AlertTriangle}
-          title="Couldn't load your dashboard"
-          description={error ?? "Something went wrong while fetching the overview."}
-          action={
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 inline-flex h-9 items-center justify-center rounded-md bg-accent-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-accent-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Retry
-            </button>
-          }
-        />
-      </div>
+      <EmptyState
+        icon={AlertTriangle}
+        title="Couldn't load the overview"
+        description={error ?? "Something went wrong while fetching the overview."}
+        action={
+          <Button className="mt-5" onClick={() => window.location.reload()}>
+            Retry
+          </Button>
+        }
+      />
     );
   }
 
   // -- zero-account onboarding state -------------------------------------------
   if (data.connectedAccounts === 0) {
     return (
-      <div className="mx-auto max-w-3xl pt-10">
+      <div className="mx-auto max-w-3xl pt-8">
         <EmptyState
           icon={Cloud}
           title="Connect your first cloud account"
-          description="Panoptes unifies AWS, GCP and Azure into one calm view. Connect an account to start seeing resources and spend here."
-          actionLabel="Start setup"
-          actionHref="/onboarding"
+          description="Connect AWS, Google Cloud or Azure with read-only credentials. Panoptes then syncs an inventory of VMs and storage, plus cost data where your plan includes it."
           action={
             <div className="mt-6 flex flex-col items-center gap-4">
-              <div className="flex items-center gap-4">
-                <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <ProviderIcon provider="aws" size={24} />
-                  AWS
-                </span>
-                <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <ProviderIcon provider="gcp" size={24} />
-                  GCP
-                </span>
-                <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <ProviderIcon provider="azure" size={24} />
-                  Azure
-                </span>
-              </div>
-              <Link
-                href="/onboarding"
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-accent-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-accent-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Connect an account
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
+              <ul role="list" className="flex items-center gap-5">
+                {(["aws", "gcp", "azure"] as const).map((p) => (
+                  <li key={p} className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <ProviderIcon provider={p} size={22} />
+                    {PROVIDER_NAMES[p]}
+                  </li>
+                ))}
+              </ul>
+              <Button asChild>
+                <Link href="/onboarding">
+                  Connect an account
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
             </div>
           }
         />
@@ -189,275 +185,300 @@ export default function HomeDashboard() {
   }
 
   const { totals, health } = data;
-  const alertCount = data.triggeredAlerts.length;
+  const locked = data.locked ?? { cost: false, security: false, kubernetes: false };
+  const costState = data.costState ?? (locked.cost ? "locked" : "available");
+  const coverage = data.providerCoverage ?? [];
+  const spendByProvider = new Map(data.currentMonthSpendByProvider.map((s) => [s.provider, s.amount]));
+  const countByProvider = new Map(data.resourceMap.map((s) => [s.provider, s.count]));
 
-  // Staleness heuristic: last sync older than 2× the configured cadence
-  // means the cron likely stopped working — surface a soft warning.
-  const lastSyncMs = data.lastSyncedAt ? Date.parse(data.lastSyncedAt) : null;
-  const isStale =
-    lastSyncMs !== null &&
-    Date.now() - lastSyncMs > 2 * data.syncIntervalMinutes * 60_000;
+  const staleAfter = staleAfterFor(data.syncIntervalMinutes);
+  const freshness = getFreshness(data.lastSyncedAt, Date.now(), staleAfter);
+
+  const attention = buildAttentionItems({
+    accountsError: health.accountsError,
+    accountsReauthRequired: health.accountsReauthRequired,
+    errorResources: health.errorResources,
+    triggeredAlerts: data.triggeredAlerts.length,
+    anomaliesNew: data.anomaliesNewCount ?? 0,
+    securityLocked: locked.security,
+    security: data.securitySummary,
+    k8sLocked: locked.kubernetes,
+    podsNotRunning: data.k8s?.podsNotRunning ?? 0,
+    freshness: freshness.state,
+    lastSyncedRelative: freshness.relative,
+  });
+
+  const missingCost = coverage.filter((c) => c.costMissing).map((c) => PROVIDER_NAMES[c.provider] ?? c.provider);
+  const attentionAccounts = health.accountsError + health.accountsReauthRequired;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      {/* Header row */}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-            Overview
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            All clouds, one map — cached snapshot
-            {data.lastSyncedAt ? `, synced ${formatRelativeTime(data.lastSyncedAt)}` : ""}.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Overview"
+        description="A cached snapshot of your connected clouds. Figures are as of the last sync, not live cloud state."
+        meta={
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <SyncStatus lastSyncedAt={data.lastSyncedAt} staleAfterMinutes={staleAfter} showExact />
+            {data.hasDemoAccounts ? <Badge variant="info">Includes demo accounts</Badge> : null}
+          </div>
+        }
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link href="/settings">
+              <Plug aria-hidden="true" />
+              Manage accounts
+            </Link>
+          </Button>
+        }
+      />
 
-      {/* Signature element — the unified Resource Map */}
-      <ResourceMapStrip segments={data.resourceMap} />
+      {/* Needs attention ------------------------------------------------------ */}
+      <section aria-labelledby="attention-heading">
+        <h2 id="attention-heading" className="mb-2 text-sm font-semibold text-foreground">
+          Needs attention
+        </h2>
+        {attention.length === 0 ? (
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+            <CircleCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-success" />
+            Nothing needs attention in the last synced data.
+          </div>
+        ) : (
+          <ul role="list" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+            {attention.map((item) => (
+              <li key={item.id}>
+                <Link
+                  href={item.href}
+                  className="group flex items-center gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className={cn(
+                      "h-4 w-4 shrink-0",
+                      item.severity === "danger" ? "text-error" : "text-warning"
+                    )}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">
+                      <span className="sr-only">
+                        {item.severity === "danger" ? "Critical: " : "Warning: "}
+                      </span>
+                      {item.title}
+                    </span>
+                    {item.detail ? (
+                      <span className="block text-xs text-muted-foreground">{item.detail}</span>
+                    ) : null}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+                    {item.cta}
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                    />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-      {/* Stale-data warning */}
-      {isStale ? (
-        <div
-          role="status"
-          className="flex items-center gap-3 rounded-lg border border-accent-cost/40 bg-accent-cost/10 px-4 py-2.5 text-sm text-foreground"
-        >
-          <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-accent-cost" />
-          <span>
-            Data may be stale — last sync{" "}
-            {formatRelativeTime(data.lastSyncedAt as string)}.
-          </span>
-        </div>
-      ) : null}
-
-      {/* Budget alert banner */}
-      {alertCount > 0 ? (
-        <Link
-          href="/alerts"
-          className={cn(
-            "group flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors",
-            "focus-visible:ring-2 focus-visible:ring-ring",
-            alertCount > 1
-              ? "border-accent-error/40 bg-accent-error/10 hover:bg-accent-error/15"
-              : "border-accent-cost/40 bg-accent-cost/10 hover:bg-accent-cost/15"
-          )}
-        >
-          <AlertTriangle
-            aria-hidden="true"
-            className={cn(
-              "h-5 w-5 shrink-0",
-              alertCount > 1 ? "text-accent-error" : "text-accent-cost"
-            )}
-          />
-          <span className="min-w-0 flex-1 text-sm text-foreground">
-            <strong className="font-semibold">
-              {alertCount} budget alert{alertCount > 1 ? "s" : ""} triggered
-            </strong>{" "}
-            — spend crossed {formatCurrency(data.triggeredAlerts[0].thresholdAmount)}
-            {data.triggeredAlerts[0].provider
-              ? ` on ${data.triggeredAlerts[0].provider.toUpperCase()}`
-              : " overall"}
-            .
-          </span>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
-              alertCount > 1 ? "text-accent-error" : "text-accent-cost"
-            )}
-          >
-            Review alerts
-            <ArrowRight
-              aria-hidden="true"
-              className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
-            />
-          </span>
-        </Link>
-      ) : null}
-
-      {/* Cost anomaly banner — amber "heads up" below the budget banner */}
-      <AnomalyBanner count={data.anomaliesNewCount ?? 0} />
-
-      {/* Syncing hint when onboarding finishes but data is 0 */}
-      {data.connectedAccounts > 0 && (data.totals?.resources ?? totals.resources) === 0 ? (
-        <div className="flex items-center gap-3 rounded-xl border border-accent-primary/20 bg-accent-primary/5 px-5 py-4">
-          <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-accent-primary" />
+      {/* Connected but nothing synced yet: explain, don't show silent zeros */}
+      {totals.resources === 0 ? (
+        <div role="status" className="flex items-start gap-3 rounded-lg border border-info-border bg-info-muted px-4 py-3">
+          <RefreshCw aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Syncing in progress...</h3>
+            <h3 className="text-sm font-semibold text-foreground">No resources synced yet</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Your cloud resources will appear here shortly. Feel free to explore other pages in the meantime.
+              {data.lastSyncedAt
+                ? "The last sync completed but returned no VMs or storage. Check the account's permissions and regions in Settings."
+                : `Accounts are connected, but no sync has completed. Syncs run about every ${data.syncIntervalMinutes} minutes; if this persists, open Settings and check each account's status.`}
             </p>
           </div>
         </div>
       ) : null}
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+      {/* Key metrics -------------------------------------------------------- */}
+      <section aria-label="Key metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {costState === "locked" ? (
+          <LockedStatCard label="Spend this month" feature="Cost analytics" />
+        ) : costState === "no_data" ? (
+          <StatCard
+            label="Spend this month"
+            value=""
+            unavailable="No cost data synced yet this month"
+            icon={<DollarSign aria-hidden="true" />}
+            href="/billing"
+          />
+        ) : (
+          <StatCard
+            label="Spend this month"
+            value={formatCurrency(totals.spendCurrentMonth)}
+            icon={<DollarSign aria-hidden="true" />}
+            href="/billing"
+            hint={
+              missingCost.length > 0
+                ? `Excludes ${missingCost.join(", ")} (no cost data)`
+                : "current billing period"
+            }
+          />
+        )}
         <StatCard
-          label="Spend this month"
-          value={formatCurrency(totals.spendCurrentMonth)}
-          icon={<DollarSign aria-hidden="true" className="h-4 w-4" />}
-          variant="cost"
-          hint="current billing period"
-        />
-        <StatCard
-          label="Total resources"
+          label="Resources"
           value={totals.resources}
-          icon={<Cloud aria-hidden="true" className="h-4 w-4" />}
-          hint={`${totals.storageCount} storage · ${totals.vmsTotal} VMs`}
+          icon={<Cloud aria-hidden="true" />}
+          href="/vms"
+          hint={`${totals.vmsTotal} VMs · ${totals.storageCount} storage`}
         />
         <StatCard
           label="Running VMs"
           value={totals.vmsRunning}
-          icon={<Server aria-hidden="true" className="h-4 w-4" />}
-          variant="primary"
+          icon={<Server aria-hidden="true" />}
+          href="/vms?status=running"
           hint={`${totals.vmsStopped} stopped`}
         />
         <StatCard
           label="Connected accounts"
           value={data.connectedAccounts}
-          icon={<Plug aria-hidden="true" className="h-4 w-4" />}
-          hint={
-            health.accountsError + health.accountsReauthRequired > 0
-              ? `${health.accountsError + health.accountsReauthRequired} need attention`
-              : "all healthy"
-          }
+          icon={<Plug aria-hidden="true" />}
+          href="/settings"
+          variant={attentionAccounts > 0 ? "error" : "default"}
+          hint={attentionAccounts > 0 ? `${attentionAccounts} need attention` : "all syncing"}
         />
-        {/* Security posture snapshot (Module D) — links to /security */}
-        <SecuritySummaryCard
-          summary={
-            data.securitySummary ?? { critical: 0, high: 0, medium: 0, low: 0 }
-          }
-        />
-        {/* Kubernetes fleet snapshot (Module B) — links to /kubernetes */}
-        <K8sSummaryCard
-          summary={
-            data.k8s ?? { clusters: 0, nodes: 0, pods: 0, podsNotRunning: 0 }
-          }
-        />
-      </div>
+        {locked.security ? (
+          <LockedStatCard label="Security" feature="Security scanning" />
+        ) : (
+          <SecuritySummaryCard summary={data.securitySummary} />
+        )}
+        {locked.kubernetes ? (
+          <LockedStatCard label="Kubernetes" feature="Kubernetes management" />
+        ) : (
+          <K8sSummaryCard summary={data.k8s ?? { clusters: 0, nodes: 0, pods: 0, podsNotRunning: 0 }} />
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Per-provider resource cards */}
-        <section aria-labelledby="provider-cards" className="lg:col-span-2">
-          <h2
-            id="provider-cards"
-            className="mb-3 font-display text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground"
-          >
-            Resources by provider
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {data.resourceMap.map((segment) => {
-              const spend = data.currentMonthSpendByProvider.find(
-                (s) => s.provider === segment.provider
-              )?.amount;
-              return (
-                <Link
-                  key={segment.provider}
-                  href={segment.count > 0 ? "/vms" : "/settings"}
-                  className={cn(
-                    "group rounded-lg border border-border bg-surface p-4 transition-colors",
-                    "hover:border-accent-primary/30 hover:bg-surface-hover/60",
-                    "focus-visible:ring-2 focus-visible:ring-ring"
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <ProviderChip provider={segment.provider} />
-                    <ArrowRight
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                    />
-                  </div>
-                  <p className="mt-3 font-display text-2xl font-semibold tabular-nums text-foreground">
-                    {segment.count}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    resources ·{" "}
-                    <span className="text-accent-cost tabular-nums">
-                      {formatCurrency(spend ?? 0)}
-                    </span>{" "}
-                    this month
-                  </p>
-                </Link>
-              );
-            })}
-          </div>
+        <div className="space-y-6 lg:col-span-2">
+          {/* Cloud coverage ---------------------------------------------------- */}
+          <section aria-labelledby="coverage-heading">
+            <h2 id="coverage-heading" className="mb-2 text-sm font-semibold text-foreground">
+              Cloud coverage
+            </h2>
+            <div className="overflow-x-auto rounded-lg border border-border bg-card">
+              <table className="w-full min-w-[560px] text-sm">
+                <caption className="sr-only">Accounts, resources, spend and last sync per cloud provider</caption>
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <th scope="col" className="px-4 py-2 font-medium">Provider</th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">Accounts</th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">Resources</th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">Spend (month)</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Last sync</th>
+                    <th scope="col" className="px-4 py-2 font-medium">State</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {data.resourceMap.map((segment) => {
+                    const cov = coverage.find((c) => c.provider === segment.provider);
+                    const accounts = cov?.accounts ?? null;
+                    const rowFresh = getFreshness(cov?.lastSyncedAt ?? null, Date.now(), staleAfter);
+                    const spend = spendByProvider.get(segment.provider);
+                    let spendCell: React.ReactNode;
+                    if (costState === "locked") spendCell = <span className="text-muted-foreground">Pro</span>;
+                    else if (accounts === 0) spendCell = <span className="text-muted-foreground">—</span>;
+                    else if (cov?.costMissing) spendCell = <span className="text-muted-foreground">No data</span>;
+                    else spendCell = <span className="tabular-nums">{formatCurrency(spend ?? 0)}</span>;
 
-          {/* Health summary */}
-          {health.errorResources > 0 || health.unknownResources > 0 ? (
-            <div className="mt-4 flex items-center gap-2 rounded-lg border border-accent-error/30 bg-accent-error/5 px-4 py-2.5 text-sm text-muted-foreground">
-              <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-accent-error" />
-              {health.errorResources > 0
-                ? `${health.errorResources} VM${health.errorResources > 1 ? "s" : ""} in an error state`
-                : ""}
-              {health.errorResources > 0 && health.unknownResources > 0 ? " · " : ""}
-              {health.unknownResources > 0
-                ? `${health.unknownResources} with unknown status`
-                : ""}
+                    let stateBadge: React.ReactNode;
+                    if (accounts === 0) stateBadge = <Badge variant="neutral">Not connected</Badge>;
+                    else if ((cov?.accountsNeedingAttention ?? 0) > 0)
+                      stateBadge = <Badge variant="danger">Needs attention</Badge>;
+                    else if (rowFresh.state === "stale") stateBadge = <Badge variant="warning">Stale</Badge>;
+                    else if (rowFresh.state === "never") stateBadge = <Badge variant="neutral">Not synced</Badge>;
+                    else stateBadge = <Badge variant="success">Healthy</Badge>;
+
+                    return (
+                      <tr key={segment.provider}>
+                        <td className="px-4 py-3">
+                          <Link
+                            href={segment.count > 0 ? `/vms?provider=${segment.provider}` : "/settings"}
+                            className="inline-flex rounded outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <ProviderChip provider={segment.provider} />
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">{accounts ?? "—"}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{countByProvider.get(segment.provider) ?? 0}</td>
+                        <td className="px-4 py-3 text-right">{spendCell}</td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {cov?.lastSyncedAt ? (
+                            <time dateTime={cov.lastSyncedAt} title={new Date(cov.lastSyncedAt).toISOString()}>
+                              {formatRelativeTime(cov.lastSyncedAt)}
+                            </time>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3">{stateBadge}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          ) : null}
-        </section>
+          </section>
 
-        {/* Recent activity */}
+          <section aria-labelledby="distribution-heading">
+            <h2 id="distribution-heading" className="mb-2 text-sm font-semibold text-foreground">
+              Resource distribution
+            </h2>
+            <ResourceMapStrip segments={data.resourceMap} />
+          </section>
+        </div>
+
+        {/* Recent activity ------------------------------------------------------ */}
         <section aria-labelledby="recent-activity">
-          <div className="mb-3 flex items-center justify-between">
-            <h2
-              id="recent-activity"
-              className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground"
-            >
-              Recent activity
+          <div className="mb-2 flex items-center justify-between">
+            <h2 id="recent-activity" className="text-sm font-semibold text-foreground">
+              Your recent activity
             </h2>
             <Link
               href="/audit-log"
-              className="inline-flex items-center gap-1 text-xs text-accent-primary transition-colors hover:text-accent-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center gap-1 rounded text-xs font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              View all
+              Audit log
               <ArrowRight aria-hidden="true" className="h-3 w-3" />
             </Link>
           </div>
 
           {data.recentActivity.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border bg-surface/40 px-4 py-8 text-center">
+            <div className="rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
               <ScrollText aria-hidden="true" className="mx-auto h-5 w-5 text-muted-foreground" />
               <p className="mt-2 text-sm text-muted-foreground">
-                No activity yet — actions you take will appear here.
+                No activity yet. Actions you take appear here.
               </p>
             </div>
           ) : (
-            <ol className="space-y-1 rounded-lg border border-border bg-surface p-2">
+            <ol className="divide-y divide-border rounded-lg border border-border bg-card">
               {data.recentActivity.map((entry) => {
-                const meta = ACTIVITY_ICONS[entry.action] ?? {
-                  Icon: ScrollText,
-                  className: "text-muted-foreground",
-                };
-                const { Icon } = meta;
+                const Icon = ACTIVITY_ICONS[entry.action] ?? ScrollText;
                 return (
-                  <li
-                    key={entry.id}
-                    className="flex items-start gap-3 rounded-md px-2 py-2 transition-colors hover:bg-surface-hover/60"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-hover/60",
-                        meta.className
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
+                  <li key={entry.id} className="flex items-start gap-3 px-3 py-2.5">
+                    <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-foreground">
                         <span className="font-medium">{entry.userName ?? "Someone"}</span>{" "}
                         {actionLabel(entry.action)}
                       </p>
                       {activitySummary(entry) ? (
-                        <p className="truncate font-mono text-[11px] text-muted-foreground">
+                        <p className="truncate font-mono text-xs text-muted-foreground">
                           {activitySummary(entry)}
                         </p>
                       ) : null}
                     </div>
                     <time
                       dateTime={entry.createdAt}
-                      className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+                      title={entry.createdAt}
+                      className="shrink-0 text-xs tabular-nums text-muted-foreground"
                     >
                       {formatRelativeTime(entry.createdAt)}
                     </time>

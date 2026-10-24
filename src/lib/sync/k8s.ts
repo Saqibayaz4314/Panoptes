@@ -32,6 +32,8 @@ import {
 import K8sCluster from "@/models/K8sCluster";
 import Resource from "@/models/Resource";
 import { redact } from "@/lib/redact";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
+import { planHasFeature } from "@/lib/billing/entitlements";
 
 /** Hard cap per cluster — beyond this we mark error instead of syncing. */
 export const MAX_PODS_PER_CLUSTER = 1500;
@@ -326,7 +328,19 @@ export async function syncAllK8s(): Promise<K8sSyncAllReport> {
   const startedAt = new Date();
   await connectDB();
 
-  const clusters = await K8sCluster.find({}).select("_id");
+  // Only organizations whose plan includes Kubernetes are synced; clusters of
+  // Free / expired-trial / past-due orgs are left untouched (and unbilled).
+  const allClusters = await K8sCluster.find({}).select("_id organizationId");
+  const entitledByOrg = new Map<string, boolean>();
+  const clusters: typeof allClusters = [];
+  for (const c of allClusters) {
+    const orgId = String(c.organizationId);
+    if (!entitledByOrg.has(orgId)) {
+      const ent = await getOrgEntitlement(orgId);
+      entitledByOrg.set(orgId, planHasFeature(ent.effectiveTier, "kubernetes"));
+    }
+    if (entitledByOrg.get(orgId)) clusters.push(c);
+  }
 
   const limit = pLimit(2);
   const summaries = await Promise.all(

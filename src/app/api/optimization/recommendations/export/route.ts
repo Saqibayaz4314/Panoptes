@@ -16,6 +16,7 @@
  *   - Cache-Control: no-store.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -43,6 +44,8 @@ const CSV_HEADER =
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "advanced_exports");
+    if (gated) return gated;
     await connectDB();
 
     const { searchParams } = req.nextUrl;

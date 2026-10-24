@@ -7,6 +7,7 @@
  * 64 KB body cap, rate limit 2/min/account (S0 §4), audit-logged.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "security_scanning");
+    if (gated) return gated;
     requireWriteAccess(session, "POST");
 
     let body: unknown;

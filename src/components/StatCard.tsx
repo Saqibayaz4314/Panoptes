@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { TrendingDown, TrendingUp } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -16,39 +17,28 @@ interface StatCardProps {
   value: ReactNode;
   icon?: ReactNode;
   trend?: StatCardTrend;
-  /** "cost" renders the amber billing accent; "primary" uses the teal accent;
-   * "error" uses the red alert accent (security findings, failing states). */
+  /**
+   * Only `error` changes ink (value turns red for failing states). `cost` and
+   * `primary` are accepted for older call sites and render neutral: a figure
+   * is data, not a brand colour (UI-UX-DESIGN.md §3).
+   */
   variant?: "default" | "cost" | "primary" | "error";
   /** Optional small caption under the value, e.g. "vs last month". */
   hint?: string;
+  /** Makes the whole card a link to the filtered screen behind the number. */
+  href?: string;
+  /**
+   * Distinguishes "zero" from "we have no data". When set the value is
+   * replaced by an em-dash and this text explains why (never show $0 for
+   * unknown).
+   */
+  unavailable?: string;
   className?: string;
 }
 
-const VARIANT_STYLES = {
-  default: {
-    card: "",
-    value: "text-foreground",
-    iconWrap: "border-border bg-surface-hover/60 text-muted-foreground",
-  },
-  cost: {
-    card: "border-accent-cost/25",
-    value: "text-accent-cost",
-    iconWrap: "border-accent-cost/25 bg-accent-cost/10 text-accent-cost",
-  },
-  primary: {
-    card: "border-accent-primary/25",
-    value: "text-accent-primary",
-    iconWrap: "border-accent-primary/25 bg-accent-primary/10 text-accent-primary",
-  },
-  error: {
-    card: "border-accent-error/25",
-    value: "text-accent-error",
-    iconWrap: "border-accent-error/25 bg-accent-error/10 text-accent-error",
-  },
-} as const;
-
 /**
- * Reusable metric card for the dashboard overview — spec §3.3 (4).
+ * Metric card: flat, bordered, label above value. No glows, no tinted icon
+ * boxes. Zero and unavailable are different states.
  */
 export default function StatCard({
   label,
@@ -57,47 +47,19 @@ export default function StatCard({
   trend,
   variant = "default",
   hint,
+  href,
+  unavailable,
   className,
 }: StatCardProps) {
-  const styles = VARIANT_STYLES[variant];
   const trendPositive = trend ? (trend.positive ?? trend.direction === "up") : false;
+  const isUnavailable = Boolean(unavailable);
 
-  return (
-    <div
-      className={cn(
-        "group relative overflow-hidden rounded-lg border border-border bg-surface p-4 transition-colors",
-        "hover:bg-surface-hover/70 focus-within:ring-2 focus-within:ring-ring",
-        styles.card,
-        className
-      )}
-    >
-      {/* subtle corner glow for accented variants */}
-      {variant !== "default" ? (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute -right-10 -top-10 h-24 w-24 rounded-full blur-2xl",
-            variant === "cost"
-              ? "bg-accent-cost/10"
-              : variant === "error"
-                ? "bg-accent-error/10"
-                : "bg-accent-primary/10"
-          )}
-        />
-      ) : null}
-
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-          {label}
-        </p>
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
         {icon ? (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "flex h-8 w-8 shrink-0 items-center justify-center rounded-md border",
-              styles.iconWrap
-            )}
-          >
+          <span aria-hidden="true" className="shrink-0 text-muted-foreground [&_svg]:h-4 [&_svg]:w-4">
             {icon}
           </span>
         ) : null}
@@ -105,20 +67,33 @@ export default function StatCard({
 
       <p
         className={cn(
-          "mt-2 font-display text-2xl font-semibold tabular-nums tracking-tight",
-          styles.value
+          "mt-1.5 text-2xl font-semibold tabular-nums tracking-tight",
+          isUnavailable
+            ? "text-muted-foreground"
+            : variant === "error"
+              ? "text-error"
+              : "text-foreground"
         )}
       >
-        {value}
+        {isUnavailable ? (
+          <>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">Unavailable</span>
+          </>
+        ) : (
+          value
+        )}
       </p>
 
-      {trend || hint ? (
-        <div className="mt-2 flex items-center gap-2 text-xs">
+      {isUnavailable ? (
+        <p className="mt-1.5 text-xs text-muted-foreground">{unavailable}</p>
+      ) : trend || hint ? (
+        <div className="mt-1.5 flex items-center gap-2 text-xs">
           {trend ? (
             <span
               className={cn(
                 "inline-flex items-center gap-1 font-medium tabular-nums",
-                trendPositive ? "text-accent-success" : "text-accent-error"
+                trendPositive ? "text-success" : "text-error"
               )}
             >
               {trend.direction === "up" ? (
@@ -132,6 +107,25 @@ export default function StatCard({
           {hint ? <span className="text-muted-foreground">{hint}</span> : null}
         </div>
       ) : null}
-    </div>
+    </>
   );
+
+  const base = "block rounded-lg border border-border bg-card p-4";
+
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className={cn(
+          base,
+          "transition-colors hover:bg-muted/60 motion-reduce:transition-none",
+          className
+        )}
+      >
+        {body}
+      </Link>
+    );
+  }
+
+  return <div className={cn(base, className)}>{body}</div>;
 }

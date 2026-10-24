@@ -1,3 +1,4 @@
+import { requireFeature } from "@/lib/billing/gate";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -8,6 +9,8 @@ import { logAudit } from "@/lib/audit";
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "advanced_exports");
+    if (gated) return gated;
     await connectDB();
 
     const findings = await DriftFinding.find({}).sort({ detectedAt: -1 }).lean();

@@ -20,7 +20,6 @@ import {
   CircleCheck,
   Cloud,
   Copy,
-  CreditCard,
   KeyRound,
   Loader2,
   Lock,
@@ -73,6 +72,7 @@ import EmptyState from "@/components/EmptyState";
 import ConnectCloudAccountModal from "@/components/ConnectCloudAccountModal";
 import WebhooksSection from "./WebhooksSection";
 import SlackSection from "./SlackSection";
+import PlanLocked from "@/components/billing/PlanLocked";
 import BillingSection from "./BillingSection";
 
 /* ---------------------------------------------------------------------------
@@ -117,8 +117,6 @@ interface SettingsClientProps {
   role: UserRole;
   userName: string;
   userEmail: string;
-  plan: string;
-  accountsCount: number;
   allowMock: boolean;
 }
 
@@ -136,7 +134,7 @@ function SectionHeading({
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-foreground">
+        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground">
           <Icon aria-hidden="true" className="h-[18px] w-[18px] text-accent-primary" />
           {title}
         </h2>
@@ -152,57 +150,6 @@ function relativeTime(iso: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Never";
   return formatDistanceToNow(d, { addSuffix: true });
-}
-
-/* ---------------------------------------------------------------------------
- * Section 0 — Plan & Usage
- * ------------------------------------------------------------------------- */
-
-function PlanSection({ plan, accountsCount }: { plan: string; accountsCount: number }) {
-  const LIMITS: Record<string, number> = {
-    free: 1,
-    starter: 3,
-    growth: 10,
-    enterprise: Infinity,
-  };
-  const limit = LIMITS[plan] || 1;
-  const planName = plan.charAt(0).toUpperCase() + plan.slice(1);
-
-  return (
-    <section aria-labelledby="settings-plan" className="space-y-4">
-      <SectionHeading
-        icon={CreditCard}
-        title="Plan & Usage"
-        description="View your current subscription plan and usage limits."
-      />
-      <div className="flex flex-col gap-6 rounded-lg border border-border bg-surface p-6 shadow-sm md:flex-row md:items-center md:justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">Current Plan</h3>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-accent-primary">{planName}</span>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {plan === "enterprise" ? "Unlimited cloud accounts." : `Up to ${limit} cloud account${limit === 1 ? "" : "s"}.`}
-          </p>
-        </div>
-        
-        <div className="w-full max-w-sm space-y-2">
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Cloud Accounts</span>
-            <span className="font-medium text-foreground">{accountsCount} / {plan === "enterprise" ? "∞" : limit}</span>
-          </div>
-          {plan !== "enterprise" && (
-            <div className="h-2 w-full overflow-hidden rounded-full bg-surface-hover">
-              <div 
-                className="h-full bg-accent-primary transition-all" 
-                style={{ width: `${Math.min(100, (accountsCount / limit) * 100)}%` }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
-  );
 }
 
 /* ---------------------------------------------------------------------------
@@ -226,7 +173,7 @@ const ACCOUNT_STATUS_META: Record<
   reauth_required: {
     label: "Re-auth needed",
     Icon: KeyRound,
-    classes: "text-accent-cost bg-accent-cost/10 border-accent-cost/25",
+    classes: "text-warning bg-warning-muted border-warning-border",
   },
 };
 
@@ -408,7 +355,7 @@ function AccountsSection({
           canWrite ? (
             <Button
               onClick={() => setConnectOpen(true)}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               <Plus aria-hidden="true" className="h-4 w-4" />
               Connect account
@@ -438,7 +385,7 @@ function AccountsSection({
             canWrite ? (
               <Button
                 onClick={() => setConnectOpen(true)}
-                className="mt-5 bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                className="mt-5 bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 Connect your first account
               </Button>
@@ -450,17 +397,17 @@ function AccountsSection({
           <table className="w-full min-w-[760px] text-left">
             <thead>
               <tr className="border-b border-border bg-surface-hover/50">
-                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
                   Account
                 </th>
-                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
                   Status
                 </th>
-                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
                   Last synced
                 </th>
                 {canWrite ? (
-                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">
                     Actions
                   </th>
                 ) : null}
@@ -482,7 +429,7 @@ function AccountsSection({
                           <p className="flex items-center gap-2 text-sm font-medium text-foreground">
                             {account.label}
                             {account.isMock ? (
-                              <span className="rounded-full border border-accent-primary/30 bg-accent-primary/10 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent-primary">
+                              <span className="rounded-full border border-accent-primary/30 bg-accent-primary/10 px-1.5 py-px text-[10px] font-semibold text-accent-primary">
                                 Demo
                               </span>
                             ) : null}
@@ -610,7 +557,7 @@ function AccountsSection({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-display">
+            <DialogTitle className="">
               Remove {removeTarget?.label}?
             </DialogTitle>
             <DialogDescription>
@@ -771,7 +718,7 @@ function TwoFactorSection() {
         Enabled
       </span>
     ) : phase === "pending" ? (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cost/25 bg-accent-cost/10 px-2.5 py-1 text-xs font-medium text-accent-cost">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-muted px-2.5 py-1 text-xs font-medium text-warning">
         <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
         Pending setup
       </span>
@@ -803,7 +750,7 @@ function TwoFactorSection() {
             <Button
               onClick={() => void handleEnroll()}
               disabled={busy}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {busy ? (
                 <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -830,7 +777,7 @@ function TwoFactorSection() {
                     from manual entry; rendered client-side, secret never
                     leaves this page any more than it already did. */}
                 <div className="flex justify-start pt-1">
-                  <div className="rounded-lg border border-border bg-white p-3 shadow-sm">
+                  <div className="rounded-lg border border-border bg-white p-3">
                     <QRCodeSVG
                       value={enrollInfo.otpauthUri}
                       size={176}
@@ -842,7 +789,7 @@ function TwoFactorSection() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Setup key (manual entry)
                   </p>
                   <code className="block select-all break-all rounded-md border border-border bg-background p-3 font-mono text-xs text-foreground">
@@ -890,7 +837,7 @@ function TwoFactorSection() {
                   <Button
                     onClick={() => void handleVerify()}
                     disabled={busy || !codeValid}
-                    className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                    className="bg-primary text-primary-foreground hover:bg-primary-hover"
                   >
                     {busy ? (
                       <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -918,7 +865,7 @@ function TwoFactorSection() {
               <Button
                 onClick={() => void handleEnroll()}
                 disabled={busy}
-                className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {busy ? (
                   <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -1047,11 +994,11 @@ function ProfileSection({
         {/* Identity card */}
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-accent-primary/30 bg-accent-primary/10 font-display text-sm font-semibold uppercase text-accent-primary">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-accent-primary/30 bg-accent-primary/10 text-sm font-semibold uppercase text-accent-primary">
               {userName.slice(0, 2) || "?"}
             </span>
             <div className="leading-tight">
-              <p className="font-display text-sm font-semibold text-foreground">
+              <p className="text-sm font-semibold text-foreground">
                 {userName || "—"}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">{userEmail || "—"}</p>
@@ -1115,7 +1062,7 @@ function ProfileSection({
             <Button
               type="submit"
               disabled={submitting || !currentPassword || !newPassword || !confirmPassword}
-              className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {submitting ? (
                 <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -1381,7 +1328,7 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
 
       {invites.length > 0 ? (
         <div className="rounded-lg border border-border bg-surface">
-          <p className="border-b border-border px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground">
             Pending invitations
           </p>
           <ul>
@@ -1407,13 +1354,13 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
           <table className="w-full min-w-[560px] text-left">
             <thead>
               <tr className="border-b border-border bg-surface-hover/50">
-                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
                   Member
                 </th>
-                <th className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
                   Joined
                 </th>
-                <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">
                   Role
                 </th>
               </tr>
@@ -1435,7 +1382,7 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
                       <p className="flex items-center gap-2 text-sm font-medium text-foreground">
                         {member.name}
                         {isSelf ? (
-                          <span className="rounded-full border border-border bg-surface-hover/60 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <span className="rounded-full border border-border bg-surface-hover/60 px-1.5 py-px text-[10px] font-semibold text-muted-foreground">
                             You
                           </span>
                         ) : null}
@@ -1507,8 +1454,6 @@ export default function SettingsClient({
   role,
   userName,
   userEmail,
-  plan,
-  accountsCount,
   allowMock,
 }: SettingsClientProps) {
   // Write access covers owner/admin/member; only owner/admin may manage the
@@ -1519,7 +1464,7 @@ export default function SettingsClient({
   return (
     <div className="mx-auto max-w-6xl space-y-10">
       <div>
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
           Settings
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -1528,12 +1473,15 @@ export default function SettingsClient({
         </p>
       </div>
 
-      <PlanSection plan={plan} accountsCount={accountsCount} />
+      <BillingSection />
       <AccountsSection canWrite={canWrite} allowMock={allowMock} />
       <TwoFactorSection />
-      <WebhooksSection canWrite={canWrite} />
-      <SlackSection canWrite={canWrite} />
-      <BillingSection />
+      <PlanLocked feature="webhook_alerts" title="Webhooks" description="Send signed events to your own endpoints.">
+        <WebhooksSection canWrite={canWrite} />
+      </PlanLocked>
+      <PlanLocked feature="slack_alerts" title="Slack alerts" description="Post budget and security alerts to a Slack channel.">
+        <SlackSection canWrite={canWrite} />
+      </PlanLocked>
       <ProfileSection userName={userName} userEmail={userEmail} />
       {canManage ? <TeamSection currentUserEmail={userEmail} /> : null}
     </div>

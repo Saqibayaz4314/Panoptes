@@ -95,48 +95,48 @@ interface ExecutiveReport {
 // ---------------------------------------------------------------------------
 
 const GRADE_COLORS: Record<string, string> = {
-  A: "text-emerald-400 bg-emerald-400/10 border-emerald-400/30",
-  B: "text-green-400 bg-green-400/10 border-green-400/30",
-  C: "text-amber-400 bg-amber-400/10 border-amber-400/30",
+  A: "text-success bg-success-muted border-success-border",
+  B: "text-success bg-success-muted border-success-border",
+  C: "text-warning bg-warning-muted border-warning-border",
   D: "text-orange-400 bg-orange-400/10 border-orange-400/30",
-  F: "text-red-400 bg-red-400/10 border-red-400/30",
+  F: "text-error bg-error-muted border-error-border",
 };
 
 const SEVERITY_COLORS: Record<string, string> = {
-  critical: "bg-red-500",
+  critical: "bg-error",
   high: "bg-orange-500",
-  medium: "bg-amber-400",
-  low: "bg-slate-400",
+  medium: "bg-warning",
+  low: "bg-muted-foreground",
 };
 
 const EFFORT_COLORS: Record<string, string> = {
-  low: "text-emerald-400 bg-emerald-400/10",
-  medium: "text-amber-400 bg-amber-400/10",
-  high: "text-red-400 bg-red-400/10",
+  low: "text-success bg-success-muted",
+  medium: "text-warning bg-warning-muted",
+  high: "text-error bg-error-muted",
 };
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
-  cost: <DollarSign className="h-4 w-4 text-amber-400" />,
-  security: <Shield className="h-4 w-4 text-red-400" />,
-  governance: <CheckCircle className="h-4 w-4 text-indigo-400" />,
+  cost: <DollarSign className="h-4 w-4 text-warning" />,
+  security: <Shield className="h-4 w-4 text-error" />,
+  governance: <CheckCircle className="h-4 w-4 text-muted-foreground" />,
 };
 
 const PROVIDER_COLORS: Record<string, string> = {
-  aws: "bg-amber-500",
+  aws: "bg-warning",
   gcp: "bg-blue-500",
   azure: "bg-cyan-500",
-  mock: "bg-slate-500",
+  mock: "bg-muted-foreground",
 };
 
 function DeltaBadge({ pct }: { pct: number | null }) {
-  if (pct === null) return <span className="text-slate-500 text-sm">N/A</span>;
+  if (pct === null) return <span className="text-muted-foreground text-sm">N/A</span>;
   const up = pct > 0;
   const neutral = pct === 0;
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1 text-sm font-medium",
-        neutral ? "text-slate-400" : up ? "text-red-400" : "text-emerald-400"
+        neutral ? "text-muted-foreground" : up ? "text-error" : "text-success"
       )}
     >
       {neutral ? (
@@ -196,10 +196,10 @@ export default function ExecutivePage() {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">
             Executive Summary
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             {report.orgName} · {report.connectedAccounts} account
             {report.connectedAccounts !== 1 ? "s" : ""} ·{" "}
             {report.resourceCount} resources · Generated {gen}
@@ -210,7 +210,7 @@ export default function ExecutivePage() {
             id="executive-export-btn"
             variant="outline"
             size="sm"
-            className="gap-2 border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+            className="gap-2 "
           >
             <Download className="h-4 w-4" />
             Export Excel
@@ -272,9 +272,9 @@ export default function ExecutivePage() {
       {/* ── Row 2: Spend by Provider + Top Cost Drivers ── */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Spend by provider */}
-        <div className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-6 space-y-4">
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <DollarSign className="h-4 w-4 text-indigo-400" />
+        <div className="rounded-lg border border-border bg-card p-6 space-y-4">
+          <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+            <DollarSign className="h-4 w-4 text-muted-foreground" />
             Spend by Provider
           </h2>
           <div className="space-y-2">
@@ -293,22 +293,22 @@ export default function ExecutivePage() {
                         <span
                           className={cn(
                             "h-2 w-2 rounded-full",
-                            PROVIDER_COLORS[p.provider] ?? "bg-slate-400"
+                            PROVIDER_COLORS[p.provider] ?? "bg-muted-foreground"
                           )}
                         />
-                        <span className="text-slate-300 uppercase font-medium text-xs tracking-wide">
+                        <span className="text-foreground uppercase font-medium text-xs tracking-wide">
                           {p.provider}
                         </span>
                       </span>
-                      <span className="text-slate-200 font-medium">
+                      <span className="text-foreground font-medium">
                         {formatCurrency(p.amount)}
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-slate-700 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                       <div
                         className={cn(
                           "h-full rounded-full transition-all",
-                          PROVIDER_COLORS[p.provider] ?? "bg-slate-400"
+                          PROVIDER_COLORS[p.provider] ?? "bg-muted-foreground"
                         )}
                         style={{ width: `${Math.min(100, pct)}%` }}
                       />
@@ -317,45 +317,45 @@ export default function ExecutivePage() {
                 );
               })}
             {report.spend.byProvider.every((p) => p.amount === 0) && (
-              <p className="text-sm text-slate-500">No spend data yet</p>
+              <p className="text-sm text-muted-foreground">No spend data yet</p>
             )}
           </div>
         </div>
 
         {/* Top cost drivers */}
-        <div className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-6 space-y-4">
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <TrendingUp className="h-4 w-4 text-amber-400" />
+        <div className="rounded-lg border border-border bg-card p-6 space-y-4">
+          <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+            <TrendingUp className="h-4 w-4 text-warning" />
             Top Cost Drivers
           </h2>
           <div className="space-y-2">
             {report.topCostDrivers.length === 0 && (
-              <p className="text-sm text-slate-500">No data yet</p>
+              <p className="text-sm text-muted-foreground">No data yet</p>
             )}
             {report.topCostDrivers.slice(0, 6).map((d, i) => (
               <div
                 key={`${d.provider}-${d.service}-${i}`}
-                className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-700/40 last:border-0"
+                className="flex items-center justify-between gap-3 py-1.5 border-b border-border last:border-0"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs text-slate-500 w-4 shrink-0">{i + 1}.</span>
-                  <span className="text-sm text-slate-300 truncate">{d.service}</span>
+                  <span className="text-xs text-muted-foreground w-4 shrink-0">{i + 1}.</span>
+                  <span className="text-sm text-foreground truncate">{d.service}</span>
                   <span
                     className={cn(
                       "text-xs px-1.5 py-0.5 rounded uppercase font-medium shrink-0",
                       PROVIDER_COLORS[d.provider]
-                        ? `${PROVIDER_COLORS[d.provider]} text-white`
-                        : "bg-slate-600 text-slate-300"
+                        ? `${PROVIDER_COLORS[d.provider]} text-primary-foreground`
+                        : "bg-muted text-muted-foreground"
                     )}
                   >
                     {d.provider}
                   </span>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-sm text-white font-medium">
+                  <div className="text-sm text-foreground font-medium">
                     {formatCurrency(d.amount)}
                   </div>
-                  <div className="text-xs text-slate-500">{d.percent.toFixed(1)}%</div>
+                  <div className="text-xs text-muted-foreground">{d.percent.toFixed(1)}%</div>
                 </div>
               </div>
             ))}
@@ -366,9 +366,9 @@ export default function ExecutivePage() {
       {/* ── Row 3: Security Posture + Savings Opportunities ── */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Security */}
-        <div className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-6 space-y-4">
+        <div className="rounded-lg border border-border bg-card p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+            <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Shield className="h-4 w-4 text-cyan-400" />
               Security Posture
             </h2>
@@ -387,24 +387,24 @@ export default function ExecutivePage() {
               <svg className="h-20 w-20 -rotate-90" viewBox="0 0 80 80">
                 <circle
                   cx="40" cy="40" r="34"
-                  fill="none" stroke="#1e293b" strokeWidth="10"
+                  fill="none" stroke="hsl(var(--border))" strokeWidth="10"
                 />
                 <circle
                   cx="40" cy="40" r="34"
                   fill="none"
                   stroke={
                     report.security.score >= 75
-                      ? "#10b981"
+                      ? "hsl(var(--success))"
                       : report.security.score >= 55
-                      ? "#f59e0b"
-                      : "#ef4444"
+                      ? "hsl(var(--warning))"
+                      : "hsl(var(--error))"
                   }
                   strokeWidth="10"
                   strokeDasharray={`${(report.security.score / 100) * 213.6} 213.6`}
                   strokeLinecap="round"
                 />
               </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-xl font-bold text-white">
+              <span className="absolute inset-0 flex items-center justify-center text-xl font-bold text-foreground">
                 {report.security.score}
               </span>
             </div>
@@ -425,8 +425,8 @@ export default function ExecutivePage() {
                       SEVERITY_COLORS[sev]
                     )}
                   />
-                  <span className="text-xs text-slate-400 capitalize w-14">{sev}</span>
-                  <div className="flex-1 h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                  <span className="text-xs text-muted-foreground capitalize w-14">{sev}</span>
+                  <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
                     <div
                       className={cn("h-full rounded-full", SEVERITY_COLORS[sev])}
                       style={{
@@ -437,27 +437,27 @@ export default function ExecutivePage() {
                       }}
                     />
                   </div>
-                  <span className="text-xs font-medium text-slate-300 w-4 text-right">
+                  <span className="text-xs font-medium text-foreground w-4 text-right">
                     {count}
                   </span>
                 </div>
               ))}
             </div>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-muted-foreground">
             {report.security.totalOpen} open finding
             {report.security.totalOpen !== 1 ? "s" : ""}
           </p>
         </div>
 
         {/* Savings */}
-        <div className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-6 space-y-4">
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <Lightbulb className="h-4 w-4 text-emerald-400" />
+        <div className="rounded-lg border border-border bg-card p-6 space-y-4">
+          <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+            <Lightbulb className="h-4 w-4 text-success" />
             Savings Opportunities
           </h2>
           {report.savings.length === 0 ? (
-            <p className="text-sm text-slate-500">No open savings recommendations</p>
+            <p className="text-sm text-muted-foreground">No open savings recommendations</p>
           ) : (
             <div className="space-y-3">
               {report.savings
@@ -465,26 +465,26 @@ export default function ExecutivePage() {
                 .map((s) => (
                   <div
                     key={s.type}
-                    className="flex items-center justify-between py-2 border-b border-slate-700/40 last:border-0"
+                    className="flex items-center justify-between py-2 border-b border-border last:border-0"
                   >
                     <div>
-                      <p className="text-sm text-slate-300 capitalize">
+                      <p className="text-sm text-foreground capitalize">
                         {s.type.replace(/_/g, " ")}
                       </p>
-                      <p className="text-xs text-slate-500">{s.count} item{s.count !== 1 ? "s" : ""}</p>
+                      <p className="text-xs text-muted-foreground">{s.count} item{s.count !== 1 ? "s" : ""}</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm font-semibold text-emerald-400">
+                      <p className="text-sm font-semibold text-success">
                         {formatCurrency(s.estimatedMonthlySavings)}/mo
                       </p>
                     </div>
                   </div>
                 ))}
               <div className="flex items-center justify-between pt-2">
-                <span className="text-sm font-semibold text-slate-300">
+                <span className="text-sm font-semibold text-foreground">
                   Total potential
                 </span>
-                <span className="text-base font-bold text-emerald-400">
+                <span className="text-base font-bold text-success">
                   {formatCurrency(report.totalPotentialSavings)}/mo
                 </span>
               </div>
@@ -494,14 +494,14 @@ export default function ExecutivePage() {
       </div>
 
       {/* ── Row 4: Recommended Next Actions ── */}
-      <div className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-6 space-y-4">
-        <h2 className="text-base font-semibold text-white flex items-center gap-2">
-          <Zap className="h-4 w-4 text-indigo-400" />
+      <div className="rounded-lg border border-border bg-card p-6 space-y-4">
+        <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+          <Zap className="h-4 w-4 text-muted-foreground" />
           Recommended Next Actions
         </h2>
         {report.nextActions.length === 0 ? (
-          <p className="text-sm text-slate-500 flex items-center gap-2">
-            <CheckCircle className="h-4 w-4 text-emerald-400" />
+          <p className="text-sm text-muted-foreground flex items-center gap-2">
+            <CheckCircle className="h-4 w-4 text-success" />
             No outstanding actions — great cloud health!
           </p>
         ) : (
@@ -509,24 +509,24 @@ export default function ExecutivePage() {
             {report.nextActions.map((action) => (
               <div
                 key={action.priority}
-                className="rounded-lg border border-slate-700/50 bg-slate-900/60 p-4 space-y-2 hover:border-indigo-500/40 transition-colors"
+                className="rounded-lg border border-border bg-background p-4 space-y-2 hover:border-primary/40 transition-colors"
               >
                 <div className="flex items-start gap-2">
-                  <span className="h-6 w-6 rounded-full bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-300 shrink-0 mt-0.5">
+                  <span className="h-6 w-6 rounded-full bg-muted border border-border flex items-center justify-center text-xs font-bold text-foreground shrink-0 mt-0.5">
                     {action.priority}
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 mb-1">
                       {CATEGORY_ICONS[action.category]}
-                      <span className="text-xs text-slate-500 capitalize">{action.category}</span>
+                      <span className="text-xs text-muted-foreground capitalize">{action.category}</span>
                     </div>
-                    <p className="text-sm text-slate-200 font-medium leading-snug">
+                    <p className="text-sm text-foreground font-medium leading-snug">
                       {action.title}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between pl-8">
-                  <span className="text-xs text-emerald-400">{action.impact}</span>
+                  <span className="text-xs text-success">{action.impact}</span>
                   <span
                     className={cn(
                       "text-xs px-2 py-0.5 rounded-full capitalize font-medium",

@@ -51,7 +51,7 @@ interface ClusterCardProps {
 
 function ClusterCard({ cluster, canWrite, busy, onSync, onDelete }: ClusterCardProps) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-sm">
+    <div className="rounded-lg border border-border bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-display text-sm font-semibold text-foreground">
@@ -302,7 +302,7 @@ export default function KubernetesPage() {
             {clusters === null ? (
               <SkeletonLoader variant="table" count={3} />
             ) : clusters.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+              <div className="rounded-lg border border-dashed border-border bg-surface px-6 py-12 text-center">
                 <Boxes aria-hidden="true" className="mx-auto h-8 w-8 text-muted-foreground" />
                 <p className="mt-3 text-sm font-medium text-foreground">
                   No clusters connected

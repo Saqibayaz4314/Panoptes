@@ -6,6 +6,7 @@
  * 403) so existence of other organizations' clusters isn't leaked.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -31,6 +32,8 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
     requireWriteAccess(session, "DELETE");
 
     // S1: disconnecting a cluster is destructive — a valid TOTP code is

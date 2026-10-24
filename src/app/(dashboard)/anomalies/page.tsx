@@ -45,10 +45,10 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 function StatusChip({ status }: { status: AnomalyStatus }) {
   if (status === "new") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cost/40 bg-accent-cost/15 px-2.5 py-1 text-xs font-semibold text-accent-cost">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-muted px-2.5 py-1 text-xs font-semibold text-warning">
         <span
           aria-hidden="true"
-          className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-cost"
+          className="h-1.5 w-1.5 rounded-full bg-warning"
         />
         New
       </span>
@@ -173,7 +173,7 @@ export default function AnomaliesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-foreground">
-            <Activity aria-hidden="true" className="h-5 w-5 text-accent-cost" />
+            <Activity aria-hidden="true" className="h-5 w-5 text-muted-foreground" />
             Cost Anomalies
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -192,7 +192,7 @@ export default function AnomaliesPage() {
       <div className="flex items-start gap-3 rounded-lg border border-border bg-surface px-4 py-3">
         <ShieldCheck
           aria-hidden="true"
-          className="mt-0.5 h-4 w-4 shrink-0 text-accent-cost"
+          className="mt-0.5 h-4 w-4 shrink-0 text-foreground"
         />
         <p className="text-sm leading-relaxed text-muted-foreground">
           Each finding compares a service&apos;s{" "}
@@ -265,7 +265,7 @@ export default function AnomaliesPage() {
                     {formatCurrency(item.actualAmount)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <span className="font-medium tabular-nums text-accent-cost">
+                    <span className="font-medium tabular-nums text-foreground">
                       +{item.deviationPercent.toFixed(1)}%
                     </span>
                   </TableCell>

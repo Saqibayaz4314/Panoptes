@@ -1,18 +1,17 @@
 /**
  * GET /api/subscription — current organization subscription + entitlements.
  *
- * Phase 11: returns the full plan details needed by both the UI and server-
- * side enforcement helpers. Includes:
- *   - plan tier + status
- *   - effective tier (past_due/cancelled → free)
- *   - trial end date
- *   - feature map (boolean per feature key)
- *   - usage limits
- *   - current usage counts (accounts, resources)
- *   - days until trial expiry (null when not on trial)
+ * Returns everything the console needs to render plan, trial, usage and
+ * billing controls:
+ *   - stored plan, public plan id / label, status
+ *   - effective tier (what is actually enforced right now)
+ *   - trial dates + days remaining (null when not on trial)
+ *   - renewal / cancellation info (cancelAtPeriodEnd, cancelAt, currentPeriodEnd)
+ *   - feature map, limits and current usage
+ *   - billing capabilities for the caller (canManageBilling, billingConfigured, hasStripeCustomer)
  *
- * Security: session-scoped. Only the org's own subscription is returned.
- * No Stripe secrets are included in the response.
+ * Session-scoped: only the caller's own organization is returned. No Stripe
+ * secrets or raw Stripe IDs are included.
  */
 
 import { NextResponse } from "next/server";
@@ -21,73 +20,65 @@ import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import Subscription from "@/models/Subscription";
 import CloudAccount from "@/models/CloudAccount";
 import Resource from "@/models/Resource";
-import Organization from "@/models/Organization";
-import {
-  getEffectiveTier,
-  getFeatureMap,
-  getPlanLimits,
-  getPlanConfig,
-  type SubscriptionStatus,
-} from "@/lib/billing/entitlements";
+import User from "@/models/User";
+import { getFeatureMap, getPlanConfig, getPlanLimits } from "@/lib/billing/entitlements";
+import { deriveEntitlement } from "@/lib/billing/subscriptionService";
+import { planLabel, tierToPublicPlan, TRIAL_DAYS } from "@/lib/billing/plans";
+import { priceIdForTier } from "@/lib/billing/stripeSync";
+import { stripeConfigured } from "@/lib/billing/stripeClient";
+import { canManageBilling } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
-
-/** Alias old "pro" plan to "starter" for backwards compat. */
-function normalizePlan(raw: string): string {
-  return raw === "pro" ? "starter" : raw;
-}
 
 export async function GET() {
   try {
     const session = await requireSession();
     await connectDB();
 
-    const [sub, accountCount, resourceCount, org] = await Promise.all([
+    const accountIds = await CloudAccount.find({ organizationId: session.organizationId })
+      .select("_id")
+      .lean()
+      .then((docs) => docs.map((d) => d._id));
+
+    const [sub, resourceCount, memberCount] = await Promise.all([
       Subscription.findOne({ organizationId: session.organizationId }).lean(),
-      CloudAccount.countDocuments({ organizationId: session.organizationId }),
-      Resource.countDocuments({
-        cloudAccountId: {
-          $in: await CloudAccount.find({ organizationId: session.organizationId })
-            .select("_id")
-            .lean()
-            .then((docs) => docs.map((d) => d._id)),
-        },
-      }),
-      Organization.findById(session.organizationId).select("memberCount").lean(),
+      Resource.countDocuments({ cloudAccountId: { $in: accountIds } }),
+      User.countDocuments({ organizationId: session.organizationId }),
     ]);
 
-    const rawPlan = normalizePlan(sub?.plan ?? "free");
-    const status = (sub?.status ?? "active") as SubscriptionStatus;
-    const effectiveTier = getEffectiveTier(rawPlan, status);
-
-    const limits = getPlanLimits(effectiveTier);
-    const features = getFeatureMap(effectiveTier);
-    const config = getPlanConfig(effectiveTier);
-
-    // Trial days remaining
-    const trialEndsAt = sub?.trialEndsAt ? new Date(sub.trialEndsAt as Date) : null;
-    const trialDaysRemaining =
-      status === "trialing" && trialEndsAt
-        ? Math.max(0, Math.ceil((trialEndsAt.getTime() - Date.now()) / 86_400_000))
-        : null;
-
-    const memberCount =
-      (org as { memberCount?: number } | null)?.memberCount ?? 1;
+    const ent = deriveEntitlement(sub);
+    const config = getPlanConfig(ent.effectiveTier);
 
     return NextResponse.json({
-      plan: rawPlan,
-      effectiveTier,
+      plan: ent.plan,
+      planLabel: planLabel(ent.plan),
+      publicPlan: tierToPublicPlan(ent.plan),
+      effectiveTier: ent.effectiveTier,
+      effectivePublicPlan: tierToPublicPlan(ent.effectiveTier),
       displayName: config.displayName,
-      status,
+      status: ent.status,
       currentPeriodEnd: sub?.currentPeriodEnd ?? null,
-      trialEndsAt: trialEndsAt?.toISOString() ?? null,
-      trialDaysRemaining,
-      features,
-      limits,
+      cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
+      cancelAt: sub?.cancelAt ?? null,
+      paymentFailedAt: sub?.paymentFailedAt ?? null,
+      trialEndsAt: ent.trialEndsAt?.toISOString() ?? null,
+      trialDaysRemaining: ent.trialDaysRemaining,
+      trialExpired: ent.trialExpired,
+      trialDays: TRIAL_DAYS,
+      // Has this organization ever had a trial? (the UI must not promise a second one)
+      hadTrial: Boolean(sub?.trialStartedAt),
+      features: getFeatureMap(ent.effectiveTier),
+      limits: getPlanLimits(ent.effectiveTier),
       usage: {
-        cloudAccounts: accountCount,
+        cloudAccounts: accountIds.length,
         resources: resourceCount,
         members: memberCount,
+      },
+      billing: {
+        canManage: canManageBilling(session.role),
+        configured: stripeConfigured() && Boolean(priceIdForTier("growth")),
+        hasCustomer: Boolean(sub?.stripeCustomerId),
+        hasSubscription: ent.hasStripeSubscription,
       },
     });
   } catch (err) {

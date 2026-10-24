@@ -22,7 +22,7 @@ import {
   CHART_GRID,
   CHART_TICK,
   ChartTooltip,
-  COST_AMBER,
+  COST_PRIMARY,
   PROVIDER_COLORS,
   PROVIDER_KEYS,
   PROVIDER_LABELS,
@@ -68,8 +68,8 @@ export default function CostTrendChart({ series, className }: CostTrendChartProp
         >
           <defs>
             <linearGradient id="costTrendFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={COST_AMBER} stopOpacity={0.28} />
-              <stop offset="100%" stopColor={COST_AMBER} stopOpacity={0.02} />
+              <stop offset="0%" stopColor={COST_PRIMARY} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={COST_PRIMARY} stopOpacity={0.02} />
             </linearGradient>
           </defs>
 
@@ -100,7 +100,7 @@ export default function CostTrendChart({ series, className }: CostTrendChartProp
             type="monotone"
             dataKey="total"
             name="Overall"
-            stroke={COST_AMBER}
+            stroke={COST_PRIMARY}
             strokeWidth={2}
             fill="url(#costTrendFill)"
             dot={false}

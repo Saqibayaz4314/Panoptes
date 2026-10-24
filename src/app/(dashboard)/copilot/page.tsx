@@ -161,7 +161,7 @@ export default function CopilotPage() {
   if (configured === false) {
     return (
       <div className="flex flex-col items-center justify-center gap-6 py-20 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent-primary/10">
+        <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-accent-primary/10">
           <Sparkles className="h-8 w-8 text-accent-primary" />
         </div>
         <div className="space-y-2">
@@ -172,7 +172,7 @@ export default function CopilotPage() {
             The AI Copilot needs an API key to answer questions about your
             cloud. Ask your workspace admin to add the{" "}
             <code className="rounded bg-surface px-1 py-0.5 text-xs font-mono text-accent-primary">
-              OPENROUTER_API_KEY
+              GROQ_API_KEY
             </code>{" "}
             environment variable.
           </p>
@@ -203,9 +203,9 @@ export default function CopilotPage() {
       {/* History sidebar (collapsible)                                       */}
       {/* ------------------------------------------------------------------ */}
       {showHistory && (
-        <aside className="hidden w-64 shrink-0 flex-col rounded-xl border border-border bg-surface lg:flex">
+        <aside className="hidden w-64 shrink-0 flex-col rounded-lg border border-border bg-surface lg:flex">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground">
               Recent queries
             </span>
             <button
@@ -238,7 +238,7 @@ export default function CopilotPage() {
       {/* ------------------------------------------------------------------ */}
       {/* Main chat area                                                       */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex flex-1 flex-col rounded-xl border border-border bg-surface overflow-hidden">
+      <div className="flex flex-1 flex-col rounded-lg border border-border bg-surface overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-5 py-3 shrink-0">
           <div className="flex items-center gap-3">
@@ -270,7 +270,7 @@ export default function CopilotPage() {
             {messages.length > 0 && (
               <button
                 onClick={clearConversation}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:text-red-400 hover:border-red-500/50 transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:text-error hover:border-error-border transition-colors"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Clear
@@ -284,7 +284,7 @@ export default function CopilotPage() {
           {/* Welcome / suggestions */}
           {messages.length === 0 && !loading && (
             <div className="flex flex-col items-center gap-6 py-8 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent-primary/20 to-accent-primary/5 ring-1 ring-accent-primary/20">
+              <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-gradient-to-br from-accent-primary/20 to-accent-primary/5 ring-1 ring-accent-primary/20">
                 <Sparkles className="h-7 w-7 text-accent-primary" />
               </div>
               <div>
@@ -327,12 +327,12 @@ export default function CopilotPage() {
                   className={cn(
                     "flex h-7 w-7 shrink-0 items-center justify-center rounded-full mt-0.5",
                     msg.isError
-                      ? "bg-red-500/15"
+                      ? "bg-error-muted"
                       : "bg-accent-primary/10"
                   )}
                 >
                   {msg.isError ? (
-                    <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
+                    <AlertTriangle className="h-3.5 w-3.5 text-error" />
                   ) : (
                     <Bot className="h-3.5 w-3.5 text-accent-primary" />
                   )}
@@ -341,11 +341,11 @@ export default function CopilotPage() {
 
               <div
                 className={cn(
-                  "group relative max-w-[75%] rounded-2xl px-4 py-3 text-sm",
+                  "group relative max-w-[75%] rounded-lg px-4 py-3 text-sm",
                   msg.role === "user"
-                    ? "rounded-tr-sm bg-accent-primary text-white"
+                    ? "rounded-tr-sm bg-primary text-primary-foreground"
                     : msg.isError
-                      ? "rounded-tl-sm border border-red-500/30 bg-red-500/10 text-red-300"
+                      ? "rounded-tl-sm border border-error-border bg-error-muted text-error"
                       : "rounded-tl-sm border border-border bg-background text-foreground"
                 )}
               >
@@ -376,7 +376,7 @@ export default function CopilotPage() {
                       className="opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       {copiedIdx === i ? (
-                        <Check className="h-3 w-3 text-emerald-400" />
+                        <Check className="h-3 w-3 text-success" />
                       ) : (
                         <Copy className="h-3 w-3 text-muted-foreground hover:text-foreground" />
                       )}
@@ -399,7 +399,7 @@ export default function CopilotPage() {
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-primary/10">
                 <Bot className="h-3.5 w-3.5 text-accent-primary" />
               </div>
-              <div className="flex gap-1 rounded-2xl rounded-tl-sm border border-border bg-background px-4 py-3">
+              <div className="flex gap-1 rounded-lg rounded-tl-sm border border-border bg-background px-4 py-3">
                 {[0, 1, 2].map((n) => (
                   <span
                     key={n}
@@ -416,7 +416,7 @@ export default function CopilotPage() {
 
         {/* Input area */}
         <div className="shrink-0 border-t border-border p-4">
-          <div className="flex items-end gap-3 rounded-xl border border-border bg-background px-4 py-3 focus-within:border-accent-primary/50 transition-colors">
+          <div className="flex items-end gap-3 rounded-lg border border-border bg-background px-4 py-3 focus-within:border-accent-primary/50 transition-colors">
             <textarea
               ref={inputRef}
               rows={1}
@@ -438,7 +438,7 @@ export default function CopilotPage() {
               className={cn(
                 "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all",
                 input.trim() && !loading
-                  ? "bg-accent-primary text-white shadow-sm hover:opacity-90"
+                  ? "bg-primary text-primary-foreground hover:opacity-90"
                   : "bg-surface text-muted-foreground cursor-not-allowed"
               )}
             >

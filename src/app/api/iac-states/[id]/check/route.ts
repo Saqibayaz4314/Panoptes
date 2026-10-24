@@ -15,6 +15,7 @@
  * audit `drift_check_run`.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "iac_drift");
+    if (gated) return gated;
     requireWriteAccess(session, "POST");
 
     // 5 drift checks per user per minute (S0 §4 tfstate budget).

@@ -36,7 +36,7 @@ describe("getPlanConfig", () => {
   });
 
   it("returns growth config", () => {
-    expect(getPlanConfig("growth").displayName).toBe("Growth");
+    expect(getPlanConfig("growth").displayName).toBe("Pro");
   });
 
   it("returns enterprise config", () => {

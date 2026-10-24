@@ -89,7 +89,7 @@ export default function WebhooksSection({ canWrite }: { canWrite: boolean }) {
 
   if (loading) {
     return (
-      <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
+      <section className="rounded-lg border border-border bg-surface p-6">
         <h2 className="text-lg font-semibold text-foreground">Webhooks</h2>
         <div className="mt-4">
           <SkeletonLoader variant="table" count={2} />
@@ -100,7 +100,7 @@ export default function WebhooksSection({ canWrite }: { canWrite: boolean }) {
 
   if (error) {
     return (
-      <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
+      <section className="rounded-lg border border-border bg-surface p-6">
         <h2 className="text-lg font-semibold text-foreground">Webhooks</h2>
         <div className="mt-4 text-sm text-accent-error">{error}</div>
       </section>
@@ -108,7 +108,7 @@ export default function WebhooksSection({ canWrite }: { canWrite: boolean }) {
   }
 
   return (
-    <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
+    <section className="rounded-lg border border-border bg-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-foreground">Webhooks</h2>
@@ -117,7 +117,7 @@ export default function WebhooksSection({ canWrite }: { canWrite: boolean }) {
           </p>
         </div>
         {canWrite && (
-          <Button onClick={() => setCreateOpen(true)} className="bg-accent-primary text-primary-foreground hover:bg-accent-primary-hover">
+          <Button onClick={() => setCreateOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary-hover">
             <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
             Add webhook
           </Button>

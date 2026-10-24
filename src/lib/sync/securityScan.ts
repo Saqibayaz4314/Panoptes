@@ -29,7 +29,7 @@ import {
   type StoredFindingLite,
 } from "@/lib/security/rules";
 import { redact } from "@/lib/redact";
-import { sendSlackSecurityAlert } from "@/lib/slack";
+import { emitCriticalFindings } from "@/lib/notify/emitters";
 
 /** bulkWrite batch size — keeps individual op payloads bounded. */
 const BULK_CHUNK = 500;
@@ -175,18 +175,23 @@ async function runScan(
     });
   }
 
-  // 1.5) Dispatch Slack alerts for NEW critical findings
-  for (const f of findings) {
-    if (f.severity === "critical" && !priorKeys.has(findingKey(f.findingType, f.externalId))) {
-      // It's a new critical finding! Send alert in background.
-      void sendSlackSecurityAlert(
-        String(account.organizationId),
-        f.findingType,
-        f.severity,
-        f.description,
-        f.externalId
-      );
-    }
+  // 1.5) Notify (webhooks + Slack, with retries) about NEW critical findings.
+  const newCritical = findings.filter(
+    (f) =>
+      f.severity === "critical" &&
+      !priorKeys.has(findingKey(f.findingType, f.externalId))
+  );
+  if (newCritical.length > 0) {
+    void emitCriticalFindings(
+      String(account.organizationId),
+      newCritical.map((f) => ({
+        accountId: String(account._id),
+        provider: account.provider,
+        findingType: f.findingType,
+        description: f.description,
+        resourceExternalId: f.externalId,
+      }))
+    );
   }
 
   // 2) Convergence sweep over everything stored for this account.

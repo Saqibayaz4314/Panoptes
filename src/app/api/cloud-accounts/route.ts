@@ -16,7 +16,6 @@ import {
 } from "@/lib/http";
 import { redact } from "@/lib/redact";
 import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
-import Subscription from "@/models/Subscription";
 import { buildProvider } from "@/lib/providers";
 import { invalidateOrgCache } from "@/lib/orgCache";
 import {
@@ -24,11 +23,8 @@ import {
   validateCredentialsShape,
   type CredentialsShape,
 } from "./_lib/serializers";
-import {
-  checkUsageLimit,
-  getEffectiveTier,
-  type SubscriptionStatus,
-} from "@/lib/billing/entitlements";
+import { checkUsageLimit } from "@/lib/billing/entitlements";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
 
 // ---------------------------------------------------------------------------
 // GET /api/cloud-accounts — list the current user's connected accounts
@@ -100,19 +96,16 @@ export async function POST(req: NextRequest) {
     // -----------------------------------------------------------------------
     // Plan limit check — must run before any write.
     // -----------------------------------------------------------------------
-    const [sub, currentAccountCount] = await Promise.all([
-      Subscription.findOne({ organizationId: session.organizationId }).lean(),
+    const [entitlement, currentAccountCount] = await Promise.all([
+      getOrgEntitlement(session.organizationId),
       CloudAccount.countDocuments({ organizationId: session.organizationId }),
     ]);
 
-    const effectiveTier = getEffectiveTier(
-      sub?.plan ?? "free",
-      (sub?.status ?? "active") as SubscriptionStatus
-    );
+    const effectiveTier = entitlement.effectiveTier;
     const limitCheck = checkUsageLimit(effectiveTier, "maxCloudAccounts", currentAccountCount);
     if (!limitCheck.allowed) {
       return NextResponse.json(
-        { error: limitCheck.reason, upgradeToTier: limitCheck.upgradeToTier },
+        { error: limitCheck.reason, code: "plan_limit", upgradeToTier: limitCheck.upgradeToTier, requiredPlan: "pro" },
         { status: limitCheck.status }
       );
     }

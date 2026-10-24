@@ -160,7 +160,7 @@ export default function NamespaceTable({ clusters }: NamespaceTableProps) {
 
       {/* Content */}
       {noClusters ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+        <div className="rounded-lg border border-dashed border-border bg-surface px-6 py-12 text-center">
           <LayoutGrid aria-hidden="true" className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium text-foreground">No clusters connected</p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -168,7 +168,7 @@ export default function NamespaceTable({ clusters }: NamespaceTableProps) {
           </p>
         </div>
       ) : error ? (
-        <div className="rounded-xl border border-accent-error/30 bg-accent-error/10 px-5 py-4 text-sm text-accent-error">
+        <div className="rounded-lg border border-accent-error/30 bg-accent-error/10 px-5 py-4 text-sm text-accent-error">
           {error}
         </div>
       ) : data === null ? (
@@ -177,11 +177,11 @@ export default function NamespaceTable({ clusters }: NamespaceTableProps) {
           Loading namespaces…
         </div>
       ) : data.namespaces.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-10 text-center">
+        <div className="rounded-lg border border-dashed border-border bg-surface px-6 py-10 text-center">
           <p className="text-sm text-muted-foreground">No namespaces found in this cluster.</p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-surface-hover/40">

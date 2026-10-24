@@ -6,7 +6,10 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { loadEntitlement } from "@/lib/billing/gate";
+import { planHasFeature } from "@/lib/billing/entitlements";
 import { getSyncIntervalMinutes } from "@/lib/sync/scheduler";
+import { buildProviderCoverage, deriveCostState } from "@/lib/dashboardState";
 import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import K8sCluster from "@/models/K8sCluster";
 import Resource from "@/models/Resource";
@@ -23,10 +26,20 @@ export async function GET() {
     const session = await requireSession();
     await connectDB();
 
+    // Plan gating: the overview is the one endpoint that mixes free inventory
+    // with paid-feature summaries, so paid parts are blanked server-side
+    // (not just hidden in the UI) and reported in `locked`.
+    const { effectiveTier } = await loadEntitlement(session);
+    const locked = {
+      cost: !planHasFeature(effectiveTier, "cost_analytics"),
+      security: !planHasFeature(effectiveTier, "security_scanning"),
+      kubernetes: !planHasFeature(effectiveTier, "kubernetes"),
+    };
+
     // The user's cloud accounts + k8s clusters drive every ownership
     // filter below.
     const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id status lastSyncedAt")
+      .select("_id provider status lastSyncedAt isMock")
       .lean();
     const accountIds = accounts.map((a) => a._id);
 
@@ -210,15 +223,17 @@ export async function GET() {
     const k8sRow = (facet as { k8s?: unknown[] }).k8s?.[0] as
       | { nodes: number; pods: number; podsNotRunning: number }
       | undefined;
-    const k8sSummary = {
-      clusters: clusterIds.length,
-      nodes: k8sRow?.nodes ?? 0,
-      pods: k8sRow?.pods ?? 0,
-      podsNotRunning: k8sRow?.podsNotRunning ?? 0,
-    };
+    const k8sSummary = locked.kubernetes
+      ? { clusters: 0, nodes: 0, pods: 0, podsNotRunning: 0 }
+      : {
+          clusters: clusterIds.length,
+          nodes: k8sRow?.nodes ?? 0,
+          pods: k8sRow?.pods ?? 0,
+          podsNotRunning: k8sRow?.podsNotRunning ?? 0,
+        };
 
     const spendByProvider = new Map<string, number>(
-      spendAgg.map((row: { _id: string; amount: number }) => [
+      (locked.cost ? [] : spendAgg).map((row: { _id: string; amount: number }) => [
         row._id,
         row.amount,
       ])
@@ -247,13 +262,30 @@ export async function GET() {
 
     // Open security findings by severity (Module D summary card).
     const securitySummary = { critical: 0, high: 0, medium: 0, low: 0 };
-    for (const row of securitySeverityAgg as { _id: string; count: number }[]) {
+    for (const row of (locked.security ? [] : securitySeverityAgg) as { _id: string; count: number }[]) {
       if (row._id in securitySummary) {
         securitySummary[row._id as keyof typeof securitySummary] = row.count;
       }
     }
 
+    // Additive (UI redesign): explicit states so the UI never renders an
+    // unknown figure as "$0". `currentMonthSpendByProvider` keeps its shape.
+    const providersWithCost = new Set<string>(spendByProvider.keys());
+    const costState = deriveCostState({
+      locked: locked.cost,
+      accountCount: accounts.length,
+      providersWithCost: providersWithCost.size,
+    });
+    const providerCoverage = buildProviderCoverage(
+      BILLABLE_PROVIDERS,
+      accounts as unknown as Parameters<typeof buildProviderCoverage>[1],
+      providersWithCost
+    );
+
     return NextResponse.json({
+      costState,
+      providerCoverage,
+      hasDemoAccounts: accounts.some((a) => (a as { isMock?: boolean }).isMock === true),
       resourceMap,
       totals: {
         resources: totalsRow?.resources ?? 0,
@@ -296,7 +328,8 @@ export async function GET() {
       // So the UI can warn when the cached snapshot looks stale.
       syncIntervalMinutes: getSyncIntervalMinutes(),
       connectedAccounts: accounts.length,
-      anomaliesNewCount,
+      anomaliesNewCount: locked.cost ? 0 : anomaliesNewCount,
+      locked,
       // Open security posture findings by severity (Module D).
       securitySummary,
       // Kubernetes fleet summary (Module B).

@@ -92,6 +92,22 @@ export interface OverviewResponse {
   securitySummary: SecuritySummary;
   /** Kubernetes fleet summary (Phase 2 Module B). */
   k8s?: K8sOverviewSummary;
+  /** Paid sections that are blanked server-side because the plan lacks them. */
+  locked?: { cost: boolean; security: boolean; kubernetes: boolean };
+  /** Explicit cost state so "no data" is never rendered as $0 (additive). */
+  costState?: "locked" | "no_accounts" | "no_data" | "available";
+  /** Per-provider accounts / newest sync / missing-cost flag (additive). */
+  providerCoverage?: ProviderCoverageItem[];
+  /** True when any connected account is a demo (mock) account (additive). */
+  hasDemoAccounts?: boolean;
+}
+
+export interface ProviderCoverageItem {
+  provider: string;
+  accounts: number;
+  accountsNeedingAttention: number;
+  lastSyncedAt: string | null;
+  costMissing: boolean;
 }
 
 /** Open security finding counts by severity (drives the dashboard card). */
@@ -416,7 +432,11 @@ function twoFactorHeaders(twoFactorCode?: string): HeadersInit | undefined {
 export class ApiClientError extends Error {
   constructor(
     message: string,
-    public readonly status: number
+    public readonly status: number,
+    /** Machine-readable code from the API (e.g. "plan_required"), when present. */
+    public readonly code?: string,
+    /** The Pro/Enterprise plan that would lift the restriction, when the API says so. */
+    public readonly requiredPlan?: string
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -436,7 +456,13 @@ async function parseResponse<T>(res: Response): Promise<T> {
       body && typeof body === "object" && "error" in body
         ? String((body as { error: unknown }).error)
         : `Request failed (${res.status})`;
-    throw new ApiClientError(message, res.status);
+    const b = body && typeof body === "object" ? (body as { code?: unknown; requiredPlan?: unknown }) : {};
+    throw new ApiClientError(
+      message,
+      res.status,
+      typeof b.code === "string" ? b.code : undefined,
+      typeof b.requiredPlan === "string" ? b.requiredPlan : undefined
+    );
   }
 
   return body as T;

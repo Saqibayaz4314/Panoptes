@@ -19,6 +19,7 @@
  * On success: 201 with the created ActionRequest.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -62,6 +63,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "approval_workflows");
+    if (gated) return gated;
     requireWriteAccess(session, "POST");
 
     // Rate-limit: max 10 requests per user per minute.
@@ -188,6 +191,8 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "approval_workflows");
+    if (gated) return gated;
     await connectDB();
 
     const params = req.nextUrl.searchParams;

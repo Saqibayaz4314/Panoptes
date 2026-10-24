@@ -8,6 +8,7 @@
  * Pagination: ?limit=N (max 50) + ?before=ISO-timestamp cursor.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
@@ -18,6 +19,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "ai_copilot");
+    if (gated) return gated;
     await connectDB();
 
     const url = new URL(req.url);

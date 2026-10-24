@@ -2,334 +2,443 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ArrowRight, Bot, Check, ChevronDown, Copy,
-  GitCompareArrows, Globe, Menu, ShieldCheck, TrendingDown,
-  X, Boxes, Terminal, Zap, Lock, BarChart3, Activity,
-  AlertTriangle, FileSpreadsheet, Users, ChevronRight,
+  ArrowRight, Check, ChevronDown, Menu, X, Lock, KeyRound, ScrollText, Users,
+  Eye, ShieldCheck, GitCompareArrows, TrendingDown, Boxes, Bot, Webhook, Mail, Minus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import ProviderIcon from "@/components/ProviderIcon";
+import { buttonVariants } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import Logo from "@/components/Logo";
+import ProviderIcon from "@/components/ProviderIcon";
+import ProductTour from "@/components/landing/ProductTour";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
+import { getPlanLimits, planHasFeature, type FeatureKey, type PlanTier } from "@/lib/billing/entitlements";
 
-interface LandingPageProps { isAuthenticated?: boolean; userName?: string; }
+interface LandingPageProps {
+  isAuthenticated?: boolean;
+  userName?: string;
+  /** Section id to scroll to on mount (used by the /pricing route). */
+  scrollTo?: string;
+  /** Live Pro price from Stripe (server-resolved). Falls back to the billing config price. */
+  proPrice?: { display: string; interval: string };
+}
+
+const SUPPORT_EMAIL = "panoptes.cloud@gmail.com";
+
+const NAV = [
+  { label: "Product", href: "#product" },
+  { label: "Security", href: "#security" },
+  { label: "Pricing", href: "#pricing" },
+  { label: "Docs", href: "/docs" },
+];
 
 const FAQ = [
-  { q: "Does Panoptes require write permissions?", a: "Never. Read-only IAM roles only. Panoptes cannot modify or delete your resources." },
-  { q: "How does the AI Copilot protect my data?", a: "Credentials never leave your environment. The AI analyzes sanitized metadata only." },
-  { q: "What IaC formats are supported?", a: "Terraform .tfstate from local uploads or S3/GCS/Azure Blob. OpenTofu fully supported." },
-  { q: "Can I self-host in my own VPC?", a: "Yes. Enterprise plans include self-hosted deployment for AWS VPC, GCP, or on-prem Kubernetes." },
+  {
+    q: "What access does Panoptes need to my cloud?",
+    a: "To get started: read-only credentials. On AWS that is EC2ReadOnlyAccess, AmazonS3ReadOnlyAccess and Cost Explorer read access; on GCP the Compute, Storage and Billing Viewer roles; on Azure the Reader role. Credentials are tested live before they are saved.",
+  },
+  {
+    q: "Can Panoptes change or delete my infrastructure?",
+    a: "Not with read-only credentials. Actions such as starting, stopping or restarting a VM are separate, need write access (owner, admin or member), are recorded in the audit log, and risky ones can require two-factor confirmation. Viewers can never run them.",
+  },
+  {
+    q: "Where are my credentials stored?",
+    a: "Cloud credentials are encrypted at rest with AES-256-GCM before they touch the database, and are excluded from every API response and from the data sent to the AI Copilot.",
+  },
+  {
+    q: "What does the AI Copilot actually see?",
+    a: "A compact, budgeted snapshot of your synced estate — resources, spend, findings — never credentials and never raw provider payloads. It is instructed to show its calculations and to say when the data is not enough to answer.",
+  },
+  {
+    q: "Which Terraform setups work for drift detection?",
+    a: "Upload a Terraform state file (v4 JSON) per cloud account — OpenTofu state uses the same format. Panoptes compares a whitelisted resource extract with your live inventory and reports unmanaged, missing and changed resources.",
+  },
+  {
+    q: "The site says Beta. What does that mean?",
+    a: "Panoptes is being validated with early teams. Coverage is deliberately focused — VMs, storage, spend, selected network and bucket exposures, Terraform drift, Kubernetes — and some workflows still have known limits. We would rather tell you that now than after you sign up.",
+  },
+  {
+    q: "Can I run it inside my own VPC?",
+    a: "Self-hosted deployment is available for Enterprise on request. Email us and we will scope it with you.",
+  },
 ];
 
-const FEATURES = [
-  { icon: Globe, color: "#2DD4BF", label: "REST API", title: "Unified Multi-Cloud Inventory", desc: "One normalized view across AWS EC2, GCP Compute Engine, Azure VMs, and Kubernetes pods in under 50 ms.", code: "GET /api/resources?provider=aws\n→ { total: 142, items: [...] }" },
-  { icon: TrendingDown, color: "#F0B429", label: "FinOps API", title: "Autonomous FinOps Engine", desc: "Detect idle resources and orphaned volumes. Export board-ready Excel reports styled for CFO review.", code: "GET /api/optimization/recommendations\n→ { potentialSavings: 3018.11 }" },
-  { icon: GitCompareArrows, color: "#38BDF8", label: "Drift API", title: "IaC Drift Detection", desc: "Upload Terraform state and Panoptes continuously compares live state against declared infrastructure.", code: "POST /api/iac-states/{id}/check\n→ { syncPercent: 96.2, findings: [...] }" },
-  { icon: ShieldCheck, color: "#34D399", label: "Security API", title: "Security & Compliance Scans", desc: "CSPM-style scans for public S3 buckets, open SSH rules, and unencrypted volumes across all accounts.", code: "POST /api/security/scan\n→ { grade: \"A\", score: 94 }" },
-  { icon: Boxes, color: "#A78BFA", label: "K8s API", title: "Kubernetes Fleet Hub", desc: "Observe pods and deployments across EKS, GKE, and AKS. Stream live pod logs directly in-browser.", code: "GET /api/resources/{id}/pod-logs\n→ { logs: [...], bytesRead: 4812 }" },
-  { icon: Bot, color: "#FB7185", label: "AI API", title: "AI Cloud Copilot", desc: "Ask questions in plain English. Analyzes your live cloud context without sending credentials externally.", code: "POST /api/ai/query\n→ { answer: \"gcp-prod: +$1,240...\" }" },
+/* ------------------------------------------------------------------ */
+/* Plan data — derived from the billing entitlement matrix, so the      */
+/* website can never disagree with what the console enforces.           */
+/* ------------------------------------------------------------------ */
+
+const lim = (n: number | null) => (n == null ? "Unlimited" : String(n));
+const days = (n: number) => `${n} days`;
+
+const TIER: Record<"free" | "pro" | "ent", PlanTier> = { free: "free", pro: "growth", ent: "enterprise" };
+const L = { free: getPlanLimits("free"), pro: getPlanLimits("growth"), ent: getPlanLimits("enterprise") };
+
+type Cell = boolean | string;
+function feature(key: FeatureKey): { free: Cell; pro: Cell; ent: Cell } {
+  return {
+    free: planHasFeature(TIER.free, key),
+    pro: planHasFeature(TIER.pro, key),
+    ent: planHasFeature(TIER.ent, key),
+  };
+}
+
+const COMPARE: { row: string; free: Cell; pro: Cell; ent: Cell }[] = [
+  { row: "Multi-cloud inventory (AWS · Azure · GCP)", free: true, pro: true, ent: true },
+  { row: "Cloud accounts", free: lim(L.free.maxCloudAccounts), pro: lim(L.pro.maxCloudAccounts), ent: lim(L.ent.maxCloudAccounts) },
+  { row: "Resources tracked", free: lim(L.free.maxResources), pro: lim(L.pro.maxResources), ent: lim(L.ent.maxResources) },
+  { row: "Cost analytics & anomaly detection", ...feature("cost_analytics") },
+  { row: "Savings recommendations", ...feature("savings_recommendations") },
+  { row: "Security scanning", ...feature("security_scanning") },
+  { row: "Terraform drift detection", ...feature("iac_drift") },
+  { row: "Kubernetes visibility", ...feature("kubernetes") },
+  { row: "AI Copilot", ...feature("ai_copilot") },
+  { row: "Slack alerts", ...feature("slack_alerts") },
+  { row: "Webhook alerts", ...feature("webhook_alerts") },
+  { row: "Executive report & Excel export", ...feature("executive_reports") },
+  { row: "Approval workflows", ...feature("approval_workflows") },
+  { row: "Team members", free: lim(L.free.maxMembers), pro: lim(L.pro.maxMembers), ent: lim(L.ent.maxMembers) },
+  { row: "Audit log retention", free: days(L.free.auditLogRetentionDays), pro: days(L.pro.auditLogRetentionDays), ent: days(L.ent.auditLogRetentionDays) },
+  { row: "SSO / SAML", free: false, pro: false, ent: "In development" },
 ];
 
-export default function LandingPage({ isAuthenticated = false, userName }: LandingPageProps) {
+const PLANS = [
+  {
+    name: "Free",
+    price: "$0",
+    period: "forever",
+    blurb: "See everything you run, across clouds, in one inventory.",
+    cta: "Start free",
+    href: "/register",
+    points: [
+      `${lim(L.free.maxCloudAccounts)} cloud account`,
+      `Up to ${L.free.maxResources} resources`,
+      "Unified inventory",
+      `${days(L.free.auditLogRetentionDays)} audit log`,
+    ],
+  },
+  {
+    name: "Pro",
+    price: "$29",
+    period: "per month",
+    blurb: "Find what to fix: waste, exposure and drift — with AI to ask about it.",
+    cta: "Start free, upgrade anytime",
+    href: "/register",
+    featured: true,
+    points: [
+      "Unlimited accounts & resources",
+      "Cost analytics, anomalies & savings",
+      "Security scans · Terraform drift · Kubernetes",
+      "AI Copilot, approval workflows",
+      "Slack & webhook alerts, Excel reports",
+      `Up to ${lim(L.pro.maxMembers)} team members · ${days(L.pro.auditLogRetentionDays)} audit log`,
+    ],
+  },
+  {
+    name: "Enterprise",
+    price: "Let’s talk",
+    period: "",
+    blurb: "For larger orgs with identity, retention and hosting requirements.",
+    cta: "Contact us",
+    href: `mailto:${SUPPORT_EMAIL}?subject=Panoptes%20Enterprise`,
+    points: ["Everything in Pro", `Unlimited members, ${days(L.ent.auditLogRetentionDays)} audit log`, "Custom roles", "Self-hosting on request"],
+  },
+];
+
+/* ------------------------------------------------------------------ */
+/* Small building blocks                                               */
+/* ------------------------------------------------------------------ */
+
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">{children}</p>;
+}
+
+function CtaLink({
+  href,
+  children,
+  variant = "default",
+  arrow = true,
+  className,
+}: {
+  href: string;
+  children: React.ReactNode;
+  variant?: "default" | "outline";
+  arrow?: boolean;
+  className?: string;
+}) {
+  return (
+    <Link href={href} className={cn(buttonVariants({ variant, size: "lg" }), "group", className)}>
+      {children}
+      {arrow && <ArrowRight className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />}
+    </Link>
+  );
+}
+
+function SectionHeading({ id, eyebrow, title, lead }: { id: string; eyebrow: string; title: React.ReactNode; lead?: string }) {
+  return (
+    <div className="max-w-3xl">
+      <Eyebrow>{eyebrow}</Eyebrow>
+      <h2 id={id} className="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
+      {lead && <p className="mt-4 text-lg leading-relaxed text-muted-foreground">{lead}</p>}
+    </div>
+  );
+}
+
+const SECTION = "scroll-mt-16 py-16 sm:py-20";
+const WRAP = "mx-auto max-w-6xl px-5 lg:px-8";
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
+export default function LandingPage({ isAuthenticated = false, userName, scrollTo, proPrice }: LandingPageProps) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const [tab, setTab] = React.useState<"curl"|"ts"|"tf">("curl");
-  const [copied, setCopied] = React.useState(false);
-  const [faq, setFaq] = React.useState<number|null>(null);
+  const plans = PLANS.map((p) =>
+    p.name === "Pro"
+      ? {
+          ...p,
+          price: proPrice?.display ?? p.price,
+          period: `per ${proPrice?.interval ?? "month"}`,
+          cta: isAuthenticated ? "See plans" : `Start ${TRIAL_DAYS}-day Pro trial`,
+          href: isAuthenticated ? "/plans" : "/register",
+        }
+      : p,
+  );
 
-  const SNIPPETS: Record<"curl"|"ts"|"tf", string> = {
-    curl: "# 1. Authenticate\ncurl -X POST https://api.panoptes.software/api/auth/login \\\n  -d '{\"email\":\"you@co.com\",\"password\":\"...\"}'\n\n# 2. List resources\ncurl https://api.panoptes.software/api/resources \\\n  -H \"Authorization: Bearer <token>\"\n\n# 3. Run optimization scan\ncurl -X POST https://api.panoptes.software/api/optimization/scan \\\n  -H \"Authorization: Bearer <token>\"",
-    ts: "import { PanoptesClient } from \"@panoptes/sdk\";\n\nconst cu = new PanoptesClient({\n  apiKey: process.env.CU_API_KEY,\n});\n\nconst report = await cu.optimization.getRecommendations({\n  status: \"active\",\n  minSavings: 50,\n});\n\nconsole.log(`Savings: $${report.potentialMonthlySavings}`);",
-    tf: "terraform {\n  required_providers {\n    panoptes = {\n      source  = \"panoptes/panoptes\"\n      version = \"~> 2.1\"\n    }\n  }\n}\n\nresource \"panoptes_iac_state\" \"prod\" {\n  name       = \"production\"\n  backend    = \"s3\"\n  bucket     = \"my-tfstate-bucket\"\n  auto_check = true\n}",
-  };
-
-  const copy = () => {
-    navigator.clipboard.writeText(SNIPPETS[tab]);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const NAV = [{ label: "Product", href: "#features" }, { label: "Docs", href: "/docs" }, { label: "Pricing", href: "#pricing" }];
+  React.useEffect(() => {
+    if (!scrollTo) return;
+    document.getElementById(scrollTo)?.scrollIntoView({ block: "start" });
+  }, [scrollTo]);
 
   return (
-    <div className="min-h-screen bg-[#060A14] text-[#E2E8F0]">
-      <header className="sticky top-0 z-50 border-b border-white/[0.06] bg-[#060A14]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <Logo className="w-8 h-8 rounded-lg shadow-sm" />
-            <span className="text-[15px] font-semibold tracking-tight text-white">Panoptes</span>
-            <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">Beta</span>
+    <div className="min-h-screen overflow-x-clip bg-background font-sans text-foreground">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-md focus:border focus:border-input focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium"
+      >
+        Skip to content
+      </a>
+
+      {/* ───────── Header ───────── */}
+      <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className={cn(WRAP, "flex h-14 items-center justify-between")}>
+          <Link href="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Panoptes home">
+            <Logo className="h-8 w-8" />
+            <span className="text-[17px] font-semibold tracking-tight">Panoptes</span>
+            <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Beta</span>
           </Link>
-          <nav className="hidden items-center gap-6 md:flex">
-            {NAV.map((l) => <Link key={l.label} href={l.href} className="text-[13px] font-medium text-[#94A3B8] hover:text-white">{l.label}</Link>)}
+          <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">
+            {NAV.map((l) => (
+              <Link key={l.label} href={l.href} className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+                {l.label}
+              </Link>
+            ))}
           </nav>
           <div className="hidden items-center gap-2 md:flex">
+            <ThemeToggle compact />
             {isAuthenticated ? (
-              <Link href="/inventory" className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#2DD4BF] px-3.5 text-[13px] font-semibold text-[#0B1120] hover:bg-[#5EEAD4]">
-                {userName ? `Hi ${userName}` : "Console"} <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <Link href="/" className={buttonVariants({ size: "sm" })}>{userName ? `Open console, ${userName}` : "Open console"}</Link>
             ) : (
               <>
-                <Link href="/login" className="inline-flex h-8 items-center rounded-md px-3.5 text-[13px] font-medium text-[#94A3B8] hover:text-white">Sign in</Link>
-                <Link href="/register" className="inline-flex h-8 items-center rounded-md bg-white px-3.5 text-[13px] font-semibold text-[#060A14] hover:bg-[#E2E8F0]">Get started</Link>
+                <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>Sign in</Link>
+                <Link href="/register" className={buttonVariants({ size: "sm" })}>Start free</Link>
               </>
             )}
           </div>
-          <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="flex h-8 w-8 items-center justify-center rounded-md text-[#94A3B8] hover:text-white md:hidden">
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          <div className="flex items-center gap-1 md:hidden">
+            <ThemeToggle compact />
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-nav"
+              aria-label={mobileOpen ? "Close menu" : "Open menu"}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
         {mobileOpen && (
-          <div className="border-t border-white/[0.06] bg-[#060A14] px-4 py-4 md:hidden">
-            {NAV.map((l) => <Link key={l.label} href={l.href} onClick={() => setMobileOpen(false)} className="block py-2 text-sm text-[#94A3B8] hover:text-white">{l.label}</Link>)}
-            <div className="mt-3 flex flex-col gap-2 border-t border-white/[0.06] pt-3">
-              <Link href="/login" className="flex h-9 items-center justify-center rounded-lg border border-white/10 text-sm text-white">Sign in</Link>
-              <Link href="/register" className="flex h-9 items-center justify-center rounded-lg bg-white text-sm font-semibold text-[#060A14]">Get started free</Link>
+          <div id="mobile-nav" className="border-t border-border bg-background px-5 pb-6 pt-2 md:hidden">
+            {NAV.map((l) => (
+              <Link key={l.label} href={l.href} onClick={() => setMobileOpen(false)} className="block border-b border-border py-3.5 text-base font-medium">
+                {l.label}
+              </Link>
+            ))}
+            <div className="mt-5 grid gap-3">
+              {isAuthenticated ? (
+                <CtaLink href="/">Open console</CtaLink>
+              ) : (
+                <>
+                  <CtaLink href="/register">Start free</CtaLink>
+                  <Link href="/login" className={buttonVariants({ variant: "outline", size: "lg" })}>Sign in</Link>
+                </>
+              )}
             </div>
           </div>
         )}
       </header>
 
-      <main>
-        <p className="border-b border-amber-400/20 bg-amber-400/10 px-4 py-3 text-center text-sm leading-relaxed text-amber-100">
-          Panoptes is in beta. Features are still being validated and may change. Cloud coverage and workflows have known limitations.
-        </p>
-        <section className="pb-20 pt-20 sm:pt-28">
-
-          <div className="relative mx-auto max-w-4xl px-4 text-center sm:px-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#2DD4BF]/20 bg-[#2DD4BF]/5 px-3 py-1 text-xs font-medium text-[#2DD4BF]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#2DD4BF]" /> Now with AI Cloud Copilot — ask your cloud anything
+      <main id="main">
+        {/* ───────── Hero ───────── */}
+        <section className="pb-16 pt-14 sm:pt-20">
+          <div className={WRAP}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Eyebrow>Cloud cost · security · drift</Eyebrow>
+              <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                <ProviderIcon provider="aws" size={16} /><ProviderIcon provider="azure" size={16} /><ProviderIcon provider="gcp" size={16} /><ProviderIcon provider="k8s" size={16} />
+                AWS, Azure, Google Cloud &amp; Kubernetes
+              </span>
             </div>
-            <h1 className="mt-6 text-4xl font-bold tracking-tight text-white sm:text-6xl sm:leading-[1.08]">
-              The unified control plane<br />for <span className="text-[#2DD4BF]">AWS, GCP &amp; Azure</span>
+
+            <h1 className="mt-5 max-w-4xl text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+              Stop opening three consoles to answer one question.
             </h1>
-            <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-[#64748B]">
-              Panoptes gives platform engineers a single pane of glass for cloud inventory, FinOps optimization, IaC drift detection, security scanning, and Kubernetes observability — without write access to your infrastructure.
+            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+              Panoptes connects your AWS, Azure and Google Cloud accounts and shows what you are spending, what is exposed to the internet, and what drifted from Terraform — in one place, for teams too small to hire a FinOps analyst.
             </p>
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Link href="/register" className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#2DD4BF] px-6 text-sm font-semibold text-[#0B1120] hover:bg-[#5EEAD4]">
-                Start free — no credit card <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link href="/docs" className="inline-flex h-11 items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-6 text-sm font-medium text-white hover:bg-white/[0.08]">
-                Read the docs
-              </Link>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <CtaLink href={isAuthenticated ? "/" : "/register"}>{isAuthenticated ? "Open your console" : "Start free"}</CtaLink>
+              <a href="#tour" className={buttonVariants({ variant: "outline", size: "lg" })}>See it in action</a>
             </div>
-            <p className="mt-5 text-xs text-[#475569]">Read-only API access · AES-256 encrypted credentials · 355 automated tests passing</p>
-          </div>
-
-          <div className="mx-auto mt-14 max-w-5xl px-4 sm:px-6">
-            <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0D1525]">
-              <div className="flex items-center gap-2 border-b border-white/[0.06] bg-[#111827] px-4 py-3">
-                <span className="h-3 w-3 rounded-full bg-[#FF5F57]" /><span className="h-3 w-3 rounded-full bg-[#FEBC2E]" /><span className="h-3 w-3 rounded-full bg-[#28C840]" />
-                <div className="ml-3 flex items-center gap-1.5 rounded border border-white/[0.06] bg-[#0D1525] px-3 py-0.5 text-[11px] font-mono text-[#475569]">
-                  <Lock className="h-3 w-3" /> app.panoptes.software/overview
-                </div>
-                <div className="ml-auto flex items-center gap-1.5 text-[11px] text-[#34D399]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" /> Live sync
-                </div>
-              </div>
-              <div className="p-4 sm:p-6">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {([
-                    { label: "Total Resources", value: "1,284", delta: "+12 today", DIcon: Globe, color: "#2DD4BF" },
-                    { label: "Monthly Spend", value: "$18,420", delta: "↓ 9% vs last month", DIcon: BarChart3, color: "#F0B429" },
-                    { label: "Drift Findings", value: "3", delta: "2 auto-reconciled", DIcon: GitCompareArrows, color: "#38BDF8" },
-                    { label: "Security Score", value: "A — 94", delta: "0 critical exposures", DIcon: ShieldCheck, color: "#34D399" },
-                  ] as { label: string; value: string; delta: string; DIcon: React.ElementType; color: string }[]).map((s) => (
-                    <div key={s.label} className="rounded-lg border border-white/[0.06] bg-[#111827] p-3.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-[#475569]">{s.label}</span>
-                        <s.DIcon className="h-3.5 w-3.5" style={{ color: s.color }} />
-                      </div>
-                      <div className="mt-2 text-xl font-bold text-white">{s.value}</div>
-                      <div className="mt-1 text-[10px] text-[#34D399]">{s.delta}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-4 overflow-hidden rounded-lg border border-white/[0.06]">
-                  <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#111827] px-4 py-2.5">
-                    <span className="text-[11px] font-medium text-[#94A3B8]">Recent Resources</span>
-                    <span className="text-[11px] text-[#2DD4BF]">View all 1,284 →</span>
-                  </div>
-                  {([
-                    { name: "api-server-prod-01", type: "EC2 t3.medium", provider: "aws", region: "us-east-1", cost: "$34/mo", status: "running" },
-                    { name: "gke-worker-pool-3", type: "GKE n2-standard-4", provider: "gcp", region: "us-central1", cost: "$112/mo", status: "running" },
-                    { name: "az-aks-node-7", type: "AKS D4s_v5", provider: "azure", region: "eastus2", cost: "$89/mo", status: "idle" },
-                  ] as { name: string; type: string; provider: "aws"|"gcp"|"azure"; region: string; cost: string; status: string }[]).map((r) => (
-                    <div key={r.name} className="flex items-center justify-between border-b border-white/[0.04] px-4 py-2.5 last:border-0">
-                      <div className="flex items-center gap-3">
-                        <ProviderIcon provider={r.provider} size={16} />
-                        <div>
-                          <div className="text-[12px] font-medium text-white">{r.name}</div>
-                          <div className="text-[10px] text-[#475569]">{r.type} · {r.region}</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-[11px] text-[#64748B]">{r.cost}</span>
-                        <span className={cn("rounded px-2 py-0.5 text-[10px] font-medium", r.status === "running" ? "bg-[#34D399]/10 text-[#34D399]" : "bg-[#F0B429]/10 text-[#F0B429]")}>{r.status}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-4 flex items-center gap-3 rounded-lg border border-[#2DD4BF]/10 bg-[#2DD4BF]/[0.04] px-4 py-3">
-                  <Bot className="h-4 w-4 shrink-0 text-[#2DD4BF]" />
-                  <p className="text-[11px] text-[#94A3B8]">
-                    <span className="font-semibold text-[#2DD4BF]">AI Insight:</span> 4 unattached EBS volumes in us-east-1 — potential savings of $312/month.{" "}
-                    <Link href="/register" className="font-medium text-[#2DD4BF] hover:underline">Review →</Link>
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="border-y border-white/[0.06] bg-[#0A1020] py-10">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-2 gap-8 md:grid-cols-4">
-              {[{ v: "30%", l: "Average cost reduction" }, { v: "4", l: "Cloud platforms" }, { v: "0", l: "Security blind spots" }, { v: "<2min", l: "Setup time" }].map((m) => (
-                <div key={m.l} className="text-center">
-                  <div className="text-3xl font-bold text-white">{m.v}</div>
-                  <div className="mt-1 text-sm text-[#475569]">{m.l}</div>
-                </div>
+            <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+              {["Free plan, no card", "Starts with read-only access", "No agents to install"].map((t) => (
+                <li key={t} className="inline-flex items-center gap-2"><Check className="h-4 w-4 text-success" aria-hidden />{t}</li>
               ))}
+            </ul>
+
+            <div id="tour" className="mt-12 scroll-mt-20">
+              <ProductTour />
             </div>
           </div>
         </section>
 
-        <section id="features" className="scroll-mt-20 py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mx-auto max-w-2xl text-center">
-              <span className="text-xs font-semibold uppercase tracking-widest text-[#2DD4BF]">Platform Capabilities</span>
-              <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">Everything your cloud team needs</h2>
-              <p className="mt-4 text-base text-[#475569]">Real APIs, real data, real savings — built on 45+ documented endpoints.</p>
+        {/* ───────── Who it's for ───────── */}
+        <section className="border-y border-border bg-muted/40 py-12" aria-labelledby="built-for">
+          <div className={cn(WRAP, "grid gap-8 lg:grid-cols-12")}>
+            <div className="lg:col-span-4">
+              <Eyebrow>Built for</Eyebrow>
+              <h2 id="built-for" className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Small teams with a real cloud bill.</h2>
             </div>
-            <div className="mt-16 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {FEATURES.map((f) => {
-                const FIcon = f.icon;
-                return (
-                  <div key={f.title} className="flex flex-col gap-4 overflow-hidden rounded-xl border border-white/[0.06] bg-[#0D1525] p-6 transition-colors hover:border-white/[0.12]">
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ background: f.color + "15", border: `1px solid ${f.color}25` }}>
-                        <FIcon className="h-4 w-4" style={{ color: f.color }} />
-                      </div>
-                      <span className="rounded border border-white/[0.06] bg-[#111827] px-2 py-0.5 font-mono text-[10px] text-[#475569]">{f.label}</span>
-                    </div>
-                    <div>
-                      <h3 className="text-base font-semibold text-white">{f.title}</h3>
-                      <p className="mt-1.5 text-sm leading-relaxed text-[#64748B]">{f.desc}</p>
-                    </div>
-                    <pre className="mt-auto overflow-x-auto rounded-lg bg-[#060A14] p-3 font-mono text-[10px] leading-relaxed text-[#475569]"><code>{f.code}</code></pre>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="border-y border-white/[0.06] bg-[#0A1020] py-20">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mx-auto max-w-2xl text-center">
-              <span className="text-xs font-semibold uppercase tracking-widest text-[#2DD4BF]">Zero-Agent Setup</span>
-              <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">Connected in under 5 minutes</h2>
-            </div>
-            <div className="mt-12 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.06] md:grid-cols-3">
-              {([
-                { n: "01", SIcon: Lock, t: "Attach read-only IAM", d: "SecurityAudit for AWS, Viewer for GCP, Reader for Azure. Credentials in AES-256 encrypted vault." },
-                { n: "02", SIcon: Zap, t: "Automatic ingestion", d: "Maps VPCs, compute, storage, K8s clusters, and billing into a unified normalized graph." },
-                { n: "03", SIcon: Activity, t: "Continuous protection", d: "Hourly cost alerts, drift detection, security scans, and board-ready FinOps Excel reports." },
-              ] as { n: string; SIcon: React.ElementType; t: string; d: string }[]).map((s) => (
-                <div key={s.n} className="bg-[#0A1020] p-8">
-                  <div className="flex items-center gap-2"><span className="font-mono text-xs font-bold text-[#2DD4BF]">{s.n}</span><s.SIcon className="h-4 w-4 text-[#2DD4BF]" /></div>
-                  <h3 className="mt-4 text-base font-semibold text-white">{s.t}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#475569]">{s.d}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="py-20">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <h2 className="text-center text-3xl font-bold tracking-tight text-white">Integrates with your entire stack</h2>
-            <div className="mt-10 grid grid-cols-4 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-              {([
-                { n: "AWS", p: "aws" }, { n: "GCP", p: "gcp" }, { n: "Azure", p: "azure" }, { n: "K8s", p: "k8s" },
-                { n: "Terraform", I: Terminal }, { n: "GitHub", I: GitCompareArrows }, { n: "Excel", I: FileSpreadsheet }, { n: "AI", I: Bot },
-              ] as { n: string; p?: "aws"|"gcp"|"azure"|"k8s"; I?: React.ElementType }[]).map((item) => (
-                <div key={item.n} className="flex flex-col items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0D1525] p-3 hover:border-white/[0.12]">
-                  {item.p ? <ProviderIcon provider={item.p} size={22} /> : item.I && <item.I className="h-5 w-5 text-[#2DD4BF]" />}
-                  <span className="text-[11px] font-medium text-[#64748B]">{item.n}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="docs" className="scroll-mt-20 py-20">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-widest text-[#2DD4BF]">Developer First</span>
-                <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">A REST API for every workflow</h2>
-                <p className="mt-4 text-base leading-relaxed text-[#64748B]">45 documented endpoints for inventory, FinOps, drift, K8s, security, AI, and billing.</p>
-                <div className="mt-6 space-y-3">
-                  {[
-                    { DI: Globe, t: "Normalized JSON schemas across AWS, GCP, and Azure" },
-                    { DI: Zap, t: "Bearer token auth with per-organization scoping" },
-                    { DI: AlertTriangle, t: "Consistent error codes and rate-limit headers" },
-                    { DI: Users, t: "Multi-tenant — works across your whole org" },
-                  ].map((item) => (
-                    <div key={item.t} className="flex items-start gap-2.5 text-sm text-[#94A3B8]">
-                      <item.DI className="mt-0.5 h-4 w-4 shrink-0 text-[#2DD4BF]" />{item.t}
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-6 flex gap-4">
-                  <Link href="/docs" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2DD4BF] hover:underline">Full API Reference <ChevronRight className="h-4 w-4" /></Link>
-                  <Link href="/docs" className="inline-flex items-center gap-1.5 text-sm text-[#64748B] hover:text-white">Quick Start <ChevronRight className="h-4 w-4" /></Link>
-                </div>
-              </div>
-              <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0D1525]">
-                <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#111827] px-4 py-2.5">
-                  <div className="flex gap-1.5">
-                    {(["curl","ts","tf"] as const).map((t) => (
-                      <button key={t} type="button" onClick={() => setTab(t)}
-                        className={cn("rounded px-2.5 py-1 text-[11px] font-mono font-medium transition-colors", tab === t ? "bg-[#2DD4BF]/10 text-[#2DD4BF]" : "text-[#475569] hover:text-[#94A3B8]")}>
-                        {t === "ts" ? "TypeScript" : t === "tf" ? "Terraform" : "cURL"}
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" onClick={copy} className="flex items-center gap-1 text-[11px] text-[#475569] hover:text-white">
-                    {copied ? <span className="text-[#34D399]">Copied!</span> : <><Copy className="h-3.5 w-3.5" />Copy</>}
-                  </button>
-                </div>
-                <pre className="overflow-x-auto p-5 text-[11px] leading-relaxed"><code className="text-[#94A3B8]">{SNIPPETS[tab]}</code></pre>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="pricing" className="scroll-mt-20 border-t border-white/[0.06] bg-[#0A1020] py-20">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="mx-auto max-w-xl text-center">
-              <span className="text-xs font-semibold uppercase tracking-widest text-[#2DD4BF]">Transparent Pricing</span>
-              <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">Simple, predictable plans</h2>
-            </div>
-            <div className="mt-10 grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-3 lg:col-span-8">
               {[
-                { name: "Free", price: "$0", period: "/mo forever", desc: "Perfect for solo developers and small projects exploring cloud management.", cta: "Get started free", href: "/register", highlight: false, features: ["Up to 2 cloud accounts", "50 resources tracked", "Basic security scanning", "7-day audit log retention", "Community support"] },
-                { name: "Pro", price: "$29", period: "/mo", desc: "For growing teams that need full visibility and automation across their cloud.", cta: "Start 14-day free trial", href: "/register", highlight: true, features: ["Unlimited cloud accounts", "Unlimited resources", "Advanced security & IaC drift", "AI Copilot (unlimited queries)", "Slack + Webhook notifications", "90-day audit log retention", "Priority email support", "Team collaboration (up to 10 seats)"] },
-                { name: "Enterprise", price: "Custom", period: "/mo", desc: "Tailored solutions for large organizations with advanced security and compliance needs.", cta: "Contact Sales", href: "mailto:panoptes.cloud@gmail.com", highlight: false, features: ["Everything in Pro", "SSO / SAML 2.0", "Custom data retention", "Dedicated SLA & uptime guarantee", "On-prem deployment option", "Advanced RBAC & audit controls", "Unlimited team seats", "24/7 dedicated support"] },
-              ].map((plan) => (
-                <div key={plan.name} className={cn("relative flex flex-col rounded-2xl p-8", plan.highlight ? "border border-[#2DD4BF]/30 bg-[#0D1525] ring-1 ring-[#2DD4BF]/10" : "border border-white/[0.08] bg-[#0D1525]")}>
-                  {plan.highlight && <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#2DD4BF] px-3 py-0.5 text-[11px] font-bold text-[#060A14]">MOST POPULAR</div>}
-                  <h3 className={cn("text-sm font-semibold uppercase tracking-wide", plan.highlight ? "text-[#2DD4BF]" : "text-[#475569]")}>{plan.name}</h3>
-                  <div className="mt-3 flex items-baseline gap-1"><span className="text-4xl font-bold text-white">{plan.price}</span><span className="text-sm text-[#475569]">{plan.period}</span></div>
-                  <p className="mt-2 text-sm text-[#475569]">{plan.desc}</p>
-                  <Link href={plan.href} className={cn("mt-5 flex h-10 w-full items-center justify-center rounded-lg text-sm font-semibold transition-colors", plan.highlight ? "bg-[#2DD4BF] text-[#060A14] hover:bg-[#5EEAD4]" : "border border-white/[0.08] text-white hover:bg-white/[0.06]")}>{plan.cta}</Link>
-                  <ul className="mt-7 space-y-2.5">
-                    {plan.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2.5 text-sm text-[#64748B]">
-                        <Check className={cn("mt-0.5 h-4 w-4 shrink-0", plan.highlight ? "text-[#2DD4BF]" : "text-[#34D399]")} />{f}
-                      </li>
+                { t: "Startups, 5–50 engineers", d: "Real cloud complexity, no dedicated FinOps or security hire." },
+                { t: "DevOps & platform teams", d: "One inventory across accounts, regions, providers and clusters." },
+                { t: "Agencies & consultancies", d: "Keep each client’s estate in its own tenant-isolated workspace." },
+              ].map((x) => (
+                <div key={x.t}>
+                  <dt className="text-base font-semibold">{x.t}</dt>
+                  <dd className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{x.d}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        {/* ───────── The questions ───────── */}
+        <section id="product" className={SECTION} aria-labelledby="questions">
+          <div className={WRAP}>
+            <SectionHeading id="questions" eyebrow="The Monday-morning questions" title="Three questions every cloud team can’t answer fast enough." />
+
+            <div className="mt-12 divide-y divide-border border-y border-border">
+              {[
+                {
+                  n: "01",
+                  q: "Why did the bill go up?",
+                  a: "Spend is stored by provider, service and account, so a jump is traced to where it came from — a new service, a spike, or a forgotten environment. Anomalies are flagged against a baseline, and idle or oversized resources come with a monthly price tag.",
+                  pts: ["Cost by provider & service, with trends", "Anomaly detection and budget alerts", "Idle, orphaned and right-size recommendations"],
+                },
+                {
+                  n: "02",
+                  q: "What is exposed to the internet?",
+                  a: "Panoptes re-scans your accounts on a schedule for publicly accessible storage and security rules that leave SSH, RDP or database ports open to the world. Each finding says what is wrong and how to fix it, and re-opens itself if the problem returns.",
+                  pts: ["Public buckets and open sensitive ports", "Ranked critical → low, with remediation steps", "Acknowledge, resolve, and keep an audit trail"],
+                },
+                {
+                  n: "03",
+                  q: "What changed outside Terraform?",
+                  a: "Upload a Terraform state file and Panoptes compares it with what is actually running: resources nobody declared, resources that vanished, and settings that were changed by hand in a console.",
+                  pts: ["Unmanaged, missing and changed resources", "Raw state encrypted at rest, never returned", "Export drift findings to Excel"],
+                },
+              ].map((r) => (
+                <article key={r.n} className="grid gap-5 py-10 lg:grid-cols-12 lg:gap-12">
+                  <div className="lg:col-span-5">
+                    <span className="font-mono text-sm text-primary">{r.n}</span>
+                    <h3 className="mt-1.5 text-2xl font-semibold leading-tight tracking-tight">{r.q}</h3>
+                  </div>
+                  <div className="lg:col-span-7">
+                    <p className="text-base leading-relaxed text-muted-foreground">{r.a}</p>
+                    <ul className="mt-5 grid gap-2.5">
+                      {r.pts.map((p) => (
+                        <li key={p} className="flex items-start gap-3 text-[15px]">
+                          <Check className="mt-1 h-4 w-4 shrink-0 text-primary" aria-hidden />{p}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Capabilities ───────── */}
+        <section className={cn(SECTION, "border-y border-border bg-muted/40")} aria-labelledby="capabilities">
+          <div className={WRAP}>
+            <SectionHeading
+              id="capabilities"
+              eyebrow="What’s inside"
+              title="Everything you need to run a cloud without guessing."
+              lead="One normalized data model underneath, so the same screen works for an EC2 instance, a Compute Engine VM and an Azure VM."
+            />
+
+            <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {[
+                {
+                  I: TrendingDown,
+                  t: "Find the waste before the invoice does.",
+                  d: "Idle VMs, orphaned volumes, oversized instances and untagged resources — each with the monthly saving attached, plus a forecast and an Excel report for whoever signs the bill.",
+                  tags: ["Idle", "Orphaned", "Right-size", "Forecast"],
+                },
+                {
+                  I: ShieldCheck,
+                  t: "Close the doors you left open.",
+                  d: "Public buckets and world-open SSH, RDP and database ports, found, ranked and tracked until resolved.",
+                  tags: ["Critical", "High", "Medium", "Low"],
+                },
+                {
+                  I: Boxes,
+                  t: "See your clusters without kubectl.",
+                  d: "Namespaces, deployments and pods across EKS, GKE and AKS — read pod logs right in the browser.",
+                  tags: ["EKS", "GKE", "AKS", "Self-managed"],
+                },
+                {
+                  I: GitCompareArrows,
+                  t: "Trust your Terraform again.",
+                  d: "Catch console edits and unmanaged resources before they become outages.",
+                  tags: ["Unmanaged", "Missing", "Changed"],
+                },
+                {
+                  I: Bot,
+                  t: "Ask, don’t dig.",
+                  d: "Plain-English questions answered from your own synced data, with the arithmetic shown — for example, “Which region costs the most?”",
+                  tags: ["Synced data only", "Shows its working"],
+                },
+                {
+                  I: Mail,
+                  t: "Gets the right people the news.",
+                  d: "Budget and security alerts go where your team already works, and reports go to whoever signs the bill.",
+                  tags: ["Slack", "Signed webhooks", "Email", "Excel"],
+                },
+              ].map(({ I, t, d, tags }) => (
+                <div key={t} className="flex flex-col rounded-lg border border-border bg-card p-6">
+                  <I className="h-5 w-5 text-primary" aria-hidden />
+                  <h3 className="mt-4 text-lg font-semibold leading-snug tracking-tight">{t}</h3>
+                  <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{d}</p>
+                  <ul className="mt-auto flex flex-wrap gap-1.5 pt-5">
+                    {tags.map((tag) => (
+                      <li key={tag} className="rounded border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">{tag}</li>
                     ))}
                   </ul>
                 </div>
@@ -338,65 +447,261 @@ export default function LandingPage({ isAuthenticated = false, userName }: Landi
           </div>
         </section>
 
-        <section id="faq" className="scroll-mt-20 py-20">
-          <div className="mx-auto max-w-3xl px-4 sm:px-6">
-            <h2 className="text-center text-3xl font-bold tracking-tight text-white">Frequently asked questions</h2>
-            <div className="mt-10 divide-y divide-white/[0.06]">
-              {FAQ.map((item, idx) => (
-                <div key={idx} className="py-5">
-                  <button type="button" onClick={() => setFaq(faq === idx ? null : idx)} className="flex w-full items-start justify-between gap-4 text-left">
-                    <span className="text-base font-medium text-white">{item.q}</span>
-                    <ChevronDown className={cn("mt-0.5 h-5 w-5 shrink-0 text-[#475569] transition-transform duration-200", faq === idx && "rotate-180 text-[#2DD4BF]")} />
-                  </button>
-                  {faq === idx && <p className="mt-3 text-sm leading-relaxed text-[#64748B]">{item.a}</p>}
+        {/* ───────── Connect ───────── */}
+        <section className={SECTION} aria-labelledby="connect">
+          <div className={cn(WRAP, "grid gap-12 lg:grid-cols-12")}>
+            <div className="lg:col-span-6">
+              <Eyebrow>How it connects</Eyebrow>
+              <h2 id="connect" className="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Connect in minutes. No agents, no installs.</h2>
+              <ol className="mt-10 space-y-8">
+                {[
+                  { t: "Create a read-only credential", d: "A dedicated IAM user, service account or app registration — scoped to look, not touch." },
+                  { t: "Paste it into Panoptes", d: "It is tested live, then encrypted with AES-256-GCM before it is stored." },
+                  { t: "Watch your estate appear", d: "Resources, storage, spend and findings are synced into one normalized view, and refreshed on a schedule." },
+                ].map((s, i) => (
+                  <li key={s.t} className="flex gap-4">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted font-mono text-sm font-semibold">{i + 1}</span>
+                    <div>
+                      <h3 className="text-base font-semibold">{s.t}</h3>
+                      <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">{s.d}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="lg:col-span-6">
+              <div className="overflow-hidden rounded-lg border border-border bg-card">
+                <div className="border-b border-border px-5 py-3 text-xs font-medium text-muted-foreground">Permissions Panoptes asks for</div>
+                {([
+                  { p: "aws" as const, n: "AWS", r: ["EC2ReadOnlyAccess", "AmazonS3ReadOnlyAccess", "Cost Explorer (read)"] },
+                  { p: "gcp" as const, n: "Google Cloud", r: ["Compute Viewer", "Storage Viewer", "Billing Viewer"] },
+                  { p: "azure" as const, n: "Azure", r: ["Reader on the subscription"] },
+                ]).map((x) => (
+                  <div key={x.n} className="flex flex-col gap-3 border-b border-border px-5 py-4 last:border-b-0 sm:flex-row sm:items-start sm:gap-6">
+                    <div className="flex w-36 shrink-0 items-center gap-2.5 text-sm font-semibold"><ProviderIcon provider={x.p} size={18} />{x.n}</div>
+                    <div className="flex flex-wrap gap-2">
+                      {x.r.map((role) => <span key={role} className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs">{role}</span>)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                That is the whole list to get started. Write actions like starting or stopping a VM are optional, role-gated and audit-logged — never required for visibility.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Security ───────── */}
+        <section id="security" className={cn(SECTION, "border-y border-border bg-muted/40")} aria-labelledby="security-h">
+          <div className={WRAP}>
+            <SectionHeading id="security-h" eyebrow="Security, in plain terms" title="You are handing us cloud keys. Here is exactly what happens to them." />
+
+            <ol className="mt-10 grid gap-3 md:grid-cols-4" aria-label="How your data flows">
+              {[
+                { t: "Your cloud", d: "Read-only role", I: Eye },
+                { t: "Encrypted vault", d: "AES-256-GCM at rest", I: Lock },
+                { t: "Synced snapshot", d: "Normalized, tenant-isolated", I: ScrollText },
+                { t: "Console & Copilot", d: "Never sees credentials", I: Bot },
+              ].map(({ t, d, I }, i) => (
+                <li key={t} className="relative rounded-lg border border-border bg-card p-5">
+                  <span className="font-mono text-xs text-muted-foreground">0{i + 1}</span>
+                  <I className="mt-3 h-5 w-5 text-primary" aria-hidden />
+                  <div className="mt-3 text-base font-semibold">{t}</div>
+                  <div className="mt-1 text-sm text-muted-foreground">{d}</div>
+                  {i < 3 && <ArrowRight className="absolute -right-3.5 top-1/2 z-10 hidden h-5 w-5 -translate-y-1/2 rounded-full bg-muted text-muted-foreground md:block" aria-hidden />}
+                </li>
+              ))}
+            </ol>
+
+            <div className="mt-12 grid gap-x-12 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
+              {[
+                { I: KeyRound, t: "Two-factor authentication", d: "TOTP 2FA for accounts, and as an extra gate on risky operations." },
+                { I: Users, t: "Role-based access", d: "Owner, admin, member and viewer roles; viewers are read-only for everything that mutates." },
+                { I: ScrollText, t: "Audit log", d: "Sensitive actions are recorded — who, what and when — and exportable." },
+                { I: ShieldCheck, t: "Brute-force protection", d: "Login rate limiting and account lockout, same-origin checks on every mutating route." },
+                { I: Lock, t: "Tenant isolation", d: "Every query is scoped to your organization; isolation is covered by automated tests." },
+                { I: Webhook, t: "Signed webhooks", d: "Outbound webhooks carry an HMAC signature so receivers can verify them." },
+              ].map(({ I, t, d }) => (
+                <div key={t} className="flex gap-4">
+                  <I className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
+                  <div>
+                    <h3 className="text-base font-semibold">{t}</h3>
+                    <p className="mt-1 text-[15px] leading-relaxed text-muted-foreground">{d}</p>
+                  </div>
                 </div>
+              ))}
+            </div>
+
+            <div className="mt-12 rounded-lg border border-warning-border bg-warning-muted p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-warning">What we do not claim</h3>
+              <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-foreground/80">
+                Panoptes is in beta. It is not a compliance certification, a full CSPM or a SIEM, and we have not published third-party audit reports yet. Its security checks cover selected storage and network exposures — useful, but not every risk in your cloud.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── Pricing ───────── */}
+        <section id="pricing" className={SECTION} aria-labelledby="pricing-h">
+          <div className={WRAP}>
+            <SectionHeading id="pricing-h" eyebrow="Pricing" title="Free shows you what you have. Pro tells you what to fix." />
+
+            <div className="mt-10 grid items-stretch gap-4 lg:grid-cols-3">
+              {plans.map((p) => (
+                <div
+                  key={p.name}
+                  className={cn(
+                    "flex flex-col rounded-lg border bg-card p-6 sm:p-8",
+                    p.featured ? "border-primary ring-1 ring-primary" : "border-border",
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-semibold">{p.name}</h3>
+                    {p.featured && <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">Most teams pick this</span>}
+                  </div>
+                  <div className="mt-4 flex items-baseline gap-2">
+                    <span className="text-4xl font-semibold tracking-tight">{p.price}</span>
+                    {p.period && <span className="text-sm text-muted-foreground">{p.period}</span>}
+                  </div>
+                  <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{p.blurb}</p>
+                  <ul className="mt-6 space-y-2.5">
+                    {p.points.map((pt) => (
+                      <li key={pt} className="flex items-start gap-3 text-[15px]">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />{pt}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-auto pt-8">
+                    <Link
+                      href={p.href}
+                      className={cn(buttonVariants({ variant: p.featured ? "default" : "outline", size: "lg" }), "w-full")}
+                    >
+                      {p.cta}
+                    </Link>
+                    {p.featured && !isAuthenticated && (
+                      <p className="mt-3 text-center text-sm text-muted-foreground">No credit card. Moves to Free if you don’t subscribe.</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* comparison */}
+            <div className="mt-16">
+              <h3 className="text-2xl font-semibold tracking-tight">What each plan unlocks</h3>
+              <div className="relative mt-5 overflow-x-auto rounded-lg border border-border bg-card">
+                <table className="w-full min-w-[640px] border-collapse text-left text-[15px]">
+                  <caption className="sr-only">Plan comparison</caption>
+                  <thead>
+                    <tr className="border-b border-border text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <th scope="col" className="sticky left-0 bg-card px-5 py-3.5">Feature</th>
+                      <th scope="col" className="px-5 py-3.5">Free</th>
+                      <th scope="col" className="bg-primary/5 px-5 py-3.5 text-primary">Pro</th>
+                      <th scope="col" className="px-5 py-3.5">Enterprise</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE.map((r) => (
+                      <tr key={r.row} className="border-b border-border last:border-b-0">
+                        <th scope="row" className="sticky left-0 min-w-[11rem] bg-card px-5 py-3 font-medium">{r.row}</th>
+                        {([r.free, r.pro, r.ent] as Cell[]).map((c, i) => (
+                          <td key={i} className={cn("px-5 py-3", i === 1 && "bg-primary/5")}>
+                            {c === true ? <><Check className="h-4 w-4 text-success" aria-hidden /><span className="sr-only">Included</span></>
+                              : c === false ? <><Minus className="h-4 w-4 text-muted-foreground" aria-hidden /><span className="sr-only">Not included</span></>
+                              : <span className={cn(c === "In development" && "text-muted-foreground")}>{c}</span>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-3 text-sm text-muted-foreground">Billing is handled in the console. Prices in USD. Limits shown here come from the same plan configuration the console enforces.</p>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────── FAQ ───────── */}
+        <section id="faq" className={cn(SECTION, "border-t border-border bg-muted/40")} aria-labelledby="faq-h">
+          <div className={cn(WRAP, "grid gap-10 lg:grid-cols-12")}>
+            <div className="lg:col-span-4">
+              <Eyebrow>Before you sign up</Eyebrow>
+              <h2 id="faq-h" className="mt-3 text-balance text-3xl font-semibold tracking-tight">The questions security teams ask first.</h2>
+              <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
+                Something missing? Email <a className="font-medium text-primary underline-offset-4 hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> — a person answers.
+              </p>
+            </div>
+            <div className="lg:col-span-8">
+              {FAQ.map((item) => (
+                <details key={item.q} className="group border-b border-border first:border-t">
+                  <summary className="flex cursor-pointer list-none items-start justify-between gap-6 py-5 text-left text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                    {item.q}
+                    <ChevronDown className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+                  </summary>
+                  <p className="max-w-3xl pb-5 text-[15px] leading-relaxed text-muted-foreground">{item.a}</p>
+                </details>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="border-t border-white/[0.06] bg-[#0A1020] py-20">
-          <div className="mx-auto max-w-2xl px-4 text-center">
-            <h2 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">Ready to unify your cloud?</h2>
-            <p className="mx-auto mt-4 max-w-lg text-base text-[#475569]">Start free in 5 minutes. No agents, no write access, no credit card needed.</p>
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Link href="/register" className="inline-flex h-12 items-center gap-2 rounded-lg bg-[#2DD4BF] px-7 text-base font-semibold text-[#060A14] hover:bg-[#5EEAD4]">Get started for free <ArrowRight className="h-4 w-4" /></Link>
-              <Link href="/docs" className="inline-flex h-12 items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.04] px-6 text-base font-medium text-white hover:bg-white/[0.08]">Read the docs</Link>
+        {/* ───────── Final CTA ───────── */}
+        <section className="py-16 sm:py-20" aria-labelledby="final-cta">
+          <div className={WRAP}>
+            <div className="flex flex-col gap-8 rounded-lg border border-border bg-card p-8 sm:p-10 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-2xl">
+                <h2 id="final-cta" className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">See your whole cloud today, not after the next invoice.</h2>
+                <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+                  Connect one account with read-only keys and your inventory is on screen in minutes. It is free, and you can leave whenever you like.
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-col gap-3 sm:flex-row lg:flex-col lg:items-stretch">
+                <CtaLink href={isAuthenticated ? "/" : "/register"}>{isAuthenticated ? "Open your console" : "Create a free account"}</CtaLink>
+                <Link href="/docs" className={buttonVariants({ variant: "outline", size: "lg" })}>Read the docs first</Link>
+              </div>
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-white/[0.06] bg-[#060A14] py-12">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 gap-8 md:grid-cols-5">
-            <div className="col-span-2">
-              <Link href="/" className="flex items-center gap-2">
-                <Logo className="w-7 h-7 rounded-md" />
-                <span className="text-sm font-semibold text-white">Panoptes</span>
+      {/* ───────── Footer ───────── */}
+      <footer className="border-t border-border bg-background pb-10 pt-12">
+        <div className={WRAP}>
+          <div className="grid gap-10 md:grid-cols-12">
+            <div className="md:col-span-5">
+              <Link href="/" className="flex items-center gap-2.5" aria-label="Panoptes home">
+                <Logo className="h-8 w-8" />
+                <span className="text-[17px] font-semibold tracking-tight">Panoptes</span>
               </Link>
-              <p className="mt-3 max-w-xs text-xs leading-relaxed text-[#334155]">Unified multi-cloud control plane for AWS, GCP, Azure, and Kubernetes.</p>
-              <div className="mt-3 flex items-center gap-1.5 text-[11px] text-[#34D399]"><span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />All systems operational</div>
+              <p className="mt-4 max-w-sm text-[15px] leading-relaxed text-muted-foreground">One calm view of your AWS, Azure, Google Cloud and Kubernetes — spend, exposure and drift.</p>
+              <Link href="/status" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+                <ScrollText className="h-4 w-4" aria-hidden /> System status
+              </Link>
             </div>
-            {[
-              { title: "Product", links: [{ l: "Inventory", h: "#features" }, { l: "FinOps Optimization", h: "#features" }, { l: "IaC Drift", h: "#features" }, { l: "Security Scans", h: "#features" }, { l: "Kubernetes", h: "#features" }, { l: "AI Copilot", h: "#features" }] },
-              { title: "Developers", links: [{ l: "Documentation", h: "/docs" }, { l: "API Reference", h: "/docs" }, { l: "Quick Start", h: "/docs" }, { l: "Changelog", h: "#" }] },
-              { title: "Company", links: [{ l: "Sign in", h: "/login" }, { l: "Create account", h: "/register" }, { l: "Pricing", h: "#pricing" }, { l: "Support", h: "mailto:panoptes.cloud@gmail.com" }] },
-            ].map((col) => (
-              <div key={col.title}>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">{col.title}</h4>
-                <ul className="mt-4 space-y-2.5">
-                  {col.links.map((lk) => <li key={lk.l}><Link href={lk.h} className="text-xs text-[#334155] hover:text-white">{lk.l}</Link></li>)}
-                </ul>
-              </div>
-            ))}
+            <nav aria-label="Footer" className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:col-span-7">
+              {[
+                { title: "Product", links: [{ l: "Overview", h: "#product" }, { l: "Security", h: "#security" }, { l: "Pricing", h: "#pricing" }, { l: "FAQ", h: "#faq" }] },
+                { title: "Developers", links: [{ l: "Documentation", h: "/docs" }, { l: "System status", h: "/status" }] },
+                { title: "Company", links: [{ l: "Sign in", h: "/login" }, { l: "Create account", h: "/register" }, { l: "Contact", h: `mailto:${SUPPORT_EMAIL}` }] },
+              ].map((col) => (
+                <div key={col.title}>
+                  <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{col.title}</h2>
+                  <ul className="mt-4 space-y-2.5">
+                    {col.links.map((lk) => (
+                      <li key={lk.l}><Link href={lk.h} className="text-[15px] text-foreground/90 hover:text-primary">{lk.l}</Link></li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </nav>
           </div>
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.04] pt-6 text-[11px] text-[#334155]">
-            <span>&copy; {new Date().getFullYear()} Panoptes Inc. All rights reserved.</span>
-            <div className="flex gap-5">
-              <Link href="/privacy" className="hover:text-white">Privacy Policy</Link>
-              <Link href="/terms" className="hover:text-white">Terms of Service</Link>
-              <Link href="/status" className="hover:text-white">System Status</Link>
+          <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 text-sm text-muted-foreground">
+            <span>&copy; {new Date().getFullYear()} Panoptes. All rights reserved.</span>
+            <div className="flex gap-6">
+              <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
+              <Link href="/terms" className="hover:text-foreground">Terms</Link>
             </div>
           </div>
         </div>

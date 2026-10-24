@@ -13,6 +13,7 @@
  *   - Audit log on every transition
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -54,6 +55,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "approval_workflows");
+    if (gated) return gated;
     requireWriteAccess(session, "PATCH");
 
     let body: unknown;

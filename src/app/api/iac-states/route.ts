@@ -15,6 +15,7 @@
  *        audit `iac_state_uploaded`.
  */
 
+import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import mongoose from "mongoose";
@@ -53,6 +54,8 @@ const MAX_FINDINGS_RETURNED = 500;
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "iac_drift");
+    if (gated) return gated;
     await connectDB();
 
     // Ownership root: states are only visible through the user's accounts
@@ -148,6 +151,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "iac_drift");
+    if (gated) return gated;
     requireWriteAccess(session, "POST");
 
     // 5 uploads per user per minute (S0 §4 tfstate budget).

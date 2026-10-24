@@ -18,6 +18,7 @@ import Organization from "@/models/Organization";
 import Invitation from "@/models/Invitation";
 import { sendNotificationEmail } from "@/lib/notify/email";
 import { welcomeEmail } from "@/lib/notify/emailTemplates";
+import { startTrial } from "@/lib/billing/subscriptionService";
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
@@ -230,6 +231,15 @@ export async function POST(req: NextRequest) {
       organizationId: String(org._id),
       via: "new_organization",
     });
+
+    // Every new organization gets ONE 14-day Pro trial, no card required.
+    // Failing to create it must never fail the registration — the org simply
+    // starts on Free and the owner can still subscribe.
+    try {
+      await startTrial(String(org._id));
+    } catch (trialErr) {
+      console.error("[register] could not start trial (ignored):", trialErr);
+    }
 
     // Best-effort welcome email
     try {
