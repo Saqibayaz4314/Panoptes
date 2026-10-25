@@ -25,6 +25,7 @@ import { logAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rateLimit";
 import { crossOriginGuard, readJsonBody } from "@/lib/http";
 import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
+import { requireFeature } from "@/lib/billing/gate";
 import { getK8sProvider } from "@/lib/k8s/provider";
 import K8sCluster from "@/models/K8sCluster";
 
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     // 2FA gate — scaling a deployment affects production workloads.
     const twoFactorBlock = await requireTwoFactorForDestructive(

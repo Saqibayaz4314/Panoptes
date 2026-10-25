@@ -21,7 +21,11 @@ import { syncRateLimit } from "@/lib/rateLimit";
 import { crossOriginGuard } from "@/lib/http";
 import { redact } from "@/lib/redact";
 import { syncAccount } from "@/lib/sync/engine";
+import { checkUsageLimit } from "@/lib/billing/entitlements";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
+import { getOrgAccountIds } from "@/lib/orgCache";
 import CloudAccount from "@/models/CloudAccount";
+import Resource from "@/models/Resource";
 
 interface RouteContext {
   params: { id: string };
@@ -49,6 +53,21 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const doc = await CloudAccount.findOne({ _id: id, organizationId: session.organizationId });
     if (!doc) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 });
+    }
+
+    // Plan limit check — sync ingests resources, so enforce maxResources
+    // before hitting the provider (free plans stop at 100 tracked resources).
+    const [entitlement, accountIds] = await Promise.all([
+      getOrgEntitlement(session.organizationId),
+      getOrgAccountIds(session.organizationId),
+    ]);
+    const currentResourceCount = await Resource.countDocuments({ cloudAccountId: { $in: accountIds } });
+    const limitCheck = checkUsageLimit(entitlement.effectiveTier, "maxResources", currentResourceCount);
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { error: limitCheck.reason, code: "plan_limit", upgradeToTier: limitCheck.upgradeToTier, requiredPlan: "pro" },
+        { status: limitCheck.status }
+      );
     }
 
     const limit = syncRateLimit(String(doc._id));

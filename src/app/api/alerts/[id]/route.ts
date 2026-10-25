@@ -21,6 +21,7 @@ import {
 } from "@/lib/http";
 import Alert from "@/models/Alert";
 import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
+import { requireFeature } from "@/lib/billing/gate";
 import { serializeAlert } from "../_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +69,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "PATCH");
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
@@ -150,6 +153,8 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "DELETE");
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
 
     await connectDB();
     const doc = await findOwnedAlert(context.params.id, session.organizationId);

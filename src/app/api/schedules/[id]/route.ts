@@ -26,6 +26,7 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import VmSchedule from "@/models/VmSchedule";
+import { requireFeature } from "@/lib/billing/gate";
 import { serializeSchedule } from "../_lib/serializers";
 
 const RESOURCE_PROJECTION = "name provider status externalId type";
@@ -74,6 +75,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "PATCH");
+    const gated = await requireFeature(session, "scheduled_reports");
+    if (gated) return gated;
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;
@@ -163,6 +166,8 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "DELETE");
+    const gated = await requireFeature(session, "scheduled_reports");
+    if (gated) return gated;
 
     await connectDB();
     const doc = await findOwnedSchedule(context.params.id, session.organizationId);

@@ -5,7 +5,7 @@ import { Client } from "../dist/client.js";
 import { DEFAULT_SERVER_URL, resolveServer, serverUrl } from "../dist/config.js";
 
 test("fresh installs resolve the hosted server without a URL prompt, preserving overrides", () => {
-  assert.equal(resolveServer(undefined, "", undefined), "https://app.panoptes.software");
+  assert.equal(resolveServer(undefined, "", undefined), "https://www.panoptes.software");
   assert.equal(resolveServer(undefined, undefined, "https://profile.example"), "https://profile.example");
   assert.equal(resolveServer(undefined, "https://environment.example", "https://profile.example"), "https://environment.example");
   assert.equal(resolveServer("http://localhost:3000", "https://environment.example", DEFAULT_SERVER_URL), "http://localhost:3000");

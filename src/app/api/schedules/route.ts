@@ -28,6 +28,7 @@ import {
 import CloudAccount from "@/models/CloudAccount";
 import Resource from "@/models/Resource";
 import VmSchedule from "@/models/VmSchedule";
+import { requireFeature } from "@/lib/billing/gate";
 import { serializeSchedule } from "./_lib/serializers";
 
 const RESOURCE_PROJECTION = "name provider status externalId type";
@@ -39,6 +40,8 @@ const RESOURCE_PROJECTION = "name provider status externalId type";
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "scheduled_reports");
+    if (gated) return gated;
     await connectDB();
 
     const schedules = await VmSchedule.find({ organizationId: session.organizationId })
@@ -81,6 +84,8 @@ export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
+    const gated = await requireFeature(session, "scheduled_reports");
+    if (gated) return gated;
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;

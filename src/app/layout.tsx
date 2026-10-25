@@ -38,7 +38,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Panoptes — Multi-Cloud Management Console",
     description: "Manage AWS, GCP and Azure from one calm dashboard.",
-    url: "https://app.panoptes.software",
+    url: "https://www.panoptes.software",
     siteName: "Panoptes",
     images: [
       {
@@ -86,7 +86,7 @@ export default function RootLayout({
               "name": "Panoptes",
               "applicationCategory": "BusinessApplication",
               "operatingSystem": "Web",
-              "url": "https://app.panoptes.software",
+              "url": "https://www.panoptes.software",
               "description": "Multi-Cloud Management Console for AWS, GCP, and Azure. Unifies FinOps, Security Scanning, and Kubernetes.",
               "offers": {
                 "@type": "Offer",

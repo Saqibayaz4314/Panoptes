@@ -1,5 +1,6 @@
 import { createInterface, emitKeypressEvents } from "node:readline";
 import { CliError } from "./config.js";
+import { keyText } from "./output.js";
 
 export async function prompt(label: string, hidden = false): Promise<string> {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new CliError("This command needs an interactive terminal. Run it directly in your terminal.", 6);
@@ -7,10 +8,10 @@ export async function prompt(label: string, hidden = false): Promise<string> {
     const reader = createInterface({ input: process.stdin, output: process.stderr });
     return new Promise((resolve, reject) => {
       reader.once("SIGINT", () => { reader.close(); reject(new CliError("Cancelled.", 130)); });
-      reader.question(`${label}: `, answer => { reader.close(); resolve(answer.trim()); });
+      reader.question(`${keyText(label)}: `, answer => { reader.close(); resolve(answer.trim()); });
     });
   }
-  process.stderr.write(`${label}: `);
+  process.stderr.write(`${keyText(label)}: `);
   emitKeypressEvents(process.stdin);
   const wasRaw = process.stdin.isRaw;
   process.stdin.setRawMode(true);

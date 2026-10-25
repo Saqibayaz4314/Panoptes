@@ -19,6 +19,24 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 | 11 | Billing & Commercial Readiness | ✅ Complete |
 | 12 | Production Readiness | ✅ Complete |
 
+## [Unreleased] — CLI release readiness
+
+### Added
+- Soft pastel color scheme across CLI output: table headers and keys tinted blue, status/severity values shaded by state (healthy green, degraded amber, critical coral), colored login/logout notes and help headings. Auto-disabled for pipes, `--json`, `--no-color` and `NO_COLOR`; server data is sanitized before coloring so remote strings can never inject escape sequences.
+- New-user onboarding: `pnpt register` prints browser signup guidance with the server's `/register` URL (JSON mode returns a message) and `pnpt login` hints at the signup page when prompting for an email. Failed logins now point to the register page.
+- Sign-in state handling: `pnpt login` detects a saved session and exits with "Already signed in as …" instead of re-prompting; the session stores the account email. `pnpt logout` without a saved session exits cleanly with a notice.
+- Registration email guard: new-organization signups are rejected when the domain is a known disposable/placeholder provider or has no MX records (cannot receive mail). Transient DNS failures fail open so real users are never blocked. Invitation signups are unaffected (receiving the invite is already inbox proof).
+
+### Fixed
+- CLI default server URL corrected from `https://app.panoptes.software` (DNS-unresolvable) to `https://www.panoptes.software` — the live Vercel production origin, verified against `/api/health` and `/api/auth/csrf`.
+- Web metadata (OpenGraph + JSON-LD) corrected to the same `www` origin.
+- CLI `package.json` release metadata added (repository, homepage, bugs, keywords) for npm publishing.
+
+### Released
+- `panoptes-cli@0.1.0` published to the npm registry (2026-10-25): `npm install -g panoptes-cli`. Verified against live production — `pnpt status` returns healthy (exit 0).
+- `panoptes-cli@0.1.1` (2026-10-25): new-user onboarding (register guidance, login signup hint, register link on failed login), already-signed-in detection for login, clean no-session logout, README quick-start now uses the production URL (no more `localhost` examples). CLI tests 12/12.
+- `panoptes-cli@0.1.2` (2026-10-25): removed the private GitHub repository/bugs links from npm package metadata so the npm page no longer reveals the repo name or owner.
+
 ## [Unreleased] — UI redesign ("Operations Atlas")
 
 ### Added

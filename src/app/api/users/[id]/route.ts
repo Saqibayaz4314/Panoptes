@@ -28,6 +28,7 @@ import {
   readJsonBody,
   toHttpErrorResponse,
 } from "@/lib/http";
+import { requireFeature } from "@/lib/billing/gate";
 import User from "@/models/User";
 
 interface RouteContext {
@@ -49,6 +50,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
     requireManageMembers(session);
+    const gated = await requireFeature(session, "team_collaboration");
+    if (gated) return gated;
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;

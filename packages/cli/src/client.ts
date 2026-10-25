@@ -21,10 +21,10 @@ export class Client {
     this.authenticated = true;
   }
 
-  async save(): Promise<void> {
+  async save(email?: string): Promise<void> {
     const cookies = Object.fromEntries(Object.entries(this.cookies).filter(([name]) => /^(?:__Secure-)?next-auth\.session-token(?:\.\d+)?$/.test(name)));
     if (Object.keys(cookies).length === 0) throw new CliError("Login did not produce a session. Check your server configuration.", 3);
-    await storeSession({ server: this.server, expires: this.expires, cookies });
+    await storeSession({ server: this.server, expires: this.expires, cookies, email });
   }
 
   async request(path: string, options: { method?: string; body?: unknown; form?: URLSearchParams; otp?: string; download?: boolean; allowError?: boolean } = {}): Promise<{ response: Response; data: any }> {
@@ -78,12 +78,12 @@ export class Client {
       form: new URLSearchParams({ csrfToken: csrf.data.csrfToken, email, password, json: "true", callbackUrl: this.server }),
       allowError: true,
     });
-    if (!result.response.ok || (typeof result.data.url === "string" && new URL(result.data.url, this.server).searchParams.has("error"))) throw new CliError("Login failed. Check email/password, or wait if the account is locked. Google-only accounts require a password-enabled account.", 3);
+    if (!result.response.ok || (typeof result.data.url === "string" && new URL(result.data.url, this.server).searchParams.has("error"))) throw new CliError(`Login failed. Check email/password, or wait if the account is locked. Google-only accounts need a password-enabled account. No account? Register at ${this.server}/register.`, 3);
     const { data } = await this.request("/auth/session");
     if (!data.user?.userId || !data.user?.organizationId || !Number.isFinite(Date.parse(data.expires))) throw new CliError("Login did not return an organization session.", 3);
     this.expires = data.expires;
     this.authenticated = true;
-    await this.save();
+    await this.save(typeof data.user?.email === "string" ? data.user.email : undefined);
     return { user: data.user, expires: data.expires };
   }
 

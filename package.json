@@ -16,6 +16,7 @@
     "migrate-resource-indexes": "tsx scripts/migrate-resource-indexes.ts",
     "migrate-add-organizations": "tsx scripts/migrate-add-organizations.ts",
     "migrate-grant-trials": "tsx scripts/migrate-grant-trials.ts",
+    "grant-demo-pro": "tsx scripts/grant-demo-pro.ts",
     "rotate-key": "tsx scripts/rotate-encryption-key.ts",
     "test": "vitest run"
   },

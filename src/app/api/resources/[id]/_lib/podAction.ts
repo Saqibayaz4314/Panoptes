@@ -28,6 +28,7 @@ import {
 } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { crossOriginGuard } from "@/lib/http";
+import { requireFeature } from "@/lib/billing/gate";
 import { podActionRateLimit } from "@/lib/rateLimit";
 import { redact } from "@/lib/redact";
 import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
@@ -133,6 +134,8 @@ export async function handlePodRestart(
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     // S1: pod restart is destructive — a valid TOTP code is required when
     // the acting user has 2FA enabled (pass-through when disabled). The
@@ -228,6 +231,8 @@ export async function handlePodLogs(
     const session = await requireSession();
     // Read-only action — viewers may view logs (RBAC stays read-only).
     requireWriteAccess(session, "GET");
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     const limit = podActionRateLimit(session.userId);
     if (limit.limited) return rateLimitResponse();

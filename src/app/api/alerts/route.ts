@@ -21,6 +21,7 @@ import {
 } from "@/lib/http";
 import Alert from "@/models/Alert";
 import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
+import { requireFeature } from "@/lib/billing/gate";
 import { serializeAlert } from "./_lib/serializer";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
     await connectDB();
 
     const alerts = await Alert.find({ organizationId: session.organizationId })
@@ -65,6 +68,8 @@ export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
     requireWriteAccess(session, "POST");
+    const gated = await requireFeature(session, "cost_analytics");
+    if (gated) return gated;
 
     // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let body: unknown;

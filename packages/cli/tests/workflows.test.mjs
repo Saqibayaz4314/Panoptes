@@ -79,6 +79,11 @@ test("email/password login, persisted session, provider commands, writes, 2FA, e
     const login = await run(["login", "--server", address, "--non-interactive", "--json"], directory, env);
     assert.equal(login.code, 0, login.stderr);
     assert.equal(JSON.parse(login.stdout).user.organizationId, "org-1");
+    const beforeRelogin = requests.length;
+    const relogin = await run(["login", "--server", address, "--non-interactive", "--json"], directory, env);
+    assert.equal(relogin.code, 0, relogin.stderr);
+    assert.match(JSON.parse(relogin.stdout).message, /Already signed in as dev@example\.com/);
+    assert.equal(requests.length, beforeRelogin, "re-login must not touch the server");
     const sessionFiles = await readdir(join(directory, "sessions"));
     const stored = await readFile(join(directory, "sessions", sessionFiles[0]), "utf8");
     assert.equal(stored.includes("test-password"), false);
@@ -115,11 +120,31 @@ test("email/password login, persisted session, provider commands, writes, 2FA, e
     denied = 0;
     const logout = await run(["logout", "--json"], directory);
     assert.equal(logout.code, 0, logout.stderr);
+    const relogout = await run(["logout", "--json"], directory);
+    assert.equal(relogout.code, 0, relogout.stderr);
+    assert.match(JSON.parse(relogout.stdout).message, /No saved session/);
     assert.equal((await run(["whoami"], directory)).code, 3);
     assert.equal(login.stdout.includes("test-password"), false);
     assert.equal(login.stderr.includes("test-password"), false);
   } finally {
     await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("register prints browser signup guidance without touching the network", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "panoptes-register-"));
+  try {
+    const plain = await run(["register"], directory);
+    assert.equal(plain.code, 0, plain.stderr);
+    assert.match(plain.stdout, /https:\/\/www\.panoptes\.software\/register/);
+    assert.match(plain.stdout, /pnpt login/);
+    const json = await run(["register", "--server", "http://localhost:3000", "--json"], directory);
+    assert.equal(json.code, 0, json.stderr);
+    assert.match(JSON.parse(json.stdout).message, /http:\/\/localhost:3000\/register/);
+    const extra = await run(["register", "extra"], directory);
+    assert.equal(extra.code, 2, extra.stderr);
+  } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });

@@ -19,6 +19,7 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
+import { requireFeature } from "@/lib/billing/gate";
 import { rateLimit } from "@/lib/rateLimit";
 import { readJsonBody } from "@/lib/http";
 import { getK8sProvider } from "@/lib/k8s/provider";
@@ -40,6 +41,8 @@ const deleteBodySchema = z.object({
 export async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const session = await requireSession();
+    const gated = await requireFeature(session, "kubernetes");
+    if (gated) return gated;
 
     // Admin-only action
     if (session.role !== "admin") {

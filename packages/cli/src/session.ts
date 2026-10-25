@@ -8,6 +8,7 @@ export interface StoredSession {
   server: string;
   expires: string;
   cookies: Record<string, string>;
+  email?: string;
 }
 
 function sessionPath(server: string): string {
@@ -41,6 +42,7 @@ export async function loadSession(server: string): Promise<StoredSession | undef
     const session: StoredSession = envelope.format === "dpapi" ? JSON.parse(await windowsProtect(envelope.data, true)) : envelope.data;
     if (process.platform === "win32" && envelope.format !== "dpapi") throw new Error();
     if (!session || session.server !== server || !Number.isFinite(Date.parse(session.expires)) || Date.parse(session.expires) <= Date.now()) return undefined;
+    if (session.email !== undefined && (typeof session.email !== "string" || session.email.length > 254)) throw new Error();
     if (!session.cookies || typeof session.cookies !== "object" || Array.isArray(session.cookies)) throw new Error();
     for (const [name, value] of Object.entries(session.cookies)) {
       if (!/^(?:__Secure-)?next-auth\.session-token(?:\.\d+)?$/.test(name) || typeof value !== "string" || !/^[A-Za-z0-9._~-]+$/.test(value)) throw new Error();

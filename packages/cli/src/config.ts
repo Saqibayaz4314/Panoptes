@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
-export const DEFAULT_SERVER_URL = "https://app.panoptes.software";
+export const DEFAULT_SERVER_URL = "https://www.panoptes.software";
 
 export function resolveServer(explicit: unknown, environment: string | undefined, profile: string | undefined): string {
   return serverUrl(String(explicit || environment || profile || DEFAULT_SERVER_URL));

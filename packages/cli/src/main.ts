@@ -6,8 +6,9 @@ import { Client } from "./client.js";
 import { COMMANDS, GLOBAL_OPTIONS, normalizeWords, type Command, type Field } from "./commands.js";
 import { CliError, profileName, readConfig, resolveServer, saveConfig, serverUrl } from "./config.js";
 import { helpText } from "./help.js";
-import { clean, print, progress } from "./output.js";
+import { clean, dim, heading, keyText, note, print, progress, setColors } from "./output.js";
 import { confirm, prompt } from "./prompt.js";
+import { loadSession } from "./session.js";
 
 type Values = Record<string, string | boolean | undefined>;
 const stringOptions = new Set(["server", "profile", "output", "timeout", "file", "email", ...COMMANDS.flatMap(command => Object.keys({ ...command.query, ...command.body }))]);
@@ -97,6 +98,7 @@ export async function main(): Promise<void> {
   }
   const json = Boolean(values.json || values.output === "json");
   if (values.output && !["json", "text"].includes(String(values.output))) throw new CliError("--output must be text or json.");
+  setColors(!json && process.stdout.isTTY && !values["no-color"] && !process.env.NO_COLOR);
   if (values.version) {
     const metadata = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
     print(json ? { version: metadata.version } : metadata.version, json);
@@ -112,7 +114,7 @@ export async function main(): Promise<void> {
   }
   const noninteractive = Boolean(values["non-interactive"]);
   const command = COMMANDS.find(candidate => candidate.name.split(" ").every((part, index) => part === words[index]));
-  const local = ["profile", "login", "logout"].includes(words[0]);
+  const local = ["profile", "register", "login", "logout"].includes(words[0]);
   if (!local && !command) {
     const help = helpText(words, normalized.provider);
     if (json) print({ help }, true); else process.stdout.write(help);
@@ -151,9 +153,16 @@ export async function main(): Promise<void> {
   const client = new Client(server, timeout);
   if (words[0] === "login") {
     if (words.length !== 1) throw new CliError("Use pnpt login [--server URL].");
+    const existing = await loadSession(server).catch(() => undefined);
+    if (existing) {
+      if (json) print({ message: `Already signed in${existing.email ? ` as ${existing.email}` : ""}. Run pnpt logout first to switch accounts.` }, true);
+      else note("success", `Already signed in${existing.email ? ` as ${existing.email}` : ""}. Run pnpt whoami to confirm; pnpt logout first to switch accounts.`);
+      return;
+    }
     let email = String(values.email || process.env.PANOPTES_EMAIL || "");
     let password = process.env.PANOPTES_PASSWORD || "";
     if ((!email || !password) && noninteractive) throw new CliError("Noninteractive login needs PANOPTES_EMAIL and PANOPTES_PASSWORD.", 6);
+    if (!json && !email) process.stdout.write(dim(`New to Panoptes? Create an account at ${server}/register.\n`));
     if (!email) email = await prompt("Email");
     if (!password) password = await prompt("Password (hidden)", true);
     if (!email.trim() || !password) throw new CliError("Email and password are required.");
@@ -166,13 +175,28 @@ export async function main(): Promise<void> {
       await saveConfig(config);
     }
     if (json) print(result, true);
-    else print(`Logged in successfully as ${email.trim()}.`, false);
+    else note("success", `Logged in successfully as ${email.trim()}.`);
     return;
   }
   if (words[0] === "logout") {
     if (words.length !== 1) throw new CliError("Use pnpt logout [--local].");
+    if (!(await loadSession(server).catch(() => undefined))) {
+      if (json) print({ message: "No saved session on this machine." }, true);
+      else note("success", "No saved session on this machine.");
+      return;
+    }
     await client.logout(Boolean(values.local));
-    print({ message: "Local session cleared. Existing copies of JWT sessions expire according to the server policy." }, json);
+    if (json) print({ message: "Local session cleared. Existing copies of JWT sessions expire according to the server policy." }, true);
+    else note("success", "Local session cleared. Existing copies of JWT sessions expire according to the server policy.");
+    return;
+  }
+  if (words[0] === "register") {
+    if (words.length !== 1) throw new CliError("Use pnpt register.");
+    if (json) print({ message: `Create an account at ${server}/register, then run pnpt login.` }, true);
+    else {
+      const lines = [heading(clean("register")), "", "Panoptes accounts are created in the browser:", "", `  ${keyText(`${server}/register`)}`, "", "Then come back and sign in:", "", `  ${keyText("pnpt login")}`, "", dim("Prefer the CLI? pnpt account register works too (invitation tokens supported).")];
+      process.stdout.write(lines.join("\n") + "\n");
+    }
     return;
   }
   if (!command) throw new CliError("Unknown command. Run pnpt --help.");
@@ -232,7 +256,7 @@ export async function main(): Promise<void> {
       result = { ...data, [command.providerFilter]: data[command.providerFilter].filter((row: any) => row.provider === values.provider) };
     }
     stop();
-    if (!json && process.stdout.isTTY && !values["no-color"] && !process.env.NO_COLOR) process.stdout.write(`\x1b[36m${clean(command.name)}\x1b[0m\n\n`);
+    if (!json && process.stdout.isTTY && !values["no-color"] && !process.env.NO_COLOR) process.stdout.write(`${heading(clean(command.name))}\n\n`);
     if (!json && command.name === "k8s logs" && typeof data.logs === "string") process.stdout.write(data.logs.split("\n").map((line: string) => clean(line)).join("\n") + "\n");
     else print(result, json);
   } finally { stop(); }

@@ -3,9 +3,17 @@
 Date: 2026-10-23  
 Status: Local alpha implemented in `packages/cli`: 118 API command mappings plus email/password login, logout, profiles, nested help, tables/JSON, confirmations, 2FA prompts and exports. npm publication and live-provider acceptance are pending.
 
+## Implementation update (2026-10-25)
+
+- Soft pastel ANSI color system added: table headers/keys tinted blue, status/severity cells shaded (healthy soft green, degraded soft amber, critical soft coral), colored login/logout notes, help headings and error footer. Only active on interactive terminals; pipes, `--json`, `--no-color` and `NO_COLOR` stay plain. Server data is sanitized before local coloring, so remote values cannot inject escape sequences.
+- Default server corrected from `https://app.panoptes.software` (unresolvable) to `https://www.panoptes.software` — the live Vercel production origin (verified against `/api/health` and `/api/auth/csrf`). Web metadata (OpenGraph/JSON-LD) corrected to the same origin.
+- `package.json` release metadata added (repository, homepage, bugs, keywords). npm name check: the `@panoptes` scope belongs to another developer's org, so the package ships unscoped as `panoptes-cli` (`@panoptes-software` was available as a branded alternative).
+- **Published to npm on 2026-10-25:** `panoptes-cli@0.1.0` is live (`npm install -g panoptes-cli`). Publish required a granular access token with `bypass_2fa: true` (npm policy since 2026: new packages need 2FA or a bypass-2FA granular token). Verified end-to-end: global install → `pnpt profile set prod --server https://www.panoptes.software` → `pnpt status` returns healthy production status (exit 0).
+- **Onboarding update (2026-10-25, v0.1.1):** new-user gaps closed — `pnpt register` prints browser signup guidance with the server `/register` URL (JSON mode returns a message); `pnpt login` shows the signup hint when prompting email and failed logins link to the register page; `pnpt login` detects a saved session and exits with "Already signed in as …" instead of re-prompting (session now stores the account email); `pnpt logout` without a session exits cleanly. CLI tests 12/12.
+
 ## Implementation update (2026-10-23)
 
-- Primary executable is now `pnpt` (`panoptes` remains an alias). `pnpt -v` shows the package version. Fresh-install `pnpt login` uses the app URL declared in the repository, `https://app.panoptes.software`, and asks only email then hidden password. Profiles/environment/`--server` still support self-hosted and local development. Hosted endpoint readiness needs verification before publication.
+- Primary executable is now `pnpt` (`panoptes` remains an alias). `pnpt -v` shows the package version. Fresh-install `pnpt login` uses the app URL declared in the repository, `https://www.panoptes.software`, and asks only email then hidden password. Profiles/environment/`--server` still support self-hosted and local development. Hosted endpoint readiness needs verification before publication.
 
 - User requested email/password prompts. The current client uses the existing NextAuth CSRF-protected credentials login and obtains its own session; it does not copy browser cookies. Password input is hidden and never persisted.
 - Current transport calls existing `/api` routes, preserving their server-side authorization and plan/2FA checks. Versioned `/api/v1`, scoped tokens and device authorization below remain a future architecture proposal, not implemented features.

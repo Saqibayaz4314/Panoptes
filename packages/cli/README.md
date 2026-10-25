@@ -1,6 +1,6 @@
 # Panoptes CLI
 
-An npm-packaged terminal client for the existing Panoptes server. Includes 118 API command mappings plus login/logout and local profile management. This is a local alpha, not yet published to npm. Requires Node 22+ and a running Panoptes backend.
+An npm-packaged terminal client for the existing Panoptes server. Includes 118 API command mappings plus register/login/logout and local profile management. Requires Node 22+ and a Panoptes backend (hosted at `https://www.panoptes.software`).
 
 ## Start from this repository
 
@@ -8,17 +8,19 @@ After installing the package, the primary command is `pnpt`:
 
 ```text
 pnpt -v
+pnpt register
+→ https://www.panoptes.software/register (create your account in the browser)
 pnpt login
 Email: you@example.com
 Password (hidden):
 Logged in successfully as you@example.com.
 ```
 
-Fresh installations use `https://app.panoptes.software`, matching the application URL declared by this repository. No server question is asked. A rejected login prints an error and exits unsuccessfully. The `panoptes` executable remains an alias. Production endpoint availability and real credentials must still be verified before public release.
+Fresh installations use `https://www.panoptes.software`, matching the application URL declared by this repository. No server question is asked. Running `pnpt login` while already signed in prints the saved identity and exits without prompting; run `pnpt logout` first to switch accounts. A rejected login prints an error (with a link to the signup page) and exits unsuccessfully. The `panoptes` executable remains an alias. The live production endpoint at `https://www.panoptes.software` is verified by `pnpt status`.
 
 ```powershell
 npm run cli:build
-npm run cli -- login --server http://localhost:3000
+npm run cli -- login
 npm run cli -- aws vm list
 npm run cli -- security findings
 npm run cli -- --help
@@ -31,12 +33,18 @@ Login prompts for **Email** and **Password (hidden)**. On first login, the serve
 ```powershell
 cd packages/cli
 npm pack
-npm install -g ./panoptes-cli-0.1.0-alpha.1.tgz
-pnpt login --server https://your-panoptes.example
+npm install -g ./panoptes-cli-0.1.1.tgz
+pnpt login
 pnpt aws vm list
 ```
 
-The global install exposes `pnpt` (and the `panoptes` alias) on npm's executable path. The package has no runtime dependencies. Registry publishing requires npm scope ownership and a separate release step; do not use `npm install -g @panoptes/cli` until the package has actually been published.
+The global install exposes `pnpt` (and the `panoptes` alias) on npm's executable path. The package has no runtime dependencies. Install the published package directly:
+
+```powershell
+npm install -g panoptes-cli
+pnpt login
+pnpt aws vm list
+```
 
 ## Everyday commands
 
@@ -77,7 +85,7 @@ pnpt help k8s deployments scale
 
 | Group | Available workflows |
 | --- | --- |
-| login / logout / whoami | Email/password session, local clearing, identity |
+| register / login / logout / whoami | Browser signup guidance, email/password session, local clearing, identity |
 | profile | List, set and use server profiles |
 | status / overview / search | Health, dashboard summary and resource search |
 | resources / vm / storage | Inventory, filters, stats, exports; VM start/stop/restart |
@@ -115,13 +123,13 @@ pnpt slack connect --url-file slack-url.txt --channel operations
 pnpt webhooks create --url-file webhook-url.txt --events "security.*,anomaly.detected"
 ```
 
-AWS credential JSON uses `accessKeyId`, `secretAccessKey` and optional `region`. Azure uses `tenantId`, `clientId`, `clientSecret`, `subscriptionId`. GCP accepts a standard service-account JSON file (wrapped by the CLI), or the backend's `{ "serviceAccountJson": "...", "projectId": "..." }` shape. Credentials are sent only to the selected HTTPS backend; keep these files out of source control. Mock accounts use `--mock true`.
+AWS credential JSON uses `accessKeyId`, `secretAccessKey` and optional `region`. Azure uses `tenantId`, `clientId`, `clientSecret`, `subscriptionId`. GCP accepts a standard service-account JSON file (wrapped by the CLI), or the backend's `{ "serviceAccountJson": "...", "projectId": "..." }` shape. Credentials are sent only to the selected HTTPS backend; keep these files out of source control.
 
 Boolean body flags take explicit values, e.g. `--enabled false`, `--active true`. Complex input comes from files; there is no arbitrary shell evaluation. Terraform/kubeconfig content is sent in the API's JSON envelope.
 
 ## Terminal output and automation
 
-- Readable tables, headings and progress on a terminal. `--no-color` disables colored headings/progress; `NO_COLOR` disables color. Pipes receive no ANSI decoration.
+- Readable tables, headings and progress on a terminal with a soft pastel color scheme: blue table headers, tinted keys, and status/severity values shaded by state (healthy = soft green, degraded = soft amber, critical = soft coral). Colors auto-disable when output is piped, and `--no-color` or `NO_COLOR` turns them off completely; JSON output is always plain.
 - `--json` or `--output json` emits structured stdout. Errors/prompts/progress use stderr. Tables abbreviate wide values and show primary fields; JSON retains full values and metadata.
 - Inventory displays cached records, not a guaranteed live cloud snapshot. Use `accounts sync` and inspect its result before listing again.
 - Use API-supported `--page`, `--limit`, or cursor flags shown by help. There is no hidden fetch-all; reported totals/cursors retain the server's limits.
@@ -147,13 +155,13 @@ pnpt logout
 pnpt logout --local
 ```
 
-Config is stored in `~/.panoptes/config.json`, or `PANOPTES_CONFIG_DIR`. Session files are separate and keyed by the exact normalized server URL, preventing credentials from being reused against another server.
+Config is stored in `~/.panoptes/config.json`, or `PANOPTES_CONFIG_DIR`. Session files are separate and keyed by the exact normalized server URL, preventing credentials from being reused against another server. `pnpt register` prints the browser signup URL for the selected server. `pnpt login` skips credential prompts when a saved session already exists for that server; `pnpt logout` prints a notice when there is nothing to clear.
 
-Windows session contents use CurrentUser DPAPI encryption through hidden, noninteractive Windows PowerShell. Linux/macOS use owner-only session files (0600 in a 0700 session directory), not an OS keychain. Treat those files as credentials. The CLI stores session cookies and expiry only; passwords are never persisted. Login creates its own session through NextAuth's CSRF-protected credentials flow; it does not read browser cookies.
+Windows session contents use CurrentUser DPAPI encryption through hidden, noninteractive Windows PowerShell. Linux/macOS use owner-only session files (0600 in a 0700 session directory), not an OS keychain. Treat those files as credentials. The CLI stores session cookies, expiry and account email only; passwords are never persisted. Login creates its own session through NextAuth's CSRF-protected credentials flow; it does not read browser cookies.
 
 Sessions follow the existing server's expiry, lockout, role/tenant checks and security behavior. Logout signs out and removes the local session; the existing JWT backend does not centrally revoke copied JWTs. Google-only accounts are not supported by password login unless they have a configured password. Browser/device login and revocable scoped tokens remain future enhancements.
 
-Server precedence: `--server` > `PANOPTES_SERVER` > selected profile > `https://app.panoptes.software`. Profile precedence: `--profile` > `PANOPTES_PROFILE` > saved default. An explicit different server does not overwrite an existing default profile. HTTPS is required except for loopback HTTP. Base paths are supported; redirects are never followed with credentials. Local development still uses `pnpt login --server http://localhost:3000` once, or a saved local profile.
+Server precedence: `--server` > `PANOPTES_SERVER` > selected profile > `https://www.panoptes.software`. Profile precedence: `--profile` > `PANOPTES_PROFILE` > saved default. An explicit different server does not overwrite an existing default profile. HTTPS is required except for loopback HTTP. Base paths are supported; redirects are never followed with credentials. Local development still uses `pnpt login --server http://localhost:3000` once, or a saved local profile.
 
 ## Validation and limits
 
@@ -165,4 +173,4 @@ Tests check command routes/methods against repository source, request contracts,
 
 The CLI exposes implemented server operations. It does not add missing backend capabilities such as VM creation/deletion, S3 object management, user removal (no DELETE users API), pod exec/streaming follow, multi-org membership, SSO/SCIM or unimplemented remediation. Account deletion follows the existing server's scheduling behavior; the CLI does not implement a deletion worker. Public status/marketing pages and Stripe's inbound webhook are not user commands.
 
-Release still requires real deployment/provider acceptance tests, macOS/Linux validation, package-name ownership and registry publication. The root roadmap records remaining production milestones.
+Published to the npm registry as `panoptes-cli`. Remaining validation: macOS/Linux execution, provider acceptance tests and cross-platform CI. The root roadmap records remaining production milestones.

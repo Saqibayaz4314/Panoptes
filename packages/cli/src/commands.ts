@@ -54,7 +54,7 @@ for (const action of ["start", "stop", "restart"]) {
   add(`vm ${action}`, "POST", `/resources/:id/${action}`, `${action} one VM by Panoptes resource ID`, { args: ["id"], twoFactor: true, resourceType: "vm", example: `pnpt aws vm ${action} RESOURCE_ID` });
 }
 add("accounts list", "GET", "/cloud-accounts", "List connected cloud accounts", { providerFilter: "accounts", query: { provider } });
-add("accounts connect", "POST", "/cloud-accounts", "Connect a cloud account", { body: { provider: { ...provider, required: true }, name: field("label", true), region: field("region"), mock: field("isMock", false, "boolean"), "credentials-file": field("credentials", false, "json-file") }, example: "pnpt aws accounts connect --name staging --credentials-file credentials.json" });
+add("accounts connect", "POST", "/cloud-accounts", "Connect a cloud account", { body: { provider: { ...provider, required: true }, name: field("label", true), region: field("region"), "credentials-file": field("credentials", false, "json-file") }, example: "pnpt aws accounts connect --name staging --credentials-file credentials.json" });
 add("accounts update", "PATCH", "/cloud-accounts/:id", "Update an account label, region or credentials", { args: ["id"], body: { name: field("label"), region: field("region"), "credentials-file": field("credentials", false, "json-file") } });
 for (const action of ["test", "sync"]) add(`accounts ${action}`, "POST", `/cloud-accounts/:id/${action}`, `${action} a connected account`, { args: ["id"] });
 add("accounts disconnect", "DELETE", "/cloud-accounts/:id", "Disconnect an account from Panoptes", { args: ["id"], twoFactor: true });
@@ -97,7 +97,7 @@ add("drift findings", "GET", "/iac-states", "List drift findings", { select: "fi
 add("drift resolve", "PATCH", "/drift/findings/:id", "Mark drift as resolved", { args: ["id"], fixedBody: { status: "resolved" } });
 add("drift export", "GET", "/iac-drift/export", "Download drift report", { download: true });
 add("k8s clusters list", "GET", "/k8s-clusters", "List connected Kubernetes clusters");
-add("k8s clusters connect", "POST", "/k8s-clusters", "Connect a Kubernetes cluster", { body: { name: field("name", true), provider: field("provider", true, undefined, ["eks", "gke", "aks", "self-managed"]), mock: field("isMock", false, "boolean"), "kubeconfig-file": field("kubeconfig", false, "text-file") } });
+add("k8s clusters connect", "POST", "/k8s-clusters", "Connect a Kubernetes cluster", { body: { name: field("name", true), provider: field("provider", true, undefined, ["eks", "gke", "aks", "self-managed"]), "kubeconfig-file": field("kubeconfig", false, "text-file") } });
 add("k8s clusters delete", "DELETE", "/k8s-clusters/:id", "Disconnect a cluster", { args: ["id"], twoFactor: true });
 add("k8s clusters sync", "POST", "/k8s-clusters/:id/sync", "Sync a cluster", { args: ["id"] });
 for (const [group, type] of [["nodes", "k8s-node"], ["pods", "k8s-pod"]]) add(`k8s ${group}`, "GET", "/resources", `List synced Kubernetes ${group}`, { query: { ...pagination, search: field("q"), status: field("status"), namespace: field("region") }, fixedQuery: { type } });

@@ -19,6 +19,7 @@ import Invitation from "@/models/Invitation";
 import { sendNotificationEmail } from "@/lib/notify/email";
 import { welcomeEmail } from "@/lib/notify/emailTemplates";
 import { startTrial } from "@/lib/billing/subscriptionService";
+import { validateEmailDeliverability } from "@/lib/security/emailGuard";
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
@@ -197,6 +198,17 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Path B: brand-new organization; registrant becomes its owner ────────
+    // Real-email guard: block placeholder/disposable domains and domains
+    // with no mail server. Invitation signups (Path A) skip this — receiving
+    // the invite email at that address is already proof of a live inbox.
+    const deliverability = await validateEmailDeliverability(normalizedEmail);
+    if (!deliverability.allowed) {
+      return NextResponse.json(
+        { error: deliverability.reason ?? "This email address cannot be used" },
+        { status: 400 }
+      );
+    }
+
     const org = await createOrgWithUniqueSlug(
       organizationName?.trim() || defaultOrgName(name),
       userId

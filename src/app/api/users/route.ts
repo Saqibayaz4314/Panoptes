@@ -13,12 +13,15 @@ import {
   requireManageMembers,
   toAuthErrorResponse,
 } from "@/lib/session";
+import { requireFeature } from "@/lib/billing/gate";
 import User from "@/models/User";
 
 export async function GET() {
   try {
     const session = await requireSession();
     requireManageMembers(session);
+    const gated = await requireFeature(session, "team_collaboration");
+    if (gated) return gated;
 
     await connectDB();
 
