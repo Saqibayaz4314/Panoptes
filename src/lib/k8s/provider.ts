@@ -23,6 +23,7 @@ import {
   KubeConfig,
   type V1Node,
   type V1Pod,
+  type V1ReplicaSet,
 } from "@kubernetes/client-node";
 import { decryptJSON } from "@/lib/crypto";
 import { redact } from "@/lib/redact";
@@ -45,6 +46,13 @@ import {
 const LIST_PAGE_SIZE = 500;
 /** Safety valve for runaway continue-token loops. */
 const MAX_PAGES = 60;
+
+/** Normalize a K8s timestamp (Date or RFC3339 string) to ISO, else null. */
+function toIso(value: Date | string | undefined): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && value.length > 0) return new Date(value).toISOString();
+  return null;
+}
 
 /** What the provider needs to talk to a cluster — nothing more. */
 export interface K8sClusterContext {
@@ -72,6 +80,48 @@ export interface K8sMetricsResult {
   fetchedAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Deployment rollout history / rollback / restart (Feature 7)
+// ---------------------------------------------------------------------------
+
+/** One revision of a deployment rollout (derived from its ReplicaSets). */
+export interface K8sRolloutRevision {
+  revision: number;
+  isCurrent: boolean;
+  createdAt: string | null;
+  desiredReplicas: number;
+  readyReplicas: number;
+  image: string | null;
+  changeCause: string | null;
+}
+
+/** Rollout status derived from the deployment's conditions + counters. */
+export interface K8sRolloutStatus {
+  namespace: string;
+  name: string;
+  currentRevision: number;
+  desiredReplicas: number;
+  updatedReplicas: number;
+  readyReplicas: number;
+  availableReplicas: number;
+  /** complete | progressing | degraded | unknown. */
+  phase: "progressing" | "complete" | "degraded" | "unknown";
+  message: string | null;
+}
+
+export interface K8sRolloutHistory {
+  status: K8sRolloutStatus;
+  /** Newest revision first. */
+  revisions: K8sRolloutRevision[];
+}
+
+export interface K8sRollbackResult {
+  /** The revision the deployment was rolled back TO (its pod template). */
+  rolledBackToRevision: number;
+  /** The revision that was live before the rollback. */
+  previousRevision: number;
+}
+
 export interface K8sProvider {
   testConnection(): Promise<void>;
   listNamespaces(): Promise<K8sNamespaceObject[]>;
@@ -89,6 +139,16 @@ export interface K8sProvider {
   getPodLogs(namespace: string, name: string, tailLines?: number): Promise<string>;
   /** Scale a deployment to the given replica count (0–20). */
   scaleDeployment(namespace: string, name: string, replicas: number): Promise<void>;
+  /** F7 — Deployment rollout status + revision history (read-only). */
+  getDeploymentRolloutHistory(namespace: string, name: string): Promise<K8sRolloutHistory>;
+  /** F7 — Roll back to a previous revision (defaults to the one before current). */
+  rollbackDeployment(
+    namespace: string,
+    name: string,
+    revision?: number
+  ): Promise<K8sRollbackResult>;
+  /** F7 — Trigger a rollout restart via the restartedAt annotation. */
+  restartDeployment(namespace: string, name: string): Promise<void>;
 }
 
 /**
@@ -219,6 +279,171 @@ class LiveK8sProvider implements K8sProvider {
       name,
       namespace,
       body: { spec: { replicas } },
+    });
+  }
+
+  /** ReplicaSets owned by this deployment, newest revision first. */
+  private async deploymentReplicaSets(
+    namespace: string,
+    name: string
+  ): Promise<Array<{ rs: V1ReplicaSet; revision: number }>> {
+    const apps = this.appsClient();
+    const replicaSets: V1ReplicaSet[] = [];
+    let cont: string | undefined;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const res = await apps.listNamespacedReplicaSet(
+        cont
+          ? { namespace, limit: LIST_PAGE_SIZE, _continue: cont }
+          : { namespace, limit: LIST_PAGE_SIZE }
+      );
+      replicaSets.push(...(res.items ?? []));
+      cont = res.metadata?._continue ?? undefined;
+      if (!cont) break;
+    }
+
+    return replicaSets
+      .filter((rs) =>
+        (rs.metadata?.ownerReferences ?? []).some(
+          (owner) => owner.kind === "Deployment" && owner.name === name
+        )
+      )
+      .map((rs) => ({
+        rs,
+        revision: Number(
+          rs.metadata?.annotations?.["deployment.kubernetes.io/revision"] ?? 0
+        ),
+      }))
+      .sort((a, b) => b.revision - a.revision);
+  }
+
+  async getDeploymentRolloutHistory(
+    namespace: string,
+    name: string
+  ): Promise<K8sRolloutHistory> {
+    const apps = this.appsClient();
+    const deployment = await apps.readNamespacedDeployment({ name, namespace });
+    const currentRevision = Number(
+      deployment.metadata?.annotations?.["deployment.kubernetes.io/revision"] ?? 0
+    );
+    const owned = await this.deploymentReplicaSets(namespace, name);
+
+    const status = deployment.status ?? {};
+    const conditions = status.conditions ?? [];
+    const available = conditions.find((c) => c.type === "Available");
+    const progressing = conditions.find((c) => c.type === "Progressing");
+    const generation = Number(deployment.metadata?.generation ?? 0);
+    const observedGeneration = Number(status.observedGeneration ?? 0);
+
+    let phase: K8sRolloutStatus["phase"] = "unknown";
+    if (available?.status === "True" && observedGeneration >= generation) {
+      phase = "complete";
+    } else if (progressing?.reason === "ProgressDeadlineExceeded") {
+      phase = "degraded";
+    } else if (progressing) {
+      phase = "progressing";
+    }
+
+    return {
+      status: {
+        namespace,
+        name,
+        currentRevision,
+        desiredReplicas: status.replicas ?? 0,
+        updatedReplicas: status.updatedReplicas ?? 0,
+        readyReplicas: status.readyReplicas ?? 0,
+        availableReplicas: status.availableReplicas ?? 0,
+        phase,
+        message: progressing?.message ?? null,
+      },
+      revisions: owned.map(({ rs, revision }) => ({
+        revision,
+        isCurrent: revision === currentRevision,
+        createdAt: toIso(rs.metadata?.creationTimestamp),
+        desiredReplicas: rs.spec?.replicas ?? 0,
+        readyReplicas: rs.status?.readyReplicas ?? 0,
+        image: rs.spec?.template?.spec?.containers?.[0]?.image ?? null,
+        changeCause:
+          rs.metadata?.annotations?.["kubernetes.io/change-cause"] ?? null,
+      })),
+    };
+  }
+
+  async rollbackDeployment(
+    namespace: string,
+    name: string,
+    revision?: number
+  ): Promise<K8sRollbackResult> {
+    const apps = this.appsClient();
+    const deployment = await apps.readNamespacedDeployment({ name, namespace });
+    const currentRevision = Number(
+      deployment.metadata?.annotations?.["deployment.kubernetes.io/revision"] ?? 0
+    );
+    const owned = await this.deploymentReplicaSets(namespace, name);
+
+    const target =
+      revision != null
+        ? owned.find((r) => r.revision === revision)
+        : owned.find((r) => r.revision !== currentRevision) ?? owned[0];
+
+    if (!target || target.revision === 0) {
+      throw new Error(
+        `No rollback target found for ${namespace}/${name} — the deployment has no recorded revisions`
+      );
+    }
+    if (target.revision === currentRevision) {
+      throw new Error(
+        `Deployment ${namespace}/${name} is already at revision ${currentRevision}`
+      );
+    }
+
+    // kubectl-style client-side rollback: take the target revision's pod
+    // template, clear the pod-template-hash, and patch it back onto the
+    // deployment spec (strategic merge patch — selector/strategy untouched).
+    const template = JSON.parse(
+      JSON.stringify(target.rs.spec?.template ?? {})
+    ) as Record<string, unknown>;
+    const templateMeta = (template.metadata ?? {}) as Record<string, unknown>;
+    const labels = (templateMeta.labels ?? {}) as Record<string, string | null>;
+    const annotations = (templateMeta.annotations ?? {}) as Record<
+      string,
+      string | null
+    >;
+    // null values DELETE the keys under strategic merge patch semantics.
+    labels["pod-template-hash"] = null;
+    annotations["pod-template-hash"] = null;
+    templateMeta.labels = labels;
+    templateMeta.annotations = annotations;
+    template.metadata = templateMeta;
+
+    await apps.patchNamespacedDeployment({
+      name,
+      namespace,
+      body: { spec: { template } },
+    });
+
+    return {
+      rolledBackToRevision: target.revision,
+      previousRevision: currentRevision,
+    };
+  }
+
+  async restartDeployment(namespace: string, name: string): Promise<void> {
+    // kubectl rollout restart equivalent: bump the restartedAt annotation.
+    await this.appsClient().patchNamespacedDeployment({
+      name,
+      namespace,
+      body: {
+        spec: {
+          template: {
+            metadata: {
+              annotations: {
+                "kubectl.kubernetes.io/restartedAt": new Date().toISOString(),
+              },
+            },
+          },
+        },
+      },
     });
   }
 
@@ -429,6 +654,29 @@ const mockPodStore: Map<string, Map<string, MockPodState>> =
   globalForMockK8s.__panoptesMockK8sPods ?? new Map();
 globalForMockK8s.__panoptesMockK8sPods = mockPodStore;
 
+/** One rollout revision of a mock deployment. */
+interface MockDeploymentRevision {
+  revision: number;
+  createdAt: number;
+  image: string;
+  changeCause: string;
+  desiredReplicas: number;
+}
+
+/** Mutable mock deployment rollout state (rollbacks/restarts mutate it). */
+interface MockDeploymentRolloutState {
+  currentRevision: number;
+  /** Oldest → newest. */
+  revisions: MockDeploymentRevision[];
+}
+
+const globalForMockK8sRollouts = globalThis as unknown as {
+  __panoptesMockK8sDeployments?: Map<string, Map<string, MockDeploymentRolloutState>>;
+};
+const mockDeploymentStore: Map<string, Map<string, MockDeploymentRolloutState>> =
+  globalForMockK8sRollouts.__panoptesMockK8sDeployments ?? new Map();
+globalForMockK8sRollouts.__panoptesMockK8sDeployments = mockDeploymentStore;
+
 class MockK8sProvider implements K8sProvider {
   private readonly ctx: K8sClusterContext;
   private readonly seedInput: string;
@@ -514,6 +762,133 @@ class MockK8sProvider implements K8sProvider {
   async scaleDeployment(namespace: string, name: string, replicas: number): Promise<void> {
     await this.simulateLatency();
     // Mock: scale is a no-op — the next listDeployments returns fresh seeded values.
+  }
+
+  /** Seed (once) + return the mutable rollout state for a mock deployment. */
+  private rolloutState(
+    namespace: string,
+    name: string
+  ): MockDeploymentRolloutState {
+    // Mock deployments mirror listDeployments: <workload>-deploy in a known
+    // namespace. Anything else is treated as "not found".
+    if (!MOCK_NAMESPACES.includes(namespace) || !name.endsWith("-deploy")) {
+      throw new Error(`Mock deployment ${namespace}/${name} not found in cluster "${this.ctx.name}"`);
+    }
+
+    const key = `${namespace}/${name}`;
+    let clusterState = mockDeploymentStore.get(this.ctx.clusterId);
+    if (!clusterState) {
+      clusterState = new Map();
+      mockDeploymentStore.set(this.ctx.clusterId, clusterState);
+    }
+    let state = clusterState.get(key);
+    if (state) return state;
+
+    const rand = seededRandom(`${this.seedInput}:rollout:${key}`);
+    const workload = name.replace(/-deploy$/, "");
+    const revisionCount = 2 + Math.floor(rand() * 3); // 2-4 revisions
+    const desiredReplicas = 1 + Math.floor(rand() * 3); // 1-3 replicas
+    const revisions: MockDeploymentRevision[] = [];
+    for (let r = 1; r <= revisionCount; r += 1) {
+      const image = `app/${workload}:2.${4 + r - revisionCount}.0`;
+      revisions.push({
+        revision: r,
+        createdAt: Date.now() - (revisionCount - r) * 2 * 86_400_000,
+        image,
+        changeCause:
+          r === 1 ? `Initial deployment of ${workload}` : `Update image to ${image}`,
+        desiredReplicas,
+      });
+    }
+    state = { currentRevision: revisionCount, revisions };
+    clusterState.set(key, state);
+    return state;
+  }
+
+  async getDeploymentRolloutHistory(
+    namespace: string,
+    name: string
+  ): Promise<K8sRolloutHistory> {
+    await this.simulateLatency();
+    const state = this.rolloutState(namespace, name);
+    const current = state.revisions[state.revisions.length - 1];
+    return {
+      status: {
+        namespace,
+        name,
+        currentRevision: state.currentRevision,
+        desiredReplicas: current.desiredReplicas,
+        updatedReplicas: current.desiredReplicas,
+        readyReplicas: current.desiredReplicas,
+        availableReplicas: current.desiredReplicas,
+        phase: "complete",
+        message: null,
+      },
+      revisions: [...state.revisions].reverse().map((rev) => ({
+        revision: rev.revision,
+        isCurrent: rev.revision === state.currentRevision,
+        createdAt: new Date(rev.createdAt).toISOString(),
+        desiredReplicas: rev.desiredReplicas,
+        readyReplicas: rev.desiredReplicas,
+        image: rev.image,
+        changeCause: rev.changeCause,
+      })),
+    };
+  }
+
+  async rollbackDeployment(
+    namespace: string,
+    name: string,
+    revision?: number
+  ): Promise<K8sRollbackResult> {
+    await this.simulateLatency();
+    const state = this.rolloutState(namespace, name);
+    const previousRevision = state.currentRevision;
+    const idx =
+      revision != null
+        ? state.revisions.findIndex((r) => r.revision === revision)
+        : state.revisions.length - 2;
+
+    if (revision != null && idx < 0) {
+      throw new Error(`Mock deployment ${namespace}/${name} has no revision ${revision}`);
+    }
+    if (idx < 0 || idx === state.revisions.length - 1) {
+      throw new Error(
+        `Mock deployment ${namespace}/${name} has no previous revision to roll back to`
+      );
+    }
+
+    // kubectl behavior: the rollback itself creates a NEW revision whose pod
+    // template is the target's — history is preserved, not truncated.
+    const target = state.revisions[idx];
+    const newRevision = previousRevision + 1;
+    state.revisions = [
+      ...state.revisions.map((r) => ({ ...r })),
+      {
+        revision: newRevision,
+        createdAt: Date.now(),
+        image: target.image,
+        changeCause: `Rollback to revision ${target.revision}`,
+        desiredReplicas: target.desiredReplicas,
+      },
+    ];
+    state.currentRevision = newRevision;
+    return { rolledBackToRevision: target.revision, previousRevision };
+  }
+
+  async restartDeployment(namespace: string, name: string): Promise<void> {
+    await this.simulateLatency();
+    const state = this.rolloutState(namespace, name);
+    const current = state.revisions[state.revisions.length - 1];
+    const newRevision = state.currentRevision + 1;
+    state.revisions.push({
+      revision: newRevision,
+      createdAt: Date.now(),
+      image: current.image,
+      changeCause: "Restarted deployment",
+      desiredReplicas: current.desiredReplicas,
+    });
+    state.currentRevision = newRevision;
   }
 
   async listNodes(): Promise<K8sNodeObject[]> {

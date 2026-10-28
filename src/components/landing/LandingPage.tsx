@@ -36,11 +36,11 @@ const NAV = [
 const FAQ = [
   {
     q: "What access does Panoptes need to my cloud?",
-    a: "To get started: read-only credentials. On AWS that is EC2ReadOnlyAccess, AmazonS3ReadOnlyAccess and Cost Explorer read access; on GCP the Compute, Storage and Billing Viewer roles; on Azure the Reader role. Credentials are tested live before they are saved.",
+    a: "Use a dedicated credential with scoped reads for the supported compute, storage and security checks. Validate billing separately: GCP actual costs require a configured BigQuery billing export with dataset read and query-job permissions; Azure billing coverage depends on scope. The connection test does not prove every service permission. Follow the provider steps in our docs.",
   },
   {
     q: "Can Panoptes change or delete my infrastructure?",
-    a: "Not with read-only credentials. Actions such as starting, stopping or restarting a VM are separate, need write access (owner, admin or member), are recorded in the audit log, and risky ones can require two-factor confirmation. Viewers can never run them.",
+    a: "Provider writes need additional permissions. VM controls, saved auto-stop schedules and supported remediation or Kubernetes actions can change infrastructure when those permissions are granted. Role and optional TOTP checks vary by route; not every direct action requires approval. Validate the workflow in a sandbox first.",
   },
   {
     q: "Where are my credentials stored?",
@@ -48,11 +48,11 @@ const FAQ = [
   },
   {
     q: "What does the AI Copilot actually see?",
-    a: "A compact, budgeted snapshot of your synced estate — resources, spend, findings — never credentials and never raw provider payloads. It is instructed to show its calculations and to say when the data is not enough to answer.",
+    a: "Your question and selected stored workspace context are sent to Groq. The context builder excludes credential fields and raw provider payloads, but includes labels and selected resource identifiers. Do not put secrets in questions or labels. Answers depend on source coverage and can be incomplete or wrong.",
   },
   {
     q: "Which Terraform setups work for drift detection?",
-    a: "Upload a Terraform state file (v4 JSON) per cloud account — OpenTofu state uses the same format. Panoptes compares a whitelisted resource extract with your live inventory and reports unmanaged, missing and changed resources.",
+    a: "Upload local Terraform v4 JSON per cloud account and manually compare selected fields with a stored inventory snapshot. Remote backends and auto-reconciliation are not implemented. Compatible OpenTofu JSON may parse, but full compatibility is unverified. Confirm missing/changed results against the provider, especially for unsupported resource types.",
   },
   {
     q: "The site says Beta. What does that mean?",
@@ -60,7 +60,7 @@ const FAQ = [
   },
   {
     q: "Can I run it inside my own VPC?",
-    a: "Self-hosted deployment is available for Enterprise on request. Email us and we will scope it with you.",
+    a: "Deployment files and operator guidance exist. Contact us to scope a self-hosted evaluation; complete packaging, restore acceptance and any support or SLA terms need separate confirmation. Enterprise SAML/SCIM and custom roles remain in development.",
   },
 ];
 
@@ -548,7 +548,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 { I: Users, t: "Role-based access", d: "Owner, admin, member and viewer roles; viewers are read-only for everything that mutates." },
                 { I: ScrollText, t: "Audit log", d: "Sensitive actions are recorded — who, what and when — and exportable." },
                 { I: ShieldCheck, t: "Brute-force protection", d: "Login rate limiting and account lockout, same-origin checks on every mutating route." },
-                { I: Lock, t: "Tenant isolation", d: "Every query is scoped to your organization; isolation is covered by automated tests." },
+                { I: Lock, t: "Organization scope", d: "Session and membership checks scope supported data access. Automated tests do not replace full tenant-boundary and provider acceptance checks." },
                 { I: Webhook, t: "Signed webhooks", d: "Outbound webhooks carry an HMAC signature so receivers can verify them." },
               ].map(({ I, t, d }, i) => (
                 <Reveal key={t} delay={(i % 3) * 80} className="flex gap-4">
@@ -692,7 +692,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
               <div className="max-w-2xl">
                 <h2 id="final-cta" className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">See your whole cloud today, not after the next invoice.</h2>
                 <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-                  Connect one account with read-only keys and your inventory is on screen in minutes. It is free, and you can leave whenever you like.
+                  Connect one account with scoped credentials, run a sync and verify a known resource. Setup time depends on your provider and permissions. The initial trial does not require a payment card.
                 </p>
               </div>
               <div className="flex shrink-0 flex-col gap-3 sm:flex-row lg:flex-col lg:items-stretch">

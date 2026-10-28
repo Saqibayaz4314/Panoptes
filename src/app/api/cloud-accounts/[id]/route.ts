@@ -154,6 +154,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       }
 
       doc.encryptedCredentials = encryptJSON(credentials);
+      doc.syncHealth = undefined; // New identity needs a new inventory/billing check.
       doc.status = "connected"; // rotating creds resets any error state
       changed.push("credentials");
     }

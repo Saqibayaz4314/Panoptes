@@ -17,6 +17,8 @@ export interface NotifyEmail {
    *  multipart/alternative message so clients that can't render HTML still
    *  get the plain-text version. */
   html?: string;
+  /** Optional attachments (nodemailer shape) — used for report PDFs. */
+  attachments?: Array<{ filename: string; content: Buffer }>;
 }
 
 /** True when SMTP delivery is configured (SMTP_HOST present). */
@@ -60,6 +62,7 @@ export async function sendNotificationEmail(
       subject: email.subject,
       text: email.text,
       ...(email.html ? { html: email.html } : {}),
+      ...(email.attachments ? { attachments: email.attachments } : {}),
     });
     return true;
   } catch (err) {

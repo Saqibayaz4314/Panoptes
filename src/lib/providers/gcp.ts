@@ -3,7 +3,7 @@
  *
  * Implements the full CloudProvider contract using pinned Google Cloud
  * client libraries (@google-cloud/compute, @google-cloud/storage,
- * @google-cloud/billing). Clients are constructed lazily per call; the
+ * @google-cloud/bigquery). Clients are constructed lazily per call; the
  * provider is safe to build per-request.
  *
  * Design decisions:
@@ -17,10 +17,10 @@
  *  - listVMs uses InstancesClient.aggregatedList — one call returns every
  *    zone (no region fan-out needed). Zone is normalized to a region by
  *    stripping the trailing letter (us-central1-a → us-central1).
- *  - listStorage skips object enumeration (sizeBytes = 0); the omission is
+ *  - listStorage skips object enumeration (sizeBytes = null); the omission is
  *    recorded in rawMeta.
- *  - listCosts is intentionally degraded — see the documented limitation
- *    below; it NEVER throws, so billing can't break a sync.
+ *  - listCosts reads project-scoped BigQuery billing export actuals, including
+ *    credits and exported USD conversion. Unavailable data produces a coverage issue.
  *  - VM actions need a zone, but the Compute API accepts instance *names*
  *    (not ids) — see resolveInstance() for the documented externalId
  *    contract.
@@ -35,7 +35,8 @@ import {
   protos,
 } from "@google-cloud/compute";
 import { Storage } from "@google-cloud/storage";
-import { CloudBillingClient } from "@google-cloud/billing";
+import { parseGcpBillingConfig, type GcpBillingConfig } from "./gcpBillingConfig";
+import { readGcpBillingExport, safeGcpBillingError } from "./gcpBilling";
 
 import {
   buildOpenPortFinding,
@@ -43,7 +44,9 @@ import {
   gcpProtocolExposesPorts,
   riskyPortsInSpec,
 } from "@/lib/security/rules";
+import { CollectionHealth } from "./collectionHealth";
 import type {
+  ActionPreview,
   CloudAccountContext,
   CloudProvider,
   CostEntry,
@@ -51,6 +54,7 @@ import type {
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
+  RemediationActionType,
 } from "./types";
 
 /** Credentials shape for GCP accounts (validated by the accounts route). */
@@ -59,7 +63,7 @@ interface GcpCredentials {
   serviceAccountJson: string;
   /** Optional explicit project override (defaults to the key's project_id). */
   projectId?: string;
-  /** Optional billing account id — enables the (limited) cost lookup. */
+  /** Optional filter; export configuration is required for actual costs. */
   billingAccountId?: string;
 }
 
@@ -171,10 +175,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 export class GcpProvider implements CloudProvider {
+  private readonly collectionHealth = new CollectionHealth();
+  getCollectionIssues() { return this.collectionHealth.snapshot(); }
+
   private readonly ctx: CloudAccountContext;
   private readonly creds: GcpCredentials;
   private readonly key: ServiceAccountKey;
   private readonly projectId: string;
+  private readonly billingConfig: GcpBillingConfig | null;
 
   constructor(ctx: CloudAccountContext) {
     this.ctx = ctx;
@@ -219,6 +227,7 @@ export class GcpProvider implements CloudProvider {
           ? raw.billingAccountId
           : undefined,
     };
+    this.billingConfig = parseGcpBillingConfig(raw);
     this.key = key;
     this.projectId = projectId;
   }
@@ -246,6 +255,7 @@ export class GcpProvider implements CloudProvider {
   }
 
   async listVMs(): Promise<NormalizedVM[]> {
+    this.collectionHealth.clear("vms");
     const instances = new InstancesClient(this.clientOptions());
     const vms: NormalizedVM[] = [];
 
@@ -256,6 +266,10 @@ export class GcpProvider implements CloudProvider {
         project: this.projectId,
         maxResults: ACTION_LOOKUP_MAX_RESULTS,
       })) {
+        if (scoped.warning?.code && scoped.warning.code !== "NO_RESULTS_ON_PAGE") {
+          this.collectionHealth.add({ scope: "vms", status: "partial", code: "gcp_zone_scan_warning",
+            message: "Google Cloud reported an incomplete zone listing. Previous VM records are retained; check project permissions and retry." });
+        }
         for (const instance of scoped.instances ?? []) {
           vms.push(this.normalizeInstance(instance));
         }
@@ -299,6 +313,7 @@ export class GcpProvider implements CloudProvider {
   }
 
   async listStorage(): Promise<NormalizedStorage[]> {
+    this.collectionHealth.clear("storage");
     const storage = new Storage(this.clientOptions());
 
     let buckets;
@@ -318,59 +333,43 @@ export class GcpProvider implements CloudProvider {
         region: location,
         // Object enumeration is deliberately skipped: it is O(object count)
         // and would make syncs prohibitively slow.
-        sizeBytes: 0,
+        sizeBytes: null,
         rawMeta: {
           storageClass: meta.storageClass ?? null,
           createdAt: meta.timeCreated
             ? new Date(meta.timeCreated as string).toISOString()
             : null,
           sizeNote:
-            "sizeBytes is 0 — object enumeration disabled for sync performance",
+            "Usage is unknown — object enumeration disabled for sync performance",
         },
       };
     });
   }
 
-  /**
-   * LIMITATION — GCP cost actuals:
-   * The Cloud Billing API v1 Node client (@google-cloud/billing) exposes no
-   * usage/actuals endpoint. Real cost data requires either the (restricted,
-   * billing-admin role) BigQuery billing export or the Cloud Billing API's
-   * budget endpoints, which don't return actual spend. So:
-   *   - Without `billingAccountId` in credentials: warn and return [].
-   *   - With it: we still verify the billing account is reachable (so a
-   *     misconfigured account surfaces a warning instead of silently
-   *     nothing), then return [] — the BigQuery export integration is out
-   *     of scope for this milestone.
-   * Either way this method NEVER throws, so billing can't break a sync.
-   */
+  /** Net exported charges for this project, grouped by UTC usage month and service. */
   async listCosts(months: number): Promise<CostEntry[]> {
-    void months;
-
-    if (!this.creds.billingAccountId) {
-      console.warn(
-        `[gcp] no billingAccountId configured for account ${this.ctx.accountId} — ` +
-          "Cloud Billing actuals require a BigQuery billing export; returning empty costs."
-      );
+    this.collectionHealth.clear("costs");
+    if (!this.billingConfig) {
+      this.collectionHealth.add({ scope: "costs", status: "unavailable", code: "gcp_billing_not_configured",
+        message: "GCP billing export is not configured. Add the BigQuery export table and location in the connection settings; a billing account ID alone does not provide actual costs." });
       return [];
     }
-
     try {
-      const billing = new CloudBillingClient(this.clientOptions());
-      await billing.getBillingAccount({
-        name: `billingAccounts/${this.creds.billingAccountId}`,
-      });
-      console.warn(
-        `[gcp] billing account ${this.creds.billingAccountId} is reachable, but the Cloud Billing ` +
-          "v1 client has no usage/actuals endpoint (BigQuery export required) — returning empty costs."
-      );
-    } catch (err) {
-      console.warn(
-        `[gcp] billing account lookup failed for account ${this.ctx.accountId} ` +
-          `(likely missing billingViewer role): ${errorMessage(err)} — returning empty costs.`
-      );
+      const costs = await readGcpBillingExport(this.key, this.projectId, this.billingConfig, months);
+      if (costs.length === 0) {
+        this.collectionHealth.add({ scope: "costs", status: "unavailable", code: "gcp_billing_no_data",
+          message: "The billing query returned no exported charges for this project and period. Check export setup, project scope and delivery delay; this does not prove zero spend." });
+      } else {
+        const newest = Math.max(...costs.map(cost => cost.source?.latestExportAt.getTime() ?? 0));
+        if (Date.now() - newest > 72 * 60 * 60 * 1000) this.collectionHealth.add({ scope: "costs", status: "partial", code: "gcp_billing_export_old",
+          message: "Imported billing rows have no export timestamp in the last 72 hours. This can reflect inactivity or export delay; compare freshness in Google Cloud Billing." });
+      }
+      return costs;
+    } catch (error) {
+      const safe = safeGcpBillingError(error);
+      this.collectionHealth.add({ scope: "costs", status: "unavailable", code: safe.code, message: safe.message });
+      return [];
     }
-    return [];
   }
 
   // -------------------------------------------------------------------------
@@ -600,5 +599,225 @@ export class GcpProvider implements CloudProvider {
   async restartVM(externalId: string): Promise<void> {
     // `reset` is GCP's hard reboot (equivalent to a power cycle).
     await this.runInstanceAction(externalId, "reset");
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 8 — provider-backed remediation actions + dry-run previews
+  // -------------------------------------------------------------------------
+
+  /** Port spec matches `port`? Specs like "80", "80-90" or "*" are handled. */
+  private static portSpecMatches(spec: string, port: number): boolean {
+    if (spec === "*") return true;
+    const dash = spec.indexOf("-");
+    if (dash === -1) return Number(spec) === port;
+    const from = Number(spec.slice(0, dash));
+    const to = Number(spec.slice(dash + 1));
+    return from <= port && port <= to;
+  }
+
+  async resizeVM(
+    externalId: string,
+    targetInstanceType: string
+  ): Promise<void> {
+    const { zone, instanceName } = await this.resolveInstance(externalId);
+    const instances = new InstancesClient(this.clientOptions());
+
+    try {
+      // GCP requires the instance to be stopped before changing machine type.
+      const [stopOp] = await instances.stop({
+        project: this.projectId,
+        zone,
+        instance: instanceName,
+      });
+      await stopOp.promise();
+
+      const [resizeOp] = await instances.setMachineType({
+        project: this.projectId,
+        zone,
+        instance: instanceName,
+        instancesSetMachineTypeRequestResource: {
+          machineType: `zones/${zone}/machineTypes/${targetInstanceType}`,
+        },
+      });
+      await resizeOp.promise();
+
+      const [startOp] = await instances.start({
+        project: this.projectId,
+        zone,
+        instance: instanceName,
+      });
+      await startOp.promise();
+    } catch (err) {
+      throw mapGcpAuthError(err);
+    }
+  }
+
+  async blockBucketPublicAccess(externalId: string): Promise<void> {
+    const storage = new Storage(this.clientOptions());
+    const bucket = storage.bucket(externalId);
+
+    try {
+      // Uniform bucket-level access disables object-level ACLs entirely;
+      // then strip any public IAM members that remain on the policy.
+      await bucket.setMetadata({
+        iamConfiguration: { uniformBucketLevelAccess: { enabled: true } },
+      });
+
+      const [policy] = await bucket.iam.getPolicy({ requestedPolicyVersion: 3 });
+      policy.bindings = (policy.bindings ?? []).filter(
+        (b) =>
+          !(b.members ?? []).some(
+            (m) => m === "allUsers" || m === "allAuthenticatedUsers"
+          )
+      );
+      await bucket.iam.setPolicy(policy);
+    } catch (err) {
+      throw mapGcpAuthError(err);
+    }
+  }
+
+  async revokeSecurityGroupRule(
+    groupId: string,
+    port: number,
+    cidr: string
+  ): Promise<void> {
+    const firewalls = new FirewallsClient(this.clientOptions());
+
+    try {
+      const [rule] = await firewalls.get({
+        project: this.projectId,
+        firewall: groupId,
+      });
+      const exposes = (rule.allowed ?? []).some((a) => {
+        const proto = (a.IPProtocol ?? "tcp").toLowerCase();
+        if (!["tcp", "udp", "all", "*"].includes(proto)) return false;
+        const specs = a.ports?.length ? a.ports : ["*"];
+        const portMatch = specs.some((s) =>
+          GcpProvider.portSpecMatches(s, port)
+        );
+        const cidrMatch = (rule.sourceRanges ?? []).includes(cidr);
+        return portMatch && cidrMatch;
+      });
+
+      if (!exposes) {
+        throw new Error(
+          `Firewall rule ${groupId} does not expose port ${port} from ${cidr} — nothing to revoke.`
+        );
+      }
+
+      const [op] = await firewalls.delete({
+        project: this.projectId,
+        firewall: groupId,
+      });
+      await op.promise();
+    } catch (err) {
+      throw mapGcpAuthError(err);
+    }
+  }
+
+  async previewRemediation(
+    actionType: RemediationActionType,
+    payload: Record<string, unknown>
+  ): Promise<ActionPreview> {
+    try {
+      if (actionType === "vm_resize") {
+        const externalId = String(payload.externalId ?? "");
+        const target = String(payload.targetInstanceType ?? "");
+        const { zone, instanceName } = await this.resolveInstance(externalId);
+        const instances = new InstancesClient(this.clientOptions());
+        const [instance] = await instances.get({
+          project: this.projectId,
+          zone,
+          instance: instanceName,
+        });
+        const machineTypeUrl = instance.machineType ?? "";
+        const current = machineTypeUrl.split("/").pop() || "unknown";
+        const state = instance.status ?? "unknown";
+
+        return {
+          actionType,
+          summary: `Resize VM ${externalId} from ${current} to ${target}.`,
+          currentState: { instanceType: current, status: state, zone },
+          changes: {
+            instanceType: { from: current, to: target },
+            requiresStop: state !== "TERMINATED" && state !== "STOPPED",
+          },
+          rollbackGuidance: [
+            `Stop the instance, then run: gcloud compute instances set-machine-type ${instanceName} --zone ${zone} --machine-type ${current}`,
+          ],
+        };
+      }
+
+      if (actionType === "bucket_block_public") {
+        const bucketName = String(payload.externalId ?? "");
+        const storage = new Storage(this.clientOptions());
+        const bucket = storage.bucket(bucketName);
+        const [metadata] = await bucket.getMetadata();
+        const [policy] = await bucket.iam.getPolicy({ requestedPolicyVersion: 3 });
+        const publicMembers = (policy.bindings ?? []).flatMap((b) =>
+          (b.members ?? []).filter(
+            (m) => m === "allUsers" || m === "allAuthenticatedUsers"
+          )
+        );
+        const uniformAccess = Boolean(
+          metadata.iamConfiguration?.uniformBucketLevelAccess?.enabled
+        );
+
+        return {
+          actionType,
+          summary: `Block public access on bucket ${bucketName}.`,
+          currentState: { publicMembers, uniformBucketLevelAccess: uniformAccess },
+          changes: {
+            enablesUniformBucketLevelAccess: !uniformAccess,
+            removesPublicMembers: publicMembers.length,
+          },
+          rollbackGuidance: [
+            "GCS console → bucket → Permissions → re-add allUsers/allAuthenticatedUsers as needed.",
+          ],
+        };
+      }
+
+      // sg_revoke_rule — for GCP the "security group" is a VPC firewall rule.
+      const groupId = String(payload.groupId ?? "");
+      const port = Number(payload.port);
+      const cidr = String(payload.cidr ?? "");
+      const firewalls = new FirewallsClient(this.clientOptions());
+      const [rule] = await firewalls.get({
+        project: this.projectId,
+        firewall: groupId,
+      });
+      const matching = (rule.allowed ?? [])
+        .map((a) => {
+          const specs = a.ports?.length ? a.ports : ["*"];
+          const portMatch = specs.some((s) =>
+            GcpProvider.portSpecMatches(s, port)
+          );
+          return { protocol: a.IPProtocol ?? null, ports: a.ports ?? null, portMatch };
+        })
+        .filter((e) => e.portMatch);
+      const cidrMatch = (rule.sourceRanges ?? []).includes(cidr);
+
+      return {
+        actionType,
+        summary:
+          matching.length === 0 || !cidrMatch
+            ? `Firewall rule ${groupId} does not expose port ${port} from ${cidr} — the action would have no effect.`
+            : `Delete firewall rule ${groupId}, which exposes port ${port} from ${cidr}.`,
+        currentState: {
+          firewallName: rule.name ?? groupId,
+          direction: rule.direction ?? "INGRESS",
+          sourceRanges: rule.sourceRanges ?? [],
+          allowed: matching,
+        },
+        changes: {
+          deletesWholeFirewallRule: matching.length > 0 && cidrMatch,
+        },
+        rollbackGuidance: [
+          `gcloud compute firewall-rules create ${groupId} --allow tcp:${port} --source-ranges ${cidr} --direction INGRESS`,
+        ],
+      };
+    } catch (err) {
+      throw mapGcpAuthError(err);
+    }
   }
 }

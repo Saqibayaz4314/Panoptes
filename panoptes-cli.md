@@ -1,7 +1,7 @@
 # Panoptes CLI - Development Roadmap
 
 Date: 2026-10-23  
-Status: Local alpha implemented in `packages/cli`: 118 API command mappings plus email/password login, logout, profiles, nested help, tables/JSON, confirmations, 2FA prompts and exports. npm publication and live-provider acceptance are pending.
+Status: Local alpha implemented in `packages/cli`: 140 API command mappings plus email/password login, logout, profiles, nested help, tables/JSON, confirmations, 2FA prompts and exports. npm publication and live-provider acceptance are pending.
 
 ## Implementation update (2026-10-25)
 

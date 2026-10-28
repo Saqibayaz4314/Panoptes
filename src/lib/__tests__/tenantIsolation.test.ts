@@ -29,7 +29,13 @@ function makeSession(
   role: SessionUser["role"],
   orgId = "org-alpha"
 ): SessionUser {
-  return { userId: `user-${role}`, organizationId: orgId, role, email: `${role}@demo.local` };
+  return {
+    userId: `user-${role}`,
+    organizationId: orgId,
+    role,
+    email: `${role}@demo.local`,
+    sessionId: `sess-${role}`,
+  };
 }
 
 // ---------------------------------------------------------------------------

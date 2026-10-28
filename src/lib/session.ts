@@ -12,6 +12,11 @@ export interface SessionUser {
   organizationId: string;
   role: UserRole;
   email: string;
+  /**
+   * Feature 8: id of the tracked UserSession row backing this JWT
+   * ("" for pre-tracking legacy sessions).
+   */
+  sessionId: string;
 }
 
 /**
@@ -56,6 +61,7 @@ export async function requireSession(): Promise<SessionUser> {
     organizationId: session.user.organizationId,
     role: session.user.role,
     email: session.user.email ?? "",
+    sessionId: session.user.sessionId ?? "",
   };
 }
 

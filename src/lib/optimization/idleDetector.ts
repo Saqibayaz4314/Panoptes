@@ -1,10 +1,10 @@
 /**
- * Idle resource detector — flags VMs that are running but show no activity.
+ * Review candidates from recent inventory and tags; does not measure idleness.
  *
  * Detection heuristic (works with the data Panoptes already syncs):
  * - VM is in `running` state
- * - VM has not changed status (lastSyncedAt shows the same "running" state)
- *   for more than IDLE_DAYS_THRESHOLD days
+ * - Inventory observation is valid and no more than one day old
+ * - No production/active tags (absence of tags is NOT utilization evidence)
  * - VM's estimated monthly cost exceeds MIN_MONTHLY_COST (suppresses noise
  *   from tiny/free-tier instances)
  *
@@ -14,9 +14,6 @@
  */
 
 import type { RecommendationSeverity } from "@/models/CostRecommendation";
-
-/** Days of uninterrupted "running" before a VM is flagged idle. */
-export const IDLE_DAYS_THRESHOLD = 7;
 
 /** Minimum estimated monthly cost to consider a VM worth flagging. */
 export const MIN_MONTHLY_COST = 5;
@@ -51,7 +48,12 @@ export interface IdleRecommendation {
   fingerprint: string;
   metadata: {
     instanceType: string;
-    idleDays: number;
+    idleDays: null;
+    evidenceSource: "inventory_and_tags";
+    utilizationMeasured: false;
+    observedAt: string;
+    confidence: "low";
+    pricingBasis: "static_usd_730h_estimate";
     status: string;
   };
 }
@@ -130,36 +132,20 @@ export function detectIdleResources(
   now: Date = new Date()
 ): IdleRecommendation[] {
   const results: IdleRecommendation[] = [];
-  const thresholdMs = IDLE_DAYS_THRESHOLD * 24 * 60 * 60 * 1000;
 
   for (const res of resources) {
     // Only VMs in running state
     if (res.type !== "vm" || res.status !== "running") continue;
 
-    // Must have a lastSyncedAt to compute idle duration
+    // A sync timestamp proves only when this single observation was recorded.
     if (!res.lastSyncedAt) continue;
 
-    // Calculate how long this VM has been continuously synced as "running".
-    // Since we sync every ~10 min and the sync overwrites lastSyncedAt,
-    // if lastSyncedAt is recent it means the VM has been running through
-    // all those sync cycles. We check if the VM was created/started
-    // more than IDLE_DAYS_THRESHOLD ago by checking the age of the
-    // resource itself.
-    const syncAge = now.getTime() - new Date(res.lastSyncedAt).getTime();
+    const observedAt = new Date(res.lastSyncedAt);
+    const syncAge = now.getTime() - observedAt.getTime();
 
     // If the resource hasn't been synced recently (> 1 day), skip it —
     // the data is stale and we can't make a reliable determination.
-    if (syncAge > 24 * 60 * 60 * 1000) continue;
-
-    // For idle detection, we use the fact that if a VM is running and has
-    // been synced continuously, it's been running at least since the first
-    // sync. Since we don't track state history, we flag any running VM
-    // as potentially idle and let the user decide. The key value is the
-    // estimated savings — users care about the dollar amount.
-    //
-    // In a real production scenario, you'd track state transitions. For
-    // now, we flag VMs that have been consistently running (lastSyncedAt
-    // keeps updating = consistently seen as running) over the threshold.
+    if (!Number.isFinite(syncAge) || syncAge < 0 || syncAge > 24 * 60 * 60 * 1000) continue;
     const monthlyCost = estimateMonthlyCost(res.instanceType);
 
     // Skip tiny instances below the noise floor
@@ -177,18 +163,17 @@ export function detectIdleResources(
     // Don't flag production-tagged resources
     if (hasActiveTags) continue;
 
-    const idleDays = Math.max(IDLE_DAYS_THRESHOLD, Math.round(thresholdMs / (24 * 60 * 60 * 1000)));
-
     results.push({
       resourceId: res._id,
       cloudAccountId: res.cloudAccountId,
       type: "idle_resource",
       severity: idleSeverity(monthlyCost),
-      title: `VM "${res.name}" may be idle`,
+      title: `Review VM "${res.name}" for possible savings`,
       description:
-        `This ${res.instanceType ?? "VM"} instance in ${res.region ?? "unknown region"} has been ` +
-        `running continuously. If it's not actively serving traffic, stopping it ` +
-        `could save ~${formatUSD(monthlyCost)}/month.`,
+        `This ${res.instanceType ?? "VM"} instance in ${res.region ?? "unknown region"} was observed running ` +
+        `without production/active tags. Utilization and idle duration are unknown. ` +
+        `Check traffic and ownership before stopping it. Potential compute savings of ~${formatUSD(monthlyCost)}/month ` +
+        `use a static 730-hour estimate, not actual billing; storage and other charges may continue.`,
       estimatedMonthlySavings: Math.round(monthlyCost * 100) / 100,
       resourceName: res.name,
       provider: res.provider,
@@ -196,7 +181,12 @@ export function detectIdleResources(
       fingerprint: `idle_resource:${res._id}`,
       metadata: {
         instanceType: res.instanceType ?? "unknown",
-        idleDays,
+        idleDays: null,
+        evidenceSource: "inventory_and_tags",
+        utilizationMeasured: false,
+        observedAt: observedAt.toISOString(),
+        confidence: "low",
+        pricingBasis: "static_usd_730h_estimate",
         status: res.status,
       },
     });

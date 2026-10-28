@@ -44,6 +44,8 @@ import {
   classifyRisk,
   validatePayload,
   buildExpectedEffect,
+  serializeActionRequest,
+  actionPermissions,
   type ActionPayload,
 } from "@/lib/approval/engine";
 
@@ -53,6 +55,7 @@ const createSchema = z.object({
   actionType: z.enum(ACTION_TYPES),
   cloudAccountId: z.string().min(1),
   resourceId: z.string().optional(),
+  region: z.string().trim().min(1).max(128).optional(),
   reason: z.string().trim().min(10, { message: "Reason must be at least 10 characters" }).max(1000),
   payload: z.record(z.string(), z.unknown()).default({}),
 });
@@ -92,6 +95,15 @@ export async function POST(req: NextRequest) {
     }
 
     const { actionType, cloudAccountId, resourceId, reason, payload } = parsed.data;
+    if (payload.externalId !== undefined && typeof payload.externalId !== "string") {
+      return NextResponse.json({ error: "payload.externalId must be a string" }, { status: 400 });
+    }
+    if (actionType !== "sg_revoke_rule" && !actionType.startsWith("k8s_") && !resourceId && !payload.externalId) {
+      return NextResponse.json({ error: "Select a resourceId or supply payload.externalId" }, { status: 400 });
+    }
+    if (actionType.startsWith("k8s_")) {
+      return NextResponse.json({ error: "Create deployment requests through the Kubernetes cluster rollout endpoints" }, { status: 400 });
+    }
 
     if (!mongoose.isValidObjectId(cloudAccountId)) {
       return NextResponse.json({ error: "Cloud account not found" }, { status: 404 });
@@ -110,29 +122,40 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Cloud account not found" }, { status: 404 });
     }
 
-    // Optionally resolve the resource for display fields.
+    // Bind the target shown to the reviewer to the actual provider target.
     let resourceName: string | null = null;
     let resourceExternalId: string | null = null;
-    let region: string | null = null;
+    let region: string | null = parsed.data.region ?? null;
     let resolvedResourceId: string | undefined = undefined;
 
-    if (resourceId) {
-      if (!mongoose.isValidObjectId(resourceId)) {
+    if (actionType !== "sg_revoke_rule") {
+      if (resourceId && !mongoose.isValidObjectId(resourceId)) {
         return NextResponse.json({ error: "Resource not found" }, { status: 404 });
       }
       const resource = await Resource.findOne({
-        _id: resourceId,
+        ...(resourceId ? { _id: resourceId } : { externalId: payload.externalId }),
         cloudAccountId,
+        provider: account.provider,
+        type: actionType.startsWith("vm_") ? "vm" : "storage",
       })
-        .select("name externalId region")
+        .select("name externalId region type")
         .lean();
       if (!resource) {
-        return NextResponse.json({ error: "Resource not found" }, { status: 404 });
+        return NextResponse.json({ error: "Resource not found. Sync inventory before requesting this action." }, { status: 404 });
       }
+      if ((payload.externalId !== undefined && payload.externalId !== resource.externalId) ||
+          (region && region !== resource.region)) {
+        return NextResponse.json({ error: "Payload target does not match the selected resource" }, { status: 400 });
+      }
+      payload.externalId = resource.externalId;
       resourceName = resource.name ?? null;
       resourceExternalId = resource.externalId ?? null;
       region = resource.region ?? null;
       resolvedResourceId = String(resource._id);
+    } else {
+      if (resourceId) return NextResponse.json({ error: "Network rules use groupId, not a VM or bucket resourceId" }, { status: 400 });
+      resourceExternalId = typeof payload.groupId === "string" ? payload.groupId : null;
+      resourceName = resourceExternalId;
     }
 
     // Validate action-specific payload fields.
@@ -178,7 +201,7 @@ export async function POST(req: NextRequest) {
       reason,
     });
 
-    return NextResponse.json({ actionRequest: doc.toObject() }, { status: 201 });
+    return NextResponse.json({ actionRequest: serializeActionRequest(doc.toObject() as Record<string, unknown>) }, { status: 201 });
   } catch (err) {
     return toAuthErrorResponse(err);
   }
@@ -219,10 +242,10 @@ export async function GET(req: NextRequest) {
     ]);
 
     return NextResponse.json({
-      actionRequests: items.map((r) => ({ ...r, id: String(r._id) })),
+      actionRequests: items.map((r) => ({ ...serializeActionRequest(r as Record<string, unknown>), permissions: actionPermissions(r as Record<string, unknown>, session) })),
       total,
       page,
-      totalPages: Math.ceil(total / limit),
+      totalPages: Math.max(1, Math.ceil(total / limit)),
     });
   } catch (err) {
     return toAuthErrorResponse(err);

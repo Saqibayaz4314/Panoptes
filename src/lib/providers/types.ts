@@ -36,8 +36,8 @@ export interface NormalizedStorage {
   externalId: string;
   name: string;
   region: string;
-  /** Total used bytes (may be an estimate — providers report this lazily). */
-  sizeBytes: number;
+  /** Used bytes when measured; null when usage was not collected. Zero means measured empty. */
+  sizeBytes: number | null;
   rawMeta: Record<string, unknown>;
 }
 
@@ -49,6 +49,40 @@ export interface CostEntry {
   currency: string;
   periodStart: Date;
   periodEnd: Date;
+  /** Audit basis for imported GCP charges; amounts are normalized using Google's exported rate. */
+  source?: {
+    kind: "gcp_billing_export";
+    basis: "usage_month";
+    sourceCurrencies: string[];
+    grossAmountUsd: number;
+    creditsAmountUsd: number;
+    latestExportAt: Date;
+  };
+}
+
+export type RemediationActionType =
+  | "vm_resize"
+  | "bucket_block_public"
+  | "sg_revoke_rule";
+
+/**
+ * Structured dry-run preview of a remediation action (Phase 8). Produced by
+ * read-only provider calls — no resource is modified. `currentState` /
+ * `changes` are plain JSON facts (never credentials) shown to the requester
+ * before approval, and `rollbackGuidance` tells the operator how to undo the
+ * change after execution.
+ */
+export interface ActionPreview {
+  /** The action type this preview describes (remediation or k8s action). */
+  actionType: string;
+  /** Plain-English summary of what currently exists / what would change. */
+  summary: string;
+  /** Facts about the resource right now (instance type, policy status…). */
+  currentState: Record<string, unknown>;
+  /** What executing the action will change. */
+  changes: Record<string, unknown>;
+  /** Step-by-step undo instructions (provider-specific commands/consoles). */
+  rollbackGuidance: string[];
 }
 
 /** Finding categories emitted by the security posture scanner (Module D). */
@@ -87,6 +121,9 @@ export interface NormalizedSecurityFinding {
  * the provider-side `externalId` (not the Mongo `_id`).
  */
 export interface CloudProvider {
+  /** Coverage gaps from the most recent list calls on this instance. */
+  getCollectionIssues?(): import("./collectionHealth").CollectionIssue[];
+
   /**
    * Validate that the stored credentials actually work. Resolves silently on
    * success; throws (with a human-readable message) on failure. Called when
@@ -114,6 +151,38 @@ export interface CloudProvider {
   startVM(externalId: string, region?: string): Promise<void>;
   stopVM(externalId: string, region?: string): Promise<void>;
   restartVM(externalId: string, region?: string): Promise<void>;
+
+  /**
+   * Resize a VM to a different instance type. Implementations must stop the
+   * VM first (where the provider requires it), apply the change, then bring
+   * it back up.
+   */
+  resizeVM(
+    externalId: string,
+    targetInstanceType: string,
+    region?: string
+  ): Promise<void>;
+
+  /** Remove public access (ACLs/policies) from a storage bucket/container. */
+  blockBucketPublicAccess(externalId: string, region?: string): Promise<void>;
+
+  /** Delete the inbound rule exposing `port` to `cidr` on a security group. */
+  revokeSecurityGroupRule(
+    groupId: string,
+    port: number,
+    cidr: string,
+    region?: string
+  ): Promise<void>;
+
+  /**
+   * Read-only dry-run preview for a remediation action (Phase 8). Never
+   * mutates anything — used by the dry-run endpoint and for before/after
+   * evidence capture around real executions.
+   */
+  previewRemediation(
+    actionType: RemediationActionType,
+    payload: Record<string, unknown>
+  ): Promise<ActionPreview>;
 
   /**
    * OPTIONAL security posture scan (Module D). Returns the account's current

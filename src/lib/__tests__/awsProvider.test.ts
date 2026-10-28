@@ -58,13 +58,34 @@ vi.mock("@aws-sdk/client-ec2", () => {
       this.input = input;
     }
   }
+  class DescribeSecurityGroupsCommand {
+    input: { GroupIds?: string[] };
+    constructor(input: { GroupIds?: string[] }) {
+      this.input = input;
+    }
+  }
+  class ModifyInstanceAttributeCommand {
+    input: { InstanceId: string; InstanceType?: { Value: string } };
+    constructor(input: { InstanceId: string; InstanceType?: { Value: string } }) {
+      this.input = input;
+    }
+  }
+  class RevokeSecurityGroupIngressCommand {
+    input: { GroupId: string; IpPermissions: unknown[] };
+    constructor(input: { GroupId: string; IpPermissions: unknown[] }) {
+      this.input = input;
+    }
+  }
   return {
     EC2Client,
     DescribeRegionsCommand,
     DescribeInstancesCommand,
+    DescribeSecurityGroupsCommand,
     StartInstancesCommand,
     StopInstancesCommand,
     RebootInstancesCommand,
+    ModifyInstanceAttributeCommand,
+    RevokeSecurityGroupIngressCommand,
   };
 });
 
@@ -78,14 +99,46 @@ vi.mock("@aws-sdk/client-s3", () => {
       return mocks.s3Send(...args);
     }
   }
-  class ListBucketsCommand {}
+  class ListBucketsCommand { constructor(public input: { ContinuationToken?: string; MaxBuckets?: number }) {} }
   class GetBucketLocationCommand {
     input: unknown;
     constructor(input: unknown) {
       this.input = input;
     }
   }
-  return { S3Client, ListBucketsCommand, GetBucketLocationCommand };
+  class PutBucketAclCommand {
+    input: { Bucket: string; ACL: string };
+    constructor(input: { Bucket: string; ACL: string }) {
+      this.input = input;
+    }
+  }
+  class PutPublicAccessBlockCommand {
+    input: { Bucket: string; PublicAccessBlockConfiguration: unknown };
+    constructor(input: { Bucket: string; PublicAccessBlockConfiguration: unknown }) {
+      this.input = input;
+    }
+  }
+  class GetPublicAccessBlockCommand {
+    input: { Bucket: string };
+    constructor(input: { Bucket: string }) {
+      this.input = input;
+    }
+  }
+  class GetBucketPolicyStatusCommand {
+    input: { Bucket: string };
+    constructor(input: { Bucket: string }) {
+      this.input = input;
+    }
+  }
+  return {
+    S3Client,
+    ListBucketsCommand,
+    GetBucketLocationCommand,
+    PutBucketAclCommand,
+    PutPublicAccessBlockCommand,
+    GetPublicAccessBlockCommand,
+    GetBucketPolicyStatusCommand,
+  };
 });
 
 vi.mock("@aws-sdk/client-cost-explorer", () => {
@@ -111,8 +164,17 @@ import { AwsProvider, clearAwsRegionCache } from "@/lib/providers/aws";
 import {
   DescribeInstancesCommand,
   DescribeRegionsCommand,
+  DescribeSecurityGroupsCommand,
+  ModifyInstanceAttributeCommand,
+  RevokeSecurityGroupIngressCommand,
   StartInstancesCommand,
 } from "@aws-sdk/client-ec2";
+import {
+  GetBucketPolicyStatusCommand,
+  GetPublicAccessBlockCommand,
+  PutBucketAclCommand,
+  PutPublicAccessBlockCommand,
+} from "@aws-sdk/client-s3";
 
 function makeProvider(accountId: string): AwsProvider {
   return new AwsProvider({
@@ -270,7 +332,9 @@ describe("AwsProvider.listVMs", () => {
       return base(...args);
     });
 
-    const vms = await makeProvider("acc-partial").listVMs();
+    const provider = makeProvider("acc-partial");
+    const vms = await provider.listVMs();
+    expect(provider.getCollectionIssues()).toEqual([expect.objectContaining({ scope: "vms", code: "aws_region_scan_failed" })]);
 
     // Exactly one region succeeded → exactly one VM.
     expect(vms).toHaveLength(1);
@@ -348,5 +412,237 @@ describe("AwsProvider VM actions", () => {
     expect(call).toBeDefined();
     const cmd = call![0] as { input: { InstanceIds: string[] } };
     expect(cmd.input.InstanceIds).toEqual(["i-0abc123"]);
+  });
+});
+
+describe("AwsProvider remediation actions (Phase 8)", () => {
+  it("resizeVM stops, waits for stopped, modifies type, and starts again", async () => {
+    const states = ["stopping", "stopped"];
+    mocks.ec2Send.mockImplementation(async (cmd: unknown) => {
+      if (cmd instanceof DescribeInstancesCommand) {
+        return {
+          Reservations: [
+            {
+              Instances: [
+                instance("i-resize", states.length > 0 ? states.shift()! : "running"),
+              ],
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    await makeProvider("acc-resize").resizeVM("i-resize", "t3.large");
+
+    const modify = mocks.ec2Send.mock.calls.find(
+      (c) => c[0] instanceof ModifyInstanceAttributeCommand
+    );
+    expect(modify).toBeDefined();
+    expect(
+      (modify![0] as { input: { InstanceType?: { Value: string } } }).input
+        .InstanceType?.Value
+    ).toBe("t3.large");
+
+    const sequence = mocks.ec2Send.mock.calls.map((c) => c[0].constructor.name);
+    const stopIdx = sequence.indexOf("StopInstancesCommand");
+    const modifyIdx = sequence.indexOf("ModifyInstanceAttributeCommand");
+    const startIdx = sequence.lastIndexOf("StartInstancesCommand");
+    expect(stopIdx).toBeGreaterThanOrEqual(0);
+    expect(modifyIdx).toBeGreaterThan(stopIdx);
+    expect(startIdx).toBeGreaterThan(modifyIdx);
+  });
+
+  it("resizeVM fails cleanly when the instance never stops", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.ec2Send.mockImplementation(async (cmd: unknown) => {
+        if (cmd instanceof DescribeInstancesCommand) {
+          return {
+            Reservations: [{ Instances: [instance("i-stuck", "stopping")] }],
+          };
+        }
+        return {};
+      });
+
+      const promise = makeProvider("acc-stuck").resizeVM("i-stuck", "t3.large");
+      // Attach the expectation BEFORE advancing timers so a rejection that
+      // happens during the advance is observed, not unhandled.
+      const assertion = expect(promise).rejects.toThrow(
+        /Timed out waiting for VM i-stuck to stop/
+      );
+      // The 3s poll interval fires 40 times → past the 120s deadline.
+      await vi.advanceTimersByTimeAsync(40 * 3000);
+      await assertion;
+      const modify = mocks.ec2Send.mock.calls.find(
+        (c) => c[0] instanceof ModifyInstanceAttributeCommand
+      );
+      expect(modify).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("blockBucketPublicAccess pins ACL private + public-access block", async () => {
+    mocks.s3Send.mockResolvedValue({});
+
+    await makeProvider("acc-bucket").blockBucketPublicAccess("my-bucket");
+
+    const acl = mocks.s3Send.mock.calls.find(
+      (c) => c[0] instanceof PutBucketAclCommand
+    );
+    expect(acl).toBeDefined();
+    expect((acl![0] as { input: { ACL: string } }).input.ACL).toBe("private");
+
+    const block = mocks.s3Send.mock.calls.find(
+      (c) => c[0] instanceof PutPublicAccessBlockCommand
+    );
+    expect(block).toBeDefined();
+    const cfg = (block![0] as { input: { PublicAccessBlockConfiguration: Record<string, boolean> } })
+      .input.PublicAccessBlockConfiguration;
+    expect(cfg).toMatchObject({
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      RestrictPublicBuckets: true,
+    });
+  });
+
+  it("revokeSecurityGroupRule revokes only the matching ingress rule", async () => {
+    const matching = {
+      FromPort: 22,
+      ToPort: 22,
+      IpProtocol: "tcp",
+      IpRanges: [{ CidrIp: "0.0.0.0/0" }],
+    };
+    const unrelated = {
+      FromPort: 443,
+      ToPort: 443,
+      IpProtocol: "tcp",
+      IpRanges: [{ CidrIp: "0.0.0.0/0" }],
+    };
+    mocks.ec2Send.mockImplementation(async (cmd: unknown) => {
+      if (cmd instanceof DescribeSecurityGroupsCommand) {
+        return {
+          SecurityGroups: [
+            { GroupId: "sg-123", GroupName: "default", IpPermissions: [matching, unrelated] },
+          ],
+        };
+      }
+      return {};
+    });
+
+    await makeProvider("acc-sg").revokeSecurityGroupRule("sg-123", 22, "0.0.0.0/0");
+
+    const revoke = mocks.ec2Send.mock.calls.find(
+      (c) => c[0] instanceof RevokeSecurityGroupIngressCommand
+    );
+    expect(revoke).toBeDefined();
+    const input = (revoke![0] as { input: { GroupId: string; IpPermissions: unknown[] } }).input;
+    expect(input.GroupId).toBe("sg-123");
+    expect(input.IpPermissions).toEqual([matching]);
+  });
+
+  it("revokeSecurityGroupRule throws when nothing matches", async () => {
+    mocks.ec2Send.mockImplementation(async (cmd: unknown) => {
+      if (cmd instanceof DescribeSecurityGroupsCommand) {
+        return { SecurityGroups: [{ GroupId: "sg-123", IpPermissions: [] }] };
+      }
+      return {};
+    });
+
+    await expect(
+      makeProvider("acc-sg-empty").revokeSecurityGroupRule("sg-123", 22, "0.0.0.0/0")
+    ).rejects.toThrow(/nothing to revoke/);
+  });
+
+  it("previewRemediation vm_resize reports current type and rollback", async () => {
+    mocks.ec2Send.mockImplementation(async (cmd: unknown) => {
+      if (cmd instanceof DescribeInstancesCommand) {
+        return {
+          Reservations: [{ Instances: [instance("i-preview", "running")] }],
+        };
+      }
+      return {};
+    });
+
+    const preview = await makeProvider("acc-preview").previewRemediation("vm_resize", {
+      externalId: "i-preview",
+      targetInstanceType: "t3.large",
+    });
+
+    expect(preview.currentState).toMatchObject({ instanceType: "t3.medium" });
+    expect(preview.changes).toMatchObject({
+      instanceType: { from: "t3.medium", to: "t3.large" },
+    });
+    expect(preview.rollbackGuidance[0]).toContain("t3.medium");
+  });
+
+  it("previewRemediation bucket_block_public tolerates missing access block", async () => {
+    mocks.s3Send.mockImplementation(async (cmd: unknown) => {
+      if (cmd instanceof GetPublicAccessBlockCommand) {
+        throw Object.assign(new Error("none"), {
+          name: "NoSuchPublicAccessBlockConfiguration",
+        });
+      }
+      if (cmd instanceof GetBucketPolicyStatusCommand) {
+        return { PolicyStatus: { IsPublic: true } };
+      }
+      throw new Error("unexpected command");
+    });
+
+    const preview = await makeProvider("acc-bucket-preview").previewRemediation(
+      "bucket_block_public",
+      { externalId: "my-bucket" }
+    );
+
+    expect(preview.currentState.policyIsPublic).toBe(true);
+    expect(preview.currentState.publicAccessBlock).toBeNull();
+    expect(preview.changes).toMatchObject({ blocksAllPublicAccess: true });
+  });
+});
+
+describe("AWS complete collection boundaries", () => {
+  it("collects every S3 page and uses unknown when location permission is denied", async () => {
+    mocks.s3Send.mockImplementation(async (cmd: { input?: { ContinuationToken?: string } }) => {
+      if (cmd.constructor.name === "ListBucketsCommand") return cmd.input?.ContinuationToken
+        ? { Buckets: [{ Name: "second" }] }
+        : { Buckets: [{ Name: "first" }], ContinuationToken: "next" };
+      throw new Error("access denied");
+    });
+    const provider = makeProvider("paginated-storage");
+    const buckets = await provider.listStorage();
+    expect(buckets.map(b => b.name)).toEqual(["first", "second"]);
+    expect(buckets.every(b => b.region === "unknown")).toBe(true);
+    expect(provider.getCollectionIssues()[0].code).toBe("aws_bucket_location_unavailable");
+  });
+  it("follows Cost Explorer tokens and combines service rows split across pages", async () => {
+    const period = (amount: string) => ({ TimePeriod: { Start: "2026-09-01", End: "2026-10-01" }, Groups: [
+      { Keys: ["EC2"], Metrics: { UnblendedCost: { Amount: amount, Unit: "USD" } } }
+    ] });
+    mocks.ceSend.mockResolvedValueOnce({ ResultsByTime: [period("10")], NextPageToken: "next" })
+      .mockResolvedValueOnce({ ResultsByTime: [period("7")] });
+    const result = await makeProvider("paginated-costs").listCosts(6);
+    expect(result).toHaveLength(1);
+    expect(result[0].amount).toBe(17);
+    expect(mocks.ceSend.mock.calls[1][0].input.NextPageToken).toBe("next");
+  });
+  it("rejects a repeated billing pagination token instead of saving a truncated total", async () => {
+    mocks.ceSend.mockResolvedValue({ ResultsByTime: [], NextPageToken: "same" });
+    await expect(makeProvider("repeated-cost-token").listCosts(6)).rejects.toThrow("pagination did not advance");
+  });
+  it("reports disabled Cost Explorer as unavailable, not zero spend", async () => {
+    mocks.ceSend.mockRejectedValue(Object.assign(new Error("disabled"), { name: "SubscriptionRequiredException" }));
+    const provider = makeProvider("disabled-billing");
+    await provider.listCosts(6);
+    expect(provider.getCollectionIssues()).toEqual([expect.objectContaining({ scope: "costs", status: "unavailable" })]);
+  });
+  it("requests exactly the requested calendar months including the current month", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-27T12:00:00Z"));
+      mocks.ceSend.mockResolvedValue({ ResultsByTime: [] });
+      await makeProvider("month-window").listCosts(6);
+      expect(mocks.ceSend.mock.calls[0][0].input.TimePeriod).toEqual({ Start: "2026-05-01", End: "2026-10-27" });
+    } finally { vi.useRealTimers(); }
   });
 });

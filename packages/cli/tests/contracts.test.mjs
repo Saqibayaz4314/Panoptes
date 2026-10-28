@@ -47,6 +47,18 @@ test("request contracts map user-friendly flags, types and paths", async () => {
     path: "/k8s-clusters/cluster-id/deployments/default/api/scale", body: { replicas: 0 },
   });
   assert.deepEqual(await buildRequest(find("security resolve"), ["finding-id"], {}), { path: "/security/findings/finding-id", body: { status: "resolved" } });
+  assert.deepEqual(await buildRequest(find("k8s deployments rollback"), ["cluster-id", "default", "api"], { reason: "restore the stable revision" }), {
+    path: "/k8s-clusters/cluster-id/deployments/default/api/rollback", body: { reason: "restore the stable revision" },
+  });
+  assert.deepEqual(await buildRequest(find("orgs switch"), [], { org: "org-id" }), { path: "/organizations/switch", body: { organizationId: "org-id" } });
+  assert.equal(find("approvals dry-run").confirm, false);
+  const scheduled = await buildRequest(find("reports scheduled create"), [], { name: "Weekly", frequency: "weekly", recipients: "cfo@acme.io, ceo@acme.io" });
+  assert.equal(scheduled.path, "/reports/scheduled");
+  assert.deepEqual(scheduled.body.recipients, ["cfo@acme.io", "ceo@acme.io"]);
+  const share = await buildRequest(find("reports share-links create"), [], { name: "Q4", "expires-in": "14" });
+  assert.equal(share.path, "/reports/share-links");
+  assert.equal(share.body.expiresInDays, 14);
+  assert.deepEqual(await buildRequest(find("sessions revoke"), ["sess-id"], {}), { path: "/sessions/sess-id", body: {} });
   assert.deepEqual(await buildRequest(find("ai ask"), ["Where is spend rising?"], {}), { path: "/ai/query", body: { question: "Where is spend rising?" } });
   const inventory = await buildRequest(find("vm list"), [], { provider: "aws", search: "web & api", page: "2" });
   assert.equal(new URLSearchParams(inventory.path.split("?")[1]).get("q"), "web & api");

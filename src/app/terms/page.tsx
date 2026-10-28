@@ -61,8 +61,8 @@ export default function TermsOfServicePage() {
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">5. Termination</h2>
           <p>
-            You can disconnect a cloud account at any time from the console — its credentials, resources and cost data are erased immediately.
-            To terminate your account or workspace, contact us: deletion is scheduled with a 30-day grace period, after which all remaining data is permanently removed.
+            Disconnecting a cloud account removes selected active records through its handler and does not guarantee complete backup or external-processor erasure.
+            Contact us for personal-account deletion fulfilment. The older endpoint&apos;s 30-day message is not backed by a complete purge worker. The separate owner-only organization-deletion API performs a destructive cascade; it does not establish complete backup erasure.
             Panoptes reserves the right to suspend or terminate accounts that violate these Terms.
           </p>
 

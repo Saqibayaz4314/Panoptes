@@ -15,6 +15,17 @@ const costRecordSchema = new Schema(
     periodStart: { type: Date, required: true },
     periodEnd: { type: Date, required: true },
     recordedAt: { type: Date, default: Date.now },
+    source: {
+      type: new Schema({
+        kind: { type: String, enum: ["gcp_billing_export"], required: true },
+        basis: { type: String, enum: ["usage_month"], required: true },
+        sourceCurrencies: { type: [String], required: true },
+        grossAmountUsd: { type: Number, required: true },
+        creditsAmountUsd: { type: Number, required: true },
+        latestExportAt: { type: Date, required: true },
+      }, { _id: false }),
+      default: undefined,
+    },
   },
   { versionKey: false }
 );

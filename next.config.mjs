@@ -72,6 +72,7 @@ const nextConfig = {
       '@google-cloud/compute',
       '@google-cloud/storage',
       '@google-cloud/billing',
+      '@google-cloud/bigquery',
       '@azure/identity',
       '@azure/arm-compute',
       '@azure/arm-storage',

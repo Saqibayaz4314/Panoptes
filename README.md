@@ -1,241 +1,69 @@
-# 🔭 Panoptes — Unified Multi-Cloud Management Platform
+# Panoptes beta
 
-> **"All-Seeing Cloud Intelligence"**  
-> One dashboard to monitor, secure, and optimize your entire cloud infrastructure across AWS, Azure, and GCP.
+A Next.js workspace for supported AWS, Google Cloud and Azure inventory, selected security checks, stored cost views, manual Terraform comparisons and separately connected Kubernetes clusters. Optional VM and cluster operations can modify infrastructure when credentials grant write access.
 
----
+Website: [panoptes.software](https://panoptes.software). User instructions: [/docs](https://www.panoptes.software/docs). Reviewed scope: **26 October 2026**, latest master working copy including existing uncommitted features.
 
-## 🚀 What is Panoptes?
+## Start using it
 
-Panoptes is a **production-ready, multi-tenant SaaS platform** that gives engineering teams a single pane of glass across multiple cloud providers. Instead of switching between AWS Console, Azure Portal, and GCP Console — Panoptes unifies everything: resources, costs, security issues, Kubernetes clusters, and infrastructure drift in one coherent dashboard.
+1. Register and sign in. A new organization starts the configured 14-day Pro trial without a card; check the workspace subscription record for effective access.
+2. Open Settings → Connected cloud accounts → Connect account. Use AWS access keys, GCP service-account JSON or Azure service-principal fields as shown in the form. A Role ARN connection is not implemented.
+3. Run Sync now, inspect its result/last successful sync and compare a known resource with the provider console.
+4. Follow the relevant `/docs` guide before using costs, recommendations, security, drift or infrastructure writes. GCP actual costs can be imported from a configured Standard/Detailed BigQuery billing export. See [GCP billing setup](docs/GCP_BILLING_SETUP.md); real-account acceptance is pending. Missing data is not zero spend.
 
-Built for **startups, DevOps engineers, and platform teams** who manage complex multi-cloud infrastructure and need real-time visibility without the $20,000/year price tag of enterprise tools.
+## Current implementation and access
 
----
+| Workflow | Access / scope |
+|---|---|
+| Inventory, costs, selected security, manual drift, AI | Existing themed dashboard, session APIs and CLI, subject to tier/provider/configuration limits |
+| Recommendation review | Existing UI supports snooze, accept risk, dismiss/implemented tracking and action requests |
+| Provider remediation and Kubernetes rollout | API/CLI implementations with previews/request/evidence paths. Main web controls and security/provider acceptance remain incomplete |
+| Reports | Existing spreadsheet button; new PDF, scheduled email/history and expiring JSON share-link APIs/CLI |
+| Organizations and sessions | Existing invitation/role UI plus new membership switching, ownership, cascade deletion and session APIs/CLI. Not all have web controls |
+| Commercial lifecycle | Canonical plans/trial plus Stripe checkout/portal/webhook code. Configuration and real Stripe test-mode acceptance remain required |
 
-## ✅ Current Features (Production-Ready)
+Source evidence and remaining gaps: [feature matrix](docs/FEATURE_MATRIX.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), [claim review](docs/CLAIMS_REVIEW_2026-10-26.md), [detailed feature history](PROGRESS.md).
 
-### ☁️ Multi-Cloud Inventory
-- Connect **AWS, Azure, and GCP** accounts from one place
-- Unified inventory of **VMs, Storage Buckets, and Kubernetes clusters**
-- Live VM controls: **Start, Stop, Restart** directly from dashboard
-- **VM Schedules** — auto-stop VMs at specific times to save cost
-- Real-time sync engine with background cron jobs
+This is a beta, not a production certificate. No average savings, immutable audit, full compliance coverage, complete inventory, full OpenTofu compatibility or contracted uptime guarantee is asserted. The original audits and roadmap are historical context, not current completion evidence.
 
-### 💰 Billing & Cost Intelligence
-- Current month spend by provider with trend charts
-- Per-service cost breakdown (EC2, S3, Lambda, etc.)
-- **Cost Anomaly Detection** — ML baseline comparison, spike alerts
-- **Budget Alerts** — set thresholds, get email notifications
-- 6-month historical spend trend analysis
-- Excel export of billing data (VIP-styled spreadsheets)
+## CLI from this repository
 
-### 🛡️ Security Posture Management
-- **Automated security scanning** across all connected accounts
-- Detects: public S3 buckets, world-open ports, IAM misconfigurations
-- Findings by severity: Critical, High, Medium, Low
-- Acknowledge, resolve, and track findings over time
-- **Slack alerts** — instant notification on new critical findings
-- Excel export of security findings
+Node 22+ is required by the CLI. After installing repository dependencies:
 
-### 🔄 IaC Drift Detection
-- Upload **Terraform state files** and compare against live cloud
-- Automatically detect when infrastructure deviates from code
-- Drift findings with resource-level detail
-- Excel export of drift report
-
-### 🤖 AI Copilot (Google Gemini / Groq)
-- Natural language cloud queries:
-  - *"Which EC2 instances cost the most this month?"*
-  - *"Show me all anomalies with over 50% spike"*
-  - *"How much am I overspending on EC2?"*
-- Context-aware: uses your real synced cloud data
-- 10 queries/minute rate limiting
-
-### ☸️ Kubernetes Management (Current)
-- Connect **EKS (AWS), GKE (GCP), AKS (Azure)** clusters via kubeconfig
-- View **Clusters, Nodes, Pods** in tabbed dashboard
-- **Pod Logs** — view real-time logs directly from dashboard
-- **Pod Restart** — restart pods without kubectl
-- **Namespace Management** — list namespaces per cluster
-- Deployment scaling API (backend ready)
-
-### 🔔 Alerts & Notifications
-- Budget threshold alerts with email
-- **Slack Incoming Webhook** integration
-- **Outbound Webhooks** with HMAC-SHA256 signing for any HTTP endpoint
-- Real-time alert dashboard
-
-### 🔐 Security & Auth
-- Email/password authentication with NextAuth.js
-- **TOTP 2FA** for destructive actions (cluster delete, account disconnect)
-- **Team RBAC** — Admin and Viewer roles with invitation system
-- **Audit Log** — immutable record of every action (CSV export)
-- Rate limiting, CSRF protection, origin guards
-
-### ⚙️ Settings & Management
-- **Multi-tenant organizations** — each org gets isolated data
-- Team invitations via email
-- Profile management, password change
-- Two-factor authentication setup
-- Webhook endpoint management
-- Slack integration management
-
-### 📊 System & DevOps
-- **Public Status Page** (`/status`) — real-time DB latency, uptime, memory
-- **Health Check API** (`/api/health`) — for monitoring/uptime tools
-- **Plans & Pricing page** — Free / Pro / Enterprise tier display
-- SEO: sitemap.xml, robots.txt, Open Graph meta tags
-- Custom 404 / 500 error pages
-- Docker + docker-compose ready deployment
-
----
-
-## 🚧 Planned Features — Kubernetes V2 (Next Phase)
-
-The next major release extends the Kubernetes module with **5 powerful new capabilities**:
-
-### 1. 📦 Deployment Management UI
-> **Backend API already built — UI coming in V2**
-- View all Deployments across namespaces
-- Scale replicas up/down directly from dashboard
-- See deployment status, desired vs available replicas
-- Filter by namespace, cluster
-
-### 2. 💻 Pod Terminal (Web Shell)
-> **Access a shell inside any running container — no kubectl needed**
-- Browser-based terminal using WebSockets
-- Exec into any running pod container
-- Full PTY support (colors, interactive programs)
-- Access controls: only Admins can use terminal
-
-### 3. 🗑️ Pod Management (Delete & Force Restart)
-> **Manage pods directly from the Panoptes UI**
-- Delete individual pods (with 2FA confirmation)
-- Force restart pods
-- Bulk pod operations across namespaces
-- Confirmation dialogs with audit logging
-
-### 4. 📈 CPU & Memory Usage Charts
-> **Real-time resource utilization per node and cluster**
-- Live CPU usage % per node (from Metrics Server)
-- Memory usage and limits per node
-- Historical usage trend charts (24h, 7d)
-- Color-coded capacity warnings (>80% = orange, >90% = red)
-
-### 5. 📋 Cluster Activity / Audit
-> **K8s-specific event and activity feed**
-- Kubernetes Events feed per cluster (Warnings, Normal)
-- Track pod crashes, OOM kills, scheduling failures
-- Filter by namespace and event type
-- Timeline view of cluster activity
-
----
-
-## 🏗️ Technical Architecture
-
-```
-Frontend:     Next.js 14 (App Router) + TypeScript + Tailwind CSS
-Backend:      Next.js API Routes (Node.js serverless)
-Database:     MongoDB (Mongoose ODM) — fully multi-tenant
-Auth:         NextAuth.js (JWT sessions, TOTP 2FA)
-AI:           Google Gemini / Groq API
-Cloud SDKs:   AWS SDK v3, Azure SDK, GCP SDK
-Email:        Nodemailer (HTML templates)
-Deployment:   Vercel / Docker / docker-compose
+```sh
+npm run cli:build
+npm run cli -- login
+npm run cli -- whoami
+npm run cli -- vm list
+npm run cli -- --help
 ```
 
-### Key Architecture Principles
-- **Multi-tenancy by design** — every query scoped by `organizationId`
-- **Provider-agnostic** — add new cloud providers by implementing one interface
-- **Security-first** — HMAC-signed webhooks, rate limiting, CSRF guards, audit logs
-- **Background sync** — cron-based resource sync separate from API layer
+For a local server, pass its exact URL: `npm run cli -- login --server http://127.0.0.1:3107`. A globally installed client can lag behind this checkout. See [CLI guide](packages/cli/README.md) for profiles, exports, confirmation, TOTP and current command help. The CLI uses cookie sessions; scoped API-key/Bearer tokens are future scope.
 
----
+## Local development
 
-## 📊 Project Scale
+Install the lockfile dependencies with `npm ci`. Copy `.env.example` to `.env.local` using your platform's file tools, configure a reachable MongoDB, `NEXTAUTH_URL`, independent `NEXTAUTH_SECRET` and a 32-byte hex `CREDENTIAL_ENCRYPTION_KEY`, then run `npm run dev`.
 
-| Metric | Count |
-|--------|-------|
-| Lines of Code | ~39,000+ |
-| Source Files | 251 |
-| API Endpoints | 65+ |
-| Database Models | 20 |
-| React Components | 50+ |
-| Dashboard Pages | 22 |
+On Windows PowerShell where `npm.ps1` is blocked, use `npm.cmd`. Never commit credentials or `.env.local`. Read `.env.example` and [billing setup](docs/BILLING.md) for optional Groq, SMTP, OAuth and Stripe configuration. Use sandbox accounts and Stripe test keys for acceptance.
 
----
-
-## 🎯 Target Market
-
-- **Primary:** Tech startups and SMBs (50–500 employees) running multi-cloud infrastructure
-- **Secondary:** DevOps engineers and platform teams at mid-size companies
-- **Pakistani market:** 2,000+ tech companies with growing cloud adoption
-
-### Competitive Advantage
-| | Panoptes | Datadog | CloudHealth |
-|---|---|---|---|
-| Price | **$49/month** | $$$$ | $$$$ |
-| Multi-cloud | ✅ | ✅ | ✅ |
-| AI Copilot | ✅ | ❌ | ❌ |
-| IaC Drift | ✅ | ❌ | ❌ |
-| Open-source friendly | ✅ | ❌ | ❌ |
-
----
-
-## 💼 Business Model
-
-| Plan | Price | Features |
-|------|-------|---------|
-| **Free** | $0/month | 2 accounts, 50 resources, basic monitoring |
-| **Pro** | $49/month | Unlimited accounts, AI, Slack, advanced features |
-| **Enterprise** | Custom | SSO/SAML, SLA, on-prem, unlimited seats |
-
----
-
-## 🚀 Getting Started
-
-```bash
-# Clone & install
-git clone https://github.com/your-org/panoptes.git
-cd panoptes
-npm install
-
-# Configure environment
-cp .env.example .env.local
-# Fill in: MONGODB_URI, NEXTAUTH_SECRET, AWS/Azure/GCP keys, GROQ_API_KEY
-
-# Run development server
-npm run dev
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run cli:test
+npm run build
 ```
 
-Visit `http://localhost:3000`
+Run standalone typecheck before or after the build, not concurrently while `.next/types` is regenerated. Test counts apply to the checked version and are not proof of live-provider acceptance.
 
----
+## Operation and data boundaries
 
-## 📁 Project Structure
+Next.js/React/TypeScript serves the UI and API, MongoDB/Mongoose stores records, NextAuth manages cookie sessions, and Groq receives selected AI context plus the user's question. Cloud credentials, raw provider payloads and user-entered secrets are different categories; excluding credential fields from AI context does not sanitize every label/question.
 
-```
-src/
-├── app/
-│   ├── (dashboard)/     # All authenticated pages
-│   │   ├── billing/     # Cost & billing dashboard
-│   │   ├── kubernetes/  # K8s cluster management
-│   │   ├── security/    # Security posture
-│   │   ├── iac-drift/   # Terraform drift detection
-│   │   ├── settings/    # User & org settings
-│   │   └── ...
-│   ├── api/             # 65+ REST API endpoints
-│   └── status/          # Public status page
-├── components/          # 50+ React components
-├── lib/
-│   ├── providers/       # AWS, Azure, GCP adapters
-│   ├── ai/              # Gemini/Groq AI client
-│   ├── k8s/             # Kubernetes provider
-│   └── sync/            # Background sync engine
-└── models/              # 20 MongoDB models
-```
+In-process cron performs inventory/security sync, configured stop schedules, trial lifecycle, notification retries and scheduled reports. It needs a running process. Serverless deployment alone does not guarantee execution or durable recovery. Validate Docker, backups, restore and rollback for the actual deployment.
 
----
+Personal-account purge is not complete: the legacy 30-day response is not a guaranteed purge schedule. New owner-only organization cascade deletion is separate and does not prove erasure from backups or external processors. Audit access windows are not physical record deletion.
 
-*Panoptes — Making cloud infrastructure visible, simple, and affordable.*
+Credential encryption uses AES-256-GCM. Rotation is operator-run with the primary and retired-key slots from `.env.example`; review `scripts/rotate-encryption-key.ts`, backups and restore before rotating. Do not drop a required decryption key before confirming migration.
+
+Support: [panoptes.cloud@gmail.com](mailto:panoptes.cloud@gmail.com). Send sanitized errors, never keys, cookies, raw state or kubeconfig secrets.

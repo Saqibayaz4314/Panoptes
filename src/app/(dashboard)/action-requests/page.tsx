@@ -1,424 +1,143 @@
 "use client";
 
-/**
- * /action-requests — Approval-Based Remediation dashboard.
- *
- * Shows all action requests for the current org: pending approval,
- * approved (awaiting execution), running, completed, and failed.
- *
- * Features:
- *   - Status filter tabs (All / Pending / Approved / Completed / Failed)
- *   - Risk level badge (low / medium / high / critical)
- *   - Approve / Reject inline (admin only, 2FA handled by API)
- *   - Real-time polling when pending/running items exist (30s)
- *   - Empty state per filter
- */
-
 import * as React from "react";
-import {
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  XCircle,
-  Play,
-  RefreshCw,
-  ClipboardList,
-  ChevronRight,
-  ShieldAlert,
-} from "lucide-react";
-import { apiGet, apiPostJSON } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { ClipboardList, RefreshCw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
+import { apiGet, apiPatch, apiPost, ApiClientError, getTwoFactorStatus } from "@/lib/api";
+import type { ActionRequestWire, actionPermissions } from "@/lib/approval/engine";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
-type RiskLevel = "low" | "medium" | "high" | "critical";
-type ARStatus =
-  | "pending_approval"
-  | "approved"
-  | "executing"
-  | "completed"
-  | "failed"
-  | "rejected";
-
-interface ActionRequest {
-  _id: string;
-  actionType: string;
-  status: ARStatus;
-  riskLevel: RiskLevel;
-  reason: string;
-  requestedBy?: { name?: string; email?: string };
-  cloudAccount?: { label?: string; provider?: string };
-  resource?: { name?: string; type?: string };
-  expectedEffect?: string;
-  createdAt: string;
-  reviewedAt?: string;
-  executedAt?: string;
-  result?: string;
-  errorDetail?: string;
-}
-
-const STATUS_TABS = [
-  { key: "all", label: "All" },
-  { key: "pending_approval", label: "Pending" },
-  { key: "approved", label: "Approved" },
-  { key: "executing", label: "Running" },
-  { key: "completed", label: "Completed" },
-  { key: "failed", label: "Failed" },
-  { key: "rejected", label: "Rejected" },
-] as const;
-
-const RISK_COLORS: Record<RiskLevel, string> = {
-  low: "bg-success-muted text-success border border-success-border",
-  medium: "bg-warning-muted text-warning border border-warning-border",
-  high: "bg-orange-500/15 text-orange-400 border border-orange-500/30",
-  critical: "bg-error-muted text-error border border-error-border",
-};
-
-const STATUS_CONFIG: Record<
-  ARStatus,
-  { label: string; icon: React.ReactNode; color: string }
-> = {
-  pending_approval: {
-    label: "Pending Approval",
-    icon: <Clock className="h-3.5 w-3.5" />,
-    color: "text-warning",
-  },
-  approved: {
-    label: "Approved",
-    icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-    color: "text-success",
-  },
-  executing: {
-    label: "Executing",
-    icon: <Play className="h-3.5 w-3.5 animate-pulse" />,
-    color: "text-blue-400",
-  },
-  completed: {
-    label: "Completed",
-    icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-    color: "text-success",
-  },
-  failed: {
-    label: "Failed",
-    icon: <XCircle className="h-3.5 w-3.5" />,
-    color: "text-error",
-  },
-  rejected: {
-    label: "Rejected",
-    icon: <XCircle className="h-3.5 w-3.5" />,
-    color: "text-muted-foreground",
-  },
-};
-
-function formatAction(actionType: string) {
-  return actionType
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function timeAgo(iso: string) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
+type RequestItem = ActionRequestWire & { permissions: ReturnType<typeof actionPermissions> };
+type Decision = "approved" | "rejected" | "execute";
+const STATUSES = ["all", "pending", "approved", "executing", "completed", "failed", "rejected"] as const;
+const label = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 
 export default function ActionRequestsPage() {
-  const [requests, setRequests] = React.useState<ActionRequest[]>([]);
+  const [items, setItems] = React.useState<RequestItem[]>([]);
+  const [status, setStatus] = React.useState<string>("all");
+  const [page, setPage] = React.useState(1);
+  const [pages, setPages] = React.useState(1);
+  const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [activeTab, setActiveTab] =
-    React.useState<(typeof STATUS_TABS)[number]["key"]>("all");
-  const [actionLoading, setActionLoading] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [selection, setSelection] = React.useState<{ item: RequestItem; decision: Decision } | null>(null);
+  const [note, setNote] = React.useState("");
+  const [requiresCode, setRequiresCode] = React.useState(false);
+  const [code, setCode] = React.useState("");
+  const [dialogError, setDialogError] = React.useState<string | null>(null);
+  const [preview, setPreview] = React.useState<{ id: string; data: unknown } | null>(null);
+  const sequence = React.useRef(0);
 
   const load = React.useCallback(async () => {
+    const request = ++sequence.current;
     try {
-      const data = await apiGet<{ actionRequests: ActionRequest[] }>(
-        "/api/action-requests"
+      const data = await apiGet<{ actionRequests: RequestItem[]; total: number; totalPages: number }>(
+        `/api/action-requests?page=${page}&limit=25${status === "all" ? "" : `&status=${status}`}`
       );
-      setRequests(data.actionRequests ?? []);
-      setError(null);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to load requests");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      if (request !== sequence.current) return;
+      setItems(data.actionRequests); setPages(data.totalPages); setTotal(data.total); setError(null);
+    } catch (err) {
+      if (request === sequence.current) setError(err instanceof Error ? err.message : "Could not load requests");
+    } finally { if (request === sequence.current) setLoading(false); }
+  }, [page, status]);
 
+  const invalidateLoad = React.useCallback(() => { sequence.current++; }, []);
+  React.useEffect(() => { setLoading(true); void load(); return invalidateLoad; }, [load, invalidateLoad]);
   React.useEffect(() => {
-    load();
-  }, [load]);
+    if (!items.some(item => ["pending", "approved", "executing"].includes(item.status))) return;
+    const timer = setInterval(() => { void load(); }, 30_000);
+    return () => clearInterval(timer);
+  }, [items, load]);
 
-  // Poll every 30 s when there are pending / executing items
-  React.useEffect(() => {
-    const hasPending = requests.some(
-      (r) => r.status === "pending_approval" || r.status === "executing"
-    );
-    if (!hasPending) return;
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
-  }, [requests, load]);
-
-  const filtered =
-    activeTab === "all"
-      ? requests
-      : requests.filter((r) => r.status === activeTab);
-
-  const pendingCount = requests.filter(
-    (r) => r.status === "pending_approval"
-  ).length;
-
-  async function handleApprove(id: string) {
-    setActionLoading(id + ":approve");
+  async function openDecision(item: RequestItem, decision: Decision) {
+    setBusy(true);
     try {
-      await apiPostJSON(`/api/action-requests/${id}/execute`, {});
-      toast.success("Request approved and queued for execution");
-      await load();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Failed to approve");
-    } finally {
-      setActionLoading(null);
-    }
+      const security = decision === "execute" ? await getTwoFactorStatus() : { enabled: false };
+      if (!security) throw new Error("Account security could not be checked. Refresh and try again.");
+      const enabled = security.enabled;
+      setRequiresCode(enabled); setCode(""); setNote(""); setDialogError(null); setSelection({ item, decision });
+    } catch (err) { toast.error(err instanceof Error ? err.message : "Could not check account security"); }
+    finally { setBusy(false); }
   }
 
-  async function handleReject(id: string) {
-    setActionLoading(id + ":reject");
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selection || busy) return;
+    setBusy(true); setDialogError(null);
     try {
-      await apiPostJSON(`/api/action-requests/${id}`, {
-        status: "rejected",
-        reviewNote: "Rejected via dashboard",
-      });
-      toast.success("Request rejected");
-      await load();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Failed to reject");
-    } finally {
-      setActionLoading(null);
-    }
+      const { item, decision } = selection;
+      if (decision === "execute") {
+        await apiPost(`/api/action-requests/${item.id}/execute`, requiresCode ? code : undefined);
+        toast.success("Provider acknowledged the action. Sync inventory to confirm the resulting state.");
+      } else {
+        await apiPatch(`/api/action-requests/${item.id}`, { status: decision, reviewNote: note });
+        toast.success(decision === "approved" ? "Request approved. Execution is a separate step." : "Request rejected or withdrawn.");
+      }
+      setSelection(null);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") setRequiresCode(true);
+      setCode("");
+      setDialogError(err instanceof Error ? err.message : "Request failed. Refresh status before trying another action.");
+    } finally { await load(); setBusy(false); }
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Action Requests
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Review and approve cloud remediation actions before execution.
-          </p>
-        </div>
-        <button
-          onClick={() => { setLoading(true); load(); }}
-          className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <RefreshCw className="h-4 w-4" />
-          Refresh
-        </button>
-      </div>
+  async function showPreview(item: RequestItem) {
+    setBusy(true);
+    try { setPreview({ id: item.id, data: await apiPost(`/api/action-requests/${item.id}/dry-run`) }); }
+    catch (err) { toast.error(err instanceof Error ? err.message : "Preview unavailable"); }
+    finally { setBusy(false); }
+  }
 
-      {/* Pending alert banner */}
-      {pendingCount > 0 && (
-        <div className="flex items-center gap-3 rounded-lg border border-warning-border bg-warning-muted px-4 py-3">
-          <ShieldAlert className="h-5 w-5 shrink-0 text-warning" />
-          <span className="text-sm text-warning">
-            <span className="font-semibold">{pendingCount}</span> request
-            {pendingCount > 1 ? "s" : ""} awaiting your approval.
-          </span>
-        </div>
-      )}
-
-      {/* Status filter tabs */}
-      <div className="flex gap-1 rounded-lg border border-border bg-card p-1 w-fit max-w-full overflow-x-auto">
-        {STATUS_TABS.map((tab) => {
-          const count =
-            tab.key === "all"
-              ? requests.length
-              : requests.filter((r) => r.status === tab.key).length;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                activeTab === tab.key
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {tab.label}
-              {count > 0 && (
-                <span
-                  className={cn(
-                    "ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                    activeTab === tab.key
-                      ? "bg-primary-foreground/20 text-primary-foreground"
-                      : "bg-surface-hover text-muted-foreground"
-                  )}
-                >
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Content */}
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      ) : error ? (
-        <div className="rounded-lg border border-error-border bg-error-muted p-4 text-sm text-error">
-          {error}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-surface py-20 text-center">
-          <ClipboardList className="h-10 w-10 text-muted-foreground/40" />
-          <p className="text-sm font-medium text-muted-foreground">
-            No {activeTab === "all" ? "" : activeTab.replace("_", " ")}{" "}
-            requests
-          </p>
-          <p className="text-xs text-muted-foreground/60">
-            Action requests are created from the Optimization page.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((req) => {
-            const sc = STATUS_CONFIG[req.status];
-            const isApproving = actionLoading === req._id + ":approve";
-            const isRejecting = actionLoading === req._id + ":reject";
-
-            return (
-              <div
-                key={req._id}
-                className="rounded-lg border border-border bg-surface p-4"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  {/* Left: info */}
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">
-                        {formatAction(req.actionType)}
-                      </span>
-                      {/* Risk badge */}
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          RISK_COLORS[req.riskLevel ?? "low"]
-                        )}
-                      >
-                        {req.riskLevel} risk
-                      </span>
-                    </div>
-
-                    {/* Resource + account */}
-                    {(req.resource?.name || req.cloudAccount?.label) && (
-                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        {req.resource?.name && (
-                          <>
-                            <ChevronRight className="h-3 w-3" />
-                            {req.resource.name}
-                            {req.resource.type && (
-                              <span className="text-muted-foreground/60">
-                                ({req.resource.type})
-                              </span>
-                            )}
-                          </>
-                        )}
-                        {req.cloudAccount?.label && (
-                          <span className="ml-1 text-muted-foreground/60">
-                            via {req.cloudAccount.label}
-                          </span>
-                        )}
-                      </p>
-                    )}
-
-                    {/* Reason */}
-                    <p className="text-xs text-muted-foreground line-clamp-2">
-                      {req.reason}
-                    </p>
-
-                    {/* Expected effect */}
-                    {req.expectedEffect && (
-                      <p className="text-xs italic text-muted-foreground/70">
-                        Effect: {req.expectedEffect}
-                      </p>
-                    )}
-
-                    {/* Error detail */}
-                    {req.errorDetail && (
-                      <p className="rounded-md bg-error-muted px-2 py-1 text-xs text-error">
-                        {req.errorDetail}
-                      </p>
-                    )}
-
-                    {/* Meta row */}
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      {/* Status */}
-                      <span className={cn("flex items-center gap-1 text-xs font-medium", sc.color)}>
-                        {sc.icon}
-                        {sc.label}
-                      </span>
-                      {/* Requester */}
-                      {req.requestedBy?.name && (
-                        <span className="text-xs text-muted-foreground">
-                          by {req.requestedBy.name}
-                        </span>
-                      )}
-                      {/* Time */}
-                      <span className="text-xs text-muted-foreground">
-                        {timeAgo(req.createdAt)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Right: actions (admin only — API enforces this) */}
-                  {req.status === "pending_approval" && (
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        onClick={() => handleReject(req._id)}
-                        disabled={!!actionLoading}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-error-border hover:text-error disabled:opacity-50"
-                      >
-                        {isRejecting ? (
-                          <RefreshCw className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <XCircle className="h-3 w-3" />
-                        )}
-                        Reject
-                      </button>
-                      <button
-                        onClick={() => handleApprove(req._id)}
-                        disabled={!!actionLoading}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-accent-primary px-3 py-1.5 text-xs font-semibold text-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                      >
-                        {isApproving ? (
-                          <RefreshCw className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-3 w-3" />
-                        )}
-                        Approve
-                      </button>
-                    </div>
-                  )}
-
-                  {req.status === "failed" && (
-                    <div className="shrink-0">
-                      <AlertTriangle className="h-5 w-5 text-error" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+  return <div className="space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-2xl font-semibold text-foreground">Action Requests</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Review the target and expected effect, obtain independent approval, then execute.</p></div>
+      <Button variant="outline" disabled={loading || busy} onClick={() => { setLoading(true); void load(); }}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
     </div>
-  );
+    <div className="flex gap-3 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+      <ShieldAlert className="h-5 w-5 shrink-0" /><p>An owner or admin must approve another user’s request. You cannot approve your own. Direct controls and saved schedules have their own permissions; this queue governs actions submitted here.</p>
+    </div>
+    <div role="group" aria-label="Request status" className="flex max-w-full flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+      {STATUSES.map(tab => <button key={tab} disabled={busy} onClick={() => { setStatus(tab); setPage(1); }} aria-pressed={status === tab}
+        className={cn("rounded-md px-3 py-2 text-xs font-medium", status === tab ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{label(tab)}</button>)}
+    </div>
+    {error && <p role="alert" className="rounded-lg border border-error-border bg-error-muted p-4 text-sm text-error">{error}</p>}
+    {loading ? <p role="status" className="p-8 text-center text-muted-foreground">Loading requests…</p> : !items.length ?
+      <div className="rounded-lg border border-border bg-card p-10 text-center text-muted-foreground"><ClipboardList className="mx-auto mb-3 h-8 w-8" /><p>No {status === "all" ? "" : status} requests.</p><p className="mt-2 text-sm">Create a request from a recommendation, the CLI, or the deployment API.</p></div> :
+      <div className="space-y-3">{items.map(item => <article key={item.id} className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-foreground">{label(item.actionType)}</h2>
+          <span className="rounded border border-border px-2 py-0.5 text-xs text-muted-foreground">{label(item.status)}</span>
+          <span className={cn("rounded px-2 py-0.5 text-xs", item.risk === "high" ? "bg-error-muted text-error" : "bg-warning-muted text-warning")}>{label(item.risk)} risk</span></div>
+        <p className="break-words text-sm text-foreground">{item.resourceName || item.resourceExternalId || "Deployment"} · {item.provider}{item.region ? ` · ${item.region}` : ""}</p>
+        <p className="text-sm text-muted-foreground">{item.expectedEffect}</p>
+        <p className="break-words text-sm text-foreground"><strong>Reason:</strong> {item.reason}</p>
+        {item.reviewNote && <p className="break-words text-sm text-muted-foreground"><strong>Review:</strong> {item.reviewNote}</p>}
+        <p className="break-all text-xs text-muted-foreground">Request {item.id} · Created {new Date(item.createdAt).toLocaleString()}</p>
+        {item.status === "pending" && !item.permissions.approve && <p className="text-xs text-muted-foreground">Awaiting review by another owner or admin.</p>}
+        {item.status === "executing" && <p className="text-sm text-warning">Execution has been claimed. If it stalls or the outcome is unconfirmed, check the provider before taking another action. This request cannot be executed again.</p>}
+        {item.failureReason && <p role="status" className="text-sm text-warning">{item.failureReason}</p>}
+        <div className="flex flex-wrap gap-2">
+          {item.permissions.preview && <Button variant="outline" disabled={busy} onClick={() => void showPreview(item)}>Preview</Button>}
+          {item.permissions.approve && <Button disabled={busy} onClick={() => void openDecision(item, "approved")}>Approve</Button>}
+          {item.permissions.reject && <Button variant="outline" disabled={busy} onClick={() => void openDecision(item, "rejected")}>Reject / withdraw</Button>}
+          {item.permissions.execute && <Button disabled={busy} onClick={() => void openDecision(item, "execute")}>Execute approved action</Button>}
+        </div>
+        <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">Target parameters and execution evidence</summary><pre className="mt-2 max-h-80 overflow-auto rounded bg-surface p-3 text-xs">{JSON.stringify({ payload: item.payload, result: item.result }, null, 2)}</pre></details>
+        {preview?.id === item.id && <div><h3 className="text-sm font-medium">Read-only preview</h3><pre className="mt-2 max-h-80 overflow-auto rounded bg-surface p-3 text-xs text-muted-foreground">{JSON.stringify(preview.data, null, 2)}</pre></div>}
+      </article>)}</div>}
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"><span>{total} requests · Page {page} of {pages}</span><div className="flex gap-2"><Button variant="outline" disabled={page <= 1 || busy || loading} onClick={() => setPage(value => value - 1)}>Previous</Button><Button variant="outline" disabled={page >= pages || busy || loading} onClick={() => setPage(value => value + 1)}>Next</Button></div></div>
+    <Dialog open={Boolean(selection)} onOpenChange={open => { if (!open && !busy) setSelection(null); }}><DialogContent className="max-h-[90vh] overflow-y-auto"><DialogHeader>
+      <DialogTitle>{selection?.decision === "execute" ? "Execute approved action" : selection?.decision === "approved" ? "Approve request" : "Reject or withdraw request"}</DialogTitle>
+      <DialogDescription>{selection?.item.expectedEffect || "Review this request before continuing."}</DialogDescription></DialogHeader>
+      <form onSubmit={submit} className="space-y-4">
+        {selection?.decision !== "execute" ? <label className="block text-sm">Review note (optional)<textarea maxLength={500} value={note} onChange={event => setNote(event.target.value)} disabled={busy} className="mt-2 w-full rounded-md border border-border bg-background p-2" /></label> :
+          <><p className="text-sm text-muted-foreground">This sends a write request to the provider. Acknowledgement does not guarantee the rollout has finished. Confirm the target and expected effect above.</p>{requiresCode && <label className="block text-sm">Authenticator code<Input className="mt-2" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={busy} /></label>}</>}
+        {dialogError && <p role="alert" className="text-sm text-error">{dialogError}</p>}
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setSelection(null)}>Close</Button><Button type="submit" disabled={busy || (selection?.decision === "execute" && requiresCode && !/^\d{6}$/.test(code))}>{busy ? "Saving…" : "Confirm"}</Button></DialogFooter>
+      </form></DialogContent></Dialog>
+  </div>;
 }

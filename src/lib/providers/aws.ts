@@ -11,8 +11,8 @@
  *    errors are mapped to human-readable messages.
  *  - listVMs resolves the region list once (cached 24h at module level),
  *    scans regions with max 4 in parallel and a 30s per-region timeout.
- *    A failing region is logged and skipped, never fatal.
- *  - listStorage skips object enumeration entirely (sizeBytes = 0) to stay
+ *    A failing region is reported as incomplete; stale VM records are preserved.
+ *  - listStorage skips object enumeration entirely (sizeBytes = null) to stay
  *    fast; the omission is recorded in rawMeta.
  *  - listCosts degrades gracefully to [] when Cost Explorer is not
  *    enabled on the account (SubscriptionRequiredException / opt-in
@@ -26,10 +26,13 @@ import {
   DescribeRegionsCommand,
   DescribeSecurityGroupsCommand,
   EC2Client,
+  ModifyInstanceAttributeCommand,
   RebootInstancesCommand,
+  RevokeSecurityGroupIngressCommand,
   StartInstancesCommand,
   StopInstancesCommand,
   type Instance,
+  type IpPermission,
   type SecurityGroup,
 } from "@aws-sdk/client-ec2";
 import {
@@ -37,7 +40,10 @@ import {
   GetBucketPolicyStatusCommand,
   GetPublicAccessBlockCommand,
   ListBucketsCommand,
+  PutBucketAclCommand,
+  PutPublicAccessBlockCommand,
   S3Client,
+  type Bucket,
 } from "@aws-sdk/client-s3";
 import {
   CostExplorerClient,
@@ -51,7 +57,9 @@ import {
   isWorldCidr,
   riskyPortsInSpec,
 } from "@/lib/security/rules";
+import { CollectionHealth } from "./collectionHealth";
 import type {
+  ActionPreview,
   CloudAccountContext,
   CloudProvider,
   CostEntry,
@@ -59,6 +67,7 @@ import type {
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
+  RemediationActionType,
 } from "./types";
 
 /** Credentials shape for AWS accounts (validated by the accounts route). */
@@ -147,6 +156,9 @@ function errorName(err: unknown): string {
 }
 
 export class AwsProvider implements CloudProvider {
+  private readonly collectionHealth = new CollectionHealth();
+  getCollectionIssues() { return this.collectionHealth.snapshot(); }
+
   private readonly ctx: CloudAccountContext;
   private readonly creds: AwsCredentials;
   private readonly defaultRegion: string;
@@ -176,6 +188,17 @@ export class AwsProvider implements CloudProvider {
   private ec2(region: string): EC2Client {
     return new EC2Client({
       region,
+      credentials: {
+        accessKeyId: this.creds.accessKeyId,
+        secretAccessKey: this.creds.secretAccessKey,
+      },
+    });
+  }
+
+  /** S3 client bound to the account credentials. */
+  private s3(): S3Client {
+    return new S3Client({
+      region: this.defaultRegion,
       credentials: {
         accessKeyId: this.creds.accessKeyId,
         secretAccessKey: this.creds.secretAccessKey,
@@ -299,6 +322,7 @@ export class AwsProvider implements CloudProvider {
   }
 
   async listVMs(): Promise<NormalizedVM[]> {
+    this.collectionHealth.clear("vms");
     const regions = await this.getRegions();
 
     const perRegion = await mapWithConcurrencyLimit(
@@ -313,7 +337,11 @@ export class AwsProvider implements CloudProvider {
         try {
           return await this.listRegionVms(region, controller.signal);
         } catch (err) {
-          // Partial-failure tolerance: one bad region never kills the scan.
+          // Retain healthy regions, but never treat omitted regions as deleted.
+          this.collectionHealth.add({ scope: "vms", status: "partial", code: "aws_region_scan_failed",
+            message: /unauthorized|not authorized|accessdenied|denied/i.test(errorMessage(err))
+              ? "AWS VM inventory was denied in one or more regions. Allow ec2:DescribeInstances in the intended regions and check IAM/SCP restrictions. Previous VM records are retained."
+              : "One or more AWS regions could not be read. Previous VM records are retained; check regional permissions and retry." });
           console.warn(
             `[aws] skipping region ${region} during VM scan: ${errorMessage(err)}`
           );
@@ -328,6 +356,7 @@ export class AwsProvider implements CloudProvider {
   }
 
   async listStorage(): Promise<NormalizedStorage[]> {
+    this.collectionHealth.clear("storage");
     // S3 ListBuckets must be issued against us-east-1; bucket locations are
     // resolved individually below.
     const client = new S3Client({
@@ -338,20 +367,30 @@ export class AwsProvider implements CloudProvider {
       },
     });
 
-    const res = await client.send(new ListBucketsCommand({}));
-    const buckets = res.Buckets ?? [];
+    const buckets: Bucket[] = [];
+    let continuationToken: string | undefined;
+    const seenTokens = new Set<string>();
+    do {
+      const page = await client.send(new ListBucketsCommand({ MaxBuckets: 1000, ContinuationToken: continuationToken }));
+      buckets.push(...(page.Buckets ?? []));
+      continuationToken = page.ContinuationToken;
+      if (continuationToken && seenTokens.has(continuationToken)) throw new Error("AWS bucket pagination did not advance");
+      if (continuationToken) seenTokens.add(continuationToken);
+    } while (continuationToken);
 
     return mapWithConcurrencyLimit(buckets, REGION_CONCURRENCY, async (b) => {
       const name = b.Name ?? "";
-      let region = FALLBACK_REGION;
+      let region = b.BucketRegion ?? "unknown";
       try {
         const loc = await client.send(
           new GetBucketLocationCommand({ Bucket: name })
         );
         // null LocationConstraint means the bucket lives in us-east-1.
-        region = loc.LocationConstraint ?? FALLBACK_REGION;
+        region = loc.LocationConstraint === "EU" ? "eu-west-1" : loc.LocationConstraint || FALLBACK_REGION;
       } catch {
-        // AccessDenied etc. — keep the default region, stay fast.
+        // A denied location lookup must not invent us-east-1.
+        if (region === "unknown") this.collectionHealth.add({ scope: "storage", status: "partial", code: "aws_bucket_location_unavailable",
+          message: "Some bucket locations could not be read. Their region is unknown; check storage permissions." });
       }
 
       return {
@@ -360,17 +399,18 @@ export class AwsProvider implements CloudProvider {
         region,
         // Object enumeration (ListObjectsV2) is deliberately skipped: it is
         // O(object count) and would make syncs prohibitively slow.
-        sizeBytes: 0,
+        sizeBytes: null,
         rawMeta: {
           createdAt: b.CreationDate?.toISOString(),
           sizeNote:
-            "sizeBytes is 0 — object enumeration disabled for sync performance",
+            "Usage is unknown — object enumeration disabled for sync performance",
         },
       };
     });
   }
 
   async listCosts(months: number): Promise<CostEntry[]> {
+    this.collectionHealth.clear("costs");
     // Cost Explorer is a global service; the client is pinned to us-east-1.
     const client = new CostExplorerClient({
       region: FALLBACK_REGION,
@@ -382,12 +422,19 @@ export class AwsProvider implements CloudProvider {
 
     const now = new Date();
     const start = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - Math.max(1, months), 1)
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - Math.max(1, months) + 1, 1)
     );
 
+    // Cost Explorer's end is exclusive; on month day one there is no elapsed current-month day.
+    if (isoDate(start) === isoDate(now)) return [];
     try {
+      const totals = new Map<string, CostEntry>();
+      let nextPageToken: string | undefined;
+      const seenTokens = new Set<string>();
+      do {
       const res = await client.send(
         new GetCostAndUsageCommand({
+          NextPageToken: nextPageToken,
           TimePeriod: { Start: isoDate(start), End: isoDate(now) },
           Granularity: "MONTHLY",
           Metrics: ["UnblendedCost"],
@@ -395,7 +442,6 @@ export class AwsProvider implements CloudProvider {
         })
       );
 
-      const entries: CostEntry[] = [];
       for (const period of res.ResultsByTime ?? []) {
         const start = period.TimePeriod?.Start;
         const end = period.TimePeriod?.End;
@@ -406,16 +452,18 @@ export class AwsProvider implements CloudProvider {
           const service = group.Keys?.[0];
           const metric = group.Metrics?.UnblendedCost;
           if (!service || !metric) continue;
-          entries.push({
-            service,
-            amount: Number.parseFloat(metric.Amount ?? "0"),
-            currency: metric.Unit ?? "USD",
-            periodStart,
-            periodEnd,
-          });
+          const amount = Number(metric.Amount);
+          if (!Number.isFinite(amount) || !metric.Unit) throw new Error("Invalid AWS cost amount or currency");
+          const key = JSON.stringify([service, start, metric.Unit]);
+          const previous = totals.get(key);
+          totals.set(key, { service, amount: amount + (previous?.amount ?? 0), currency: metric.Unit, periodStart, periodEnd });
         }
       }
-      return entries;
+      nextPageToken = res.NextPageToken;
+      if (nextPageToken && seenTokens.has(nextPageToken)) throw new Error("AWS cost pagination did not advance");
+      if (nextPageToken) seenTokens.add(nextPageToken);
+      } while (nextPageToken);
+      return [...totals.values()];
     } catch (err) {
       const name = errorName(err);
       const isNotEnabled =
@@ -423,6 +471,8 @@ export class AwsProvider implements CloudProvider {
         name === "OptInRequired" ||
         /cost explorer.*(not|never).*enabled|sign up/i.test(errorMessage(err));
       if (isNotEnabled) {
+        this.collectionHealth.add({ scope: "costs", status: "unavailable", code: "aws_cost_explorer_disabled",
+          message: "AWS Cost Explorer is not enabled for this account. Missing cost records do not mean zero spend." });
         // Cost Explorer not enabled on this account — billing is optional;
         // the rest of the sync must still succeed.
         console.warn(
@@ -610,5 +660,248 @@ export class AwsProvider implements CloudProvider {
     await this.ec2(region ?? this.defaultRegion).send(
       new RebootInstancesCommand({ InstanceIds: [externalId] })
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 8 — provider-backed remediation actions + dry-run previews
+  // -------------------------------------------------------------------------
+
+  /** Describe one instance, or throw a readable error when it is missing. */
+  private async describeInstance(
+    externalId: string,
+    region: string
+  ): Promise<Instance> {
+    const res = await this.ec2(region).send(
+      new DescribeInstancesCommand({ InstanceIds: [externalId] })
+    );
+    const instance = res.Reservations?.[0]?.Instances?.[0];
+    if (!instance) {
+      throw new Error(
+        `VM ${externalId} was not found in ${region} — check the instance id.`
+      );
+    }
+    return instance;
+  }
+
+  /** Poll until the instance reaches `stopped` (bounded — never hangs). */
+  private async waitForStopped(
+    externalId: string,
+    region: string,
+    timeoutMs = 120_000
+  ): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const state = (await this.describeInstance(externalId, region)).State
+        ?.Name;
+      if (state === "stopped") return;
+      if (state === "terminated") {
+        throw new Error(
+          `VM ${externalId} is terminated — it cannot be resized.`
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Timed out waiting for VM ${externalId} to stop (last state: ${state ?? "unknown"}). The instance was not modified.`
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+
+  async resizeVM(
+    externalId: string,
+    targetInstanceType: string,
+    region?: string
+  ): Promise<void> {
+    const r = region ?? this.defaultRegion;
+    const client = this.ec2(r);
+
+    await client.send(new StopInstancesCommand({ InstanceIds: [externalId] }));
+    await this.waitForStopped(externalId, r);
+    await client.send(
+      new ModifyInstanceAttributeCommand({
+        InstanceId: externalId,
+        InstanceType: { Value: targetInstanceType },
+      })
+    );
+    await client.send(new StartInstancesCommand({ InstanceIds: [externalId] }));
+  }
+
+  async blockBucketPublicAccess(externalId: string): Promise<void> {
+    const client = this.s3();
+
+    // Remove any public ACL, then pin the account-level public-access block
+    // so nothing can be made public again by accident.
+    await client.send(
+      new PutBucketAclCommand({ Bucket: externalId, ACL: "private" })
+    );
+    await client.send(
+      new PutPublicAccessBlockCommand({
+        Bucket: externalId,
+        PublicAccessBlockConfiguration: {
+          BlockPublicAcls: true,
+          IgnorePublicAcls: true,
+          BlockPublicPolicy: true,
+          RestrictPublicBuckets: true,
+        },
+      })
+    );
+  }
+
+  /** Ingress rules on a group that expose `port` to exactly `cidr`. */
+  private matchingIngressRules(
+    group: SecurityGroup | undefined,
+    port: number,
+    cidr: string
+  ): IpPermission[] {
+    return (group?.IpPermissions ?? []).filter((perm) => {
+      const from = perm.FromPort ?? -1;
+      const to = perm.ToPort ?? 65535;
+      const portMatch = from <= port && port <= to;
+      const cidrMatch = (perm.IpRanges ?? []).some(
+        (r) => r.CidrIp === cidr
+      );
+      return portMatch && cidrMatch;
+    });
+  }
+
+  async revokeSecurityGroupRule(
+    groupId: string,
+    port: number,
+    cidr: string,
+    region?: string
+  ): Promise<void> {
+    const client = this.ec2(region ?? this.defaultRegion);
+    const res = await client.send(
+      new DescribeSecurityGroupsCommand({ GroupIds: [groupId] })
+    );
+    const group = res.SecurityGroups?.[0];
+    if (!group) {
+      throw new Error(`Security group ${groupId} was not found.`);
+    }
+
+    const matching = this.matchingIngressRules(group, port, cidr);
+    if (matching.length === 0) {
+      throw new Error(
+        `No inbound rule on ${groupId} exposes port ${port} from ${cidr} — nothing to revoke.`
+      );
+    }
+
+    await client.send(
+      new RevokeSecurityGroupIngressCommand({
+        GroupId: groupId,
+        IpPermissions: matching,
+      })
+    );
+  }
+
+  async previewRemediation(
+    actionType: RemediationActionType,
+    payload: Record<string, unknown>
+  ): Promise<ActionPreview> {
+    if (actionType === "vm_resize") {
+      const externalId = String(payload.externalId ?? "");
+      const target = String(payload.targetInstanceType ?? "");
+      const region =
+        typeof payload.region === "string" ? payload.region : this.defaultRegion;
+      const instance = await this.describeInstance(externalId, region);
+      const current = instance.InstanceType ?? "unknown";
+      const state = instance.State?.Name ?? "unknown";
+
+      return {
+        actionType,
+        summary: `Resize VM ${externalId} from ${current} to ${target}.`,
+        currentState: { instanceType: current, state },
+        changes: {
+          instanceType: { from: current, to: target },
+          requiresStop: state !== "stopped",
+        },
+        rollbackGuidance: [
+          `Stop the VM, then set the instance type back to ${current} (EC2 → Modify instance attributes).`,
+        ],
+      };
+    }
+
+    if (actionType === "bucket_block_public") {
+      const bucket = String(payload.externalId ?? "");
+      const client = this.s3();
+
+      let block: Record<string, unknown> | null = null;
+      try {
+        const res = await client.send(
+          new GetPublicAccessBlockCommand({ Bucket: bucket })
+        );
+        block = (res.PublicAccessBlockConfiguration ?? {}) as Record<
+          string,
+          unknown
+        >;
+      } catch (err) {
+        if (errorName(err) !== "NoSuchPublicAccessBlockConfiguration") {
+          throw err;
+        }
+      }
+
+      let policyIsPublic: boolean | null = null;
+      try {
+        const status = await client.send(
+          new GetBucketPolicyStatusCommand({ Bucket: bucket })
+        );
+        policyIsPublic = status.PolicyStatus?.IsPublic ?? false;
+      } catch {
+        // No policy or no permission — leave unknown.
+      }
+
+      const currentlyBlocked = Boolean(
+        block?.BlockPublicAcls && block?.BlockPublicPolicy
+      );
+
+      return {
+        actionType,
+        summary: `Block all public access on bucket ${bucket}.`,
+        currentState: { publicAccessBlock: block, policyIsPublic },
+        changes: {
+          setsAclPrivate: true,
+          blocksAllPublicAccess: true,
+          currentlyBlocked,
+        },
+        rollbackGuidance: [
+          "S3 console → bucket → Permissions → Block public access → turn Off.",
+          "Re-apply any public ACL or bucket policy you still need.",
+        ],
+      };
+    }
+
+    // sg_revoke_rule
+    const groupId = String(payload.groupId ?? "");
+    const port = Number(payload.port);
+    const cidr = String(payload.cidr ?? "");
+    const region =
+      typeof payload.region === "string" ? payload.region : this.defaultRegion;
+    const res = await this.ec2(region).send(
+      new DescribeSecurityGroupsCommand({ GroupIds: [groupId] })
+    );
+    const group = res.SecurityGroups?.[0];
+    if (!group) {
+      throw new Error(`Security group ${groupId} was not found.`);
+    }
+    const matching = this.matchingIngressRules(group, port, cidr).map((perm) => ({
+      fromPort: perm.FromPort ?? null,
+      toPort: perm.ToPort ?? null,
+      protocol: perm.IpProtocol ?? null,
+      cidrs: (perm.IpRanges ?? []).map((r) => r.CidrIp ?? null),
+    }));
+
+    return {
+      actionType,
+      summary:
+        matching.length === 0
+          ? `No inbound rule on ${groupId} exposes port ${port} from ${cidr} — the action would have no effect.`
+          : `Revoke ${matching.length} inbound rule(s) on ${groupId} exposing port ${port} from ${cidr}.`,
+      currentState: { groupName: group.GroupName ?? groupId, matchingRules: matching },
+      changes: { rulesToRemove: matching.length },
+      rollbackGuidance: [
+        `aws ec2 authorize-security-group-ingress --group-id ${groupId} --protocol tcp --port ${port} --cidr ${cidr}`,
+      ],
+    };
   }
 }

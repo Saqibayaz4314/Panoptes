@@ -12,6 +12,7 @@
  */
 
 import * as React from "react";
+import { signOut } from "next-auth/react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
@@ -92,6 +93,7 @@ interface AccountItem {
   lastErrorAt: string | null;
   createdAt: string | null;
   hasCredentials: boolean;
+  syncHealth: { checkedAt: string; status: "complete" | "partial" | "failed"; issues: Array<{ code: string; scope: string; message: string }> } | null;
 }
 
 interface TeamMember {
@@ -256,8 +258,11 @@ function AccountsSection({
         await loadAccounts();
         return;
       }
-      toast.success(`${account.label} synced`, {
-        description: `${body?.resources ?? 0} resources, ${body?.costs ?? 0} cost records, ${body?.removed ?? 0} removed.`,
+      const partial = body?.syncHealth?.status === "partial";
+      const notify = partial ? toast.warning : toast.success;
+      notify(partial ? `${account.label} synced with gaps` : `${account.label} synced`, {
+        description: partial ? "Some data is incomplete. Review the collection details below the account status."
+          : `${body?.resources ?? 0} resources, ${body?.costs ?? 0} cost records, ${body?.removed ?? 0} removed.`,
       });
       await loadAccounts();
     } finally {
@@ -290,7 +295,7 @@ function AccountsSection({
         });
       } else {
         toast.success(`${account.label} — connection OK`, {
-          description: "Credentials verified successfully.",
+          description: "Basic connection check passed. Run Sync now to check supported inventory and billing coverage.",
         });
       }
       // Reload to pick up updated status/lastError from DB.
@@ -347,7 +352,7 @@ function AccountsSection({
       <SectionHeading
         icon={Cloud}
         title="Connected cloud accounts"
-        description="Credentials are encrypted at rest; read-only access is all Panoptes uses."
+        description="Credentials are encrypted at rest. Read-only permissions support discovery; optional cloud actions require write permissions."
         right={
           canWrite ? (
             <Button
@@ -446,6 +451,25 @@ function AccountsSection({
                     </td>
                     <td className="px-4 py-3">
                       <AccountStatusBadge status={account.status} />
+                      <div className="mt-2 max-w-sm text-xs text-muted-foreground">
+                        {!account.syncHealth ? <p>Collection not checked. Run Sync now.</p> : (
+                          <>
+                            <p className={account.syncHealth.status === "complete" ? "" : "text-amber-600 dark:text-amber-400"}>
+                              {account.syncHealth.status === "complete" ? "Supported collection completed" : account.syncHealth.status === "partial" ? "Collection has gaps" : "Latest sync failed"}
+                            </p>
+                            <p>Checked {relativeTime(account.syncHealth.checkedAt)}</p>
+                            {account.syncHealth.issues.length > 0 && (
+                              <details className="mt-1">
+                                <summary className="cursor-pointer">View collection details</summary>
+                                <ul className="mt-2 space-y-2">
+                                  {account.syncHealth.issues.map((issue) => <li key={issue.scope + issue.code}>{issue.message}</li>)}
+                                </ul>
+                              </details>
+                            )}
+                          </>
+                        )}
+                        <p className="mt-1">Connection status does not verify every service, security check or cloud action.</p>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {relativeTime(account.lastSyncedAt)}
@@ -968,11 +992,12 @@ function ProfileSection({
         return;
       }
       toast.success("Password updated", {
-        description: "Use your new password the next time you sign in.",
+        description: "All sessions have been signed out. Sign in with your new password.",
       });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      await signOut({ callbackUrl: "/login" });
     } finally {
       setSubmitting(false);
     }

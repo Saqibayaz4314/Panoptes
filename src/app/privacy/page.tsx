@@ -38,13 +38,11 @@ export default function PrivacyPolicyPage() {
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">2. How We Protect Your IAM Credentials</h2>
           <div className="rounded-lg border border-border bg-muted p-5 my-6">
-            <h3 className="text-primary font-semibold mt-0 mb-2">Enterprise-Grade Security for Credentials</h3>
+            <h3 className="text-primary font-semibold mt-0 mb-2">Cloud credential storage</h3>
             <p className="mb-0 text-sm">
               We never store your cloud credentials (AWS Access Keys, GCP Service Accounts, Azure Secrets) in plain text. 
-              <strong> All credentials are encrypted at rest using AES-256-GCM encryption</strong> in our isolated MongoDB database. 
-              The encryption keys are stored securely via environment variables and are completely separate from the database. 
-              When our backend makes a request to your cloud, the credentials are decrypted in-memory for milliseconds and immediately cleared. 
-              <strong>No credential is ever sent back to your browser or the frontend API.</strong>
+              <strong> Cloud credentials, saved kubeconfigs and uploaded state are encrypted with AES-256-GCM before database storage.</strong>{" "}
+              They reach the Panoptes backend and are decrypted for provider operations. Cloud-account responses exclude the stored credential value. This does not establish identical encryption for every integration secret or timed memory erasure.
             </p>
           </div>
 
@@ -53,21 +51,21 @@ export default function PrivacyPolicyPage() {
           <ul className="space-y-2 list-disc pl-5">
             <li>Provide and maintain the Panoptes platform.</li>
             <li>Generate cost optimization insights and security drift alerts.</li>
-            <li>Respond to your AI Copilot queries using sanitized context (we never send your raw keys or sensitive data to third-party AI models).</li>
+            <li>Respond to AI questions by sending the question and selected stored workspace context to Groq. Credential fields and raw provider payloads are excluded, but labels and selected identifiers can be included. Do not put secrets in questions or labels.</li>
             <li>Send critical system notifications (e.g., budget alerts, security warnings).</li>
           </ul>
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">4. Data Sharing and Disclosure</h2>
           <p>
-            We do not sell your personal data or cloud metadata. We only share information with trusted third-party services necessary for operating the platform (e.g., MongoDB Atlas for hosting, Vercel for computing, Groq for AI inference), all of which are bound by strict confidentiality agreements.
+            Platform operation can involve configured hosting/database/email providers, Groq for AI inference and Slack/webhook receivers you configure. A shared report URL grants access to its report to anyone holding that active URL. Contact us for deployment-specific processor, residency and retention details; a generic confidentiality agreement for every service is not established here.
           </p>
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">5. Your Rights</h2>
           <p>
-            You may request access to (export) or deletion of your data by contacting us. Exports are provided as structured JSON; deletion is a soft-delete with a 30-day grace period, after which your data is permanently removed.
+            Contact us for account-data access, export or deletion fulfilment. A complete personal-account purge worker and backup-erasure lifecycle are not implemented, so the older API&apos;s 30-day message must not be treated as a guaranteed deletion schedule. The newer owner-only organization-deletion API is a separate destructive cascade workflow; it does not establish deletion from every backup or external processor.
           </p>
           <p>
-            Disconnecting a cloud account erases its credentials, resources, schedules and cost records <strong>immediately</strong> — no grace period applies to data you remove yourself.
+            Disconnecting a cloud account removes selected active connection records and related data through its handler. It is not a guarantee of immediate erasure from every related collection, backup, audit record or external receiver.
           </p>
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">6. Contact Us</h2>

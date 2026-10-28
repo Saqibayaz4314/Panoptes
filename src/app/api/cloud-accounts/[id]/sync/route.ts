@@ -86,6 +86,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     try {
       const summary = await syncAccount(String(doc._id));
+      if (!summary.ok) return NextResponse.json({ error: summary.error ?? "Sync did not complete" }, { status: 409 });
 
       await logAudit(
         session.userId,
@@ -106,6 +107,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
         costs: summary.costs,
         removed: summary.removed,
         lastSyncedAt: summary.lastSyncedAt,
+        skippedByPlan: summary.skippedByPlan ?? 0,
+        syncHealth: summary.syncHealth ?? null,
       });
     } catch (err) {
       const e = err as Error & { authFailure?: boolean };

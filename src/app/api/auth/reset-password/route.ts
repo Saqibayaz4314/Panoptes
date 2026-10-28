@@ -15,6 +15,7 @@ import { rateLimit } from "@/lib/rateLimit";
 import { crossOriginGuard, JSON_BODY_LIMIT, readJsonBody, toHttpErrorResponse } from "@/lib/http";
 import { logAudit } from "@/lib/audit";
 import User from "@/models/User";
+import { revokeAllUserSessions } from "@/lib/sessionStore";
 
 const schema = z.object({
   token: z.string().min(32).max(200),
@@ -81,16 +82,18 @@ export async function POST(req: NextRequest) {
 
     // Hash the new password and update
     const passwordHash = await bcrypt.hash(password, 10);
-    user.passwordHash = passwordHash;
-    // Consume the token — can never be used again
-    user.resetTokenUsed = true;
-    // Clear token fields (belt-and-suspenders)
-    user.resetToken = undefined;
-    user.resetTokenExpiry = undefined;
-    // Reset any login lockout from before
-    user.failedLoginCount = 0;
-    user.lockedUntil = null;
-    await user.save();
+    const written = await User.updateOne(
+      { _id: user._id, resetToken: tokenHash, resetTokenUsed: { $ne: true }, resetTokenExpiry: { $gt: new Date() } },
+      {
+        $set: { passwordHash, resetTokenUsed: true, failedLoginCount: 0, lockedUntil: null },
+        $unset: { resetToken: "", resetTokenExpiry: "" },
+        $inc: { sessionVersion: 1 },
+      }
+    );
+    if (written.modifiedCount !== 1) {
+      return NextResponse.json({ error: "This reset link is invalid or has expired. Please request a new one." }, { status: 400 });
+    }
+    await revokeAllUserSessions(String(user._id)).catch(err => console.error("[reset-password] session cleanup failed:", err));
 
     await logAudit(String(user._id), "password_changed", {
       email: normalizedEmail,

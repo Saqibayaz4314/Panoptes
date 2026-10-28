@@ -258,9 +258,10 @@ export default function BillingPage() {
   }
 
   const hasAnyCost =
-    summary.totalCurrent > 0 ||
-    summary.totalPrevious > 0 ||
-    trend.series.some((row) => row.total > 0);
+    summary.totalCurrent !== 0 ||
+    summary.totalPrevious !== 0 ||
+    trend.series.some((row) => row.total !== 0) ||
+    byService.providers.some((provider) => provider.services.length > 0);
 
   // -- empty state ----------------------------------------------------------------
   if (!hasAnyCost) {
@@ -270,7 +271,7 @@ export default function BillingPage() {
         <EmptyState
           icon={PieIcon}
           title="No cost data yet"
-          description="Once a cloud account syncs, Panoptes collects monthly per-service spend and this page lights up with trends and breakdowns."
+          description="No billing records are available for this view. This does not prove zero spend. Check collection details in Settings; GCP requires a configured BigQuery billing export."
           actionLabel="Go to Settings"
           actionHref="/settings"
         />
@@ -283,6 +284,11 @@ export default function BillingPage() {
       <BillingHeader
         onExport={() => downloadReport(summary, trend, byService)}
       />
+
+      <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-muted-foreground">
+        These totals cover collected billing records. Missing records do not mean zero spend; GCP costs come from the configured BigQuery export: project-scoped usage-month charges after credits, converted to USD using the exported exchange rate. Export delays and invoice-month adjustments can affect comparison.
+        {" "}<a href="/settings" className="text-primary underline">Check account collection details</a> and compare currency and period with the provider bill.
+      </p>
 
       {/* Summary stat cards */}
       <section aria-labelledby="billing-summary" className="space-y-3">

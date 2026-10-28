@@ -23,6 +23,7 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import User from "@/models/User";
+import { revokeAllUserSessions } from "@/lib/sessionStore";
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, "Current password is required"),
@@ -104,14 +105,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
-    await user.save();
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const written = await User.updateOne(
+      { _id: user._id, passwordHash: user.passwordHash },
+      {
+        $set: { passwordHash, resetTokenUsed: true },
+        $unset: { resetToken: "", resetTokenExpiry: "" },
+        $inc: { sessionVersion: 1 },
+      }
+    );
+    if (written.modifiedCount !== 1) {
+      return NextResponse.json({ error: "Password changed during this request. Sign in again." }, { status: 409 });
+    }
+    // The version bump is the security boundary; row cleanup is best-effort.
+    await revokeAllUserSessions(session.userId).catch(err => console.error("[change-password] session cleanup failed:", err));
 
     await logAudit(session.userId, "password_changed", {
       email: session.email,
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, reauthenticate: true });
   } catch (err) {
     return toAuthErrorResponse(err);
   }

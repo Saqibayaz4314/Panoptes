@@ -71,3 +71,77 @@ describe("MockProvider determinism", () => {
     );
   });
 });
+
+describe("MockProvider remediation actions (Phase 8)", () => {
+  beforeEach(() => {
+    clearMockStore();
+  });
+
+  it("resizeVM changes the instance type in the mock state", async () => {
+    const provider = new MockProvider(makeCtx());
+    const vms = await provider.listVMs();
+    const target = vms[0];
+
+    await provider.resizeVM(target.externalId, "c5.xlarge");
+
+    const after = await provider.listVMs();
+    const resized = after.find((v) => v.externalId === target.externalId);
+    expect(resized?.instanceType).toBe("c5.xlarge");
+  });
+
+  it("blockBucketPublicAccess clears the seeded public bucket", async () => {
+    const provider = new MockProvider(makeCtx());
+    const buckets = await provider.listStorage();
+    const publicBucket = buckets[0].externalId;
+
+    const before = await provider.previewRemediation("bucket_block_public", {
+      externalId: publicBucket,
+    });
+    expect(before.currentState.isPublic).toBe(true);
+
+    await provider.blockBucketPublicAccess(publicBucket);
+
+    const after = await provider.previewRemediation("bucket_block_public", {
+      externalId: publicBucket,
+    });
+    expect(after.currentState.isPublic).toBe(false);
+  });
+
+  it("blockBucketPublicAccess throws for an already-private bucket", async () => {
+    const provider = new MockProvider(makeCtx());
+    const buckets = await provider.listStorage();
+    const privateBucket = buckets[1].externalId;
+
+    await expect(
+      provider.blockBucketPublicAccess(privateBucket)
+    ).rejects.toThrow(/nothing to block/);
+  });
+
+  it("revokeSecurityGroupRule removes the matching mock SG rule", async () => {
+    const provider = new MockProvider(makeCtx());
+
+    const before = await provider.previewRemediation("sg_revoke_rule", {
+      groupId: "sg-mock-default",
+      port: 22,
+      cidr: "0.0.0.0/0",
+    });
+    expect(before.changes.rulesToRemove).toBe(1);
+
+    await provider.revokeSecurityGroupRule("sg-mock-default", 22, "0.0.0.0/0");
+
+    const after = await provider.previewRemediation("sg_revoke_rule", {
+      groupId: "sg-mock-default",
+      port: 22,
+      cidr: "0.0.0.0/0",
+    });
+    expect(after.changes.rulesToRemove).toBe(0);
+  });
+
+  it("revokeSecurityGroupRule throws when the rule does not exist", async () => {
+    const provider = new MockProvider(makeCtx());
+
+    await expect(
+      provider.revokeSecurityGroupRule("sg-mock-default", 443, "0.0.0.0/0")
+    ).rejects.toThrow(/nothing to revoke/);
+  });
+});

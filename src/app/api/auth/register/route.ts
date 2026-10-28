@@ -13,6 +13,8 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
+import { ensureMembership } from "@/lib/memberships";
+import type { UserRole } from "@/lib/roles";
 import User from "@/models/User";
 import Organization from "@/models/Organization";
 import Invitation from "@/models/Invitation";
@@ -160,6 +162,20 @@ export async function POST(req: NextRequest) {
         throw err;
       }
 
+      // Membership row — the authoritative org-relative role (Feature 8
+      // multi-org). Failure rolls back the fresh user so no account exists
+      // without a membership.
+      try {
+        await ensureMembership(
+          String(user._id),
+          String(invite.organizationId),
+          invite.role as UserRole
+        );
+      } catch (err) {
+        await User.deleteOne({ _id: user._id }).catch(() => undefined);
+        throw err;
+      }
+
       // Consume the invite (best-effort — the account already exists).
       invite.acceptedAt = new Date();
       await invite.save().catch(() => undefined);
@@ -234,6 +250,16 @@ export async function POST(req: NextRequest) {
           { status: 409 }
         );
       }
+      throw err;
+    }
+
+    // Membership row (owner). Failure rolls back the fresh user AND org so
+    // no half-registered account survives without a membership.
+    try {
+      await ensureMembership(String(user._id), String(org._id), "owner");
+    } catch (err) {
+      await User.deleteOne({ _id: user._id }).catch(() => undefined);
+      await Organization.deleteOne({ _id: org._id }).catch(() => undefined);
       throw err;
     }
 

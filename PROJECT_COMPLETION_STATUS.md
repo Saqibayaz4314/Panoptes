@@ -1,17 +1,15 @@
 # Panoptes - Project Completion Status
 
 **Written:** 2026-10-23
+**Scope update:** 2026-10-26, `master` at `f6fe87b` plus the existing uncommitted API/CLI work in `D:/client/Panoptes`. See [the current feature/access matrix](docs/FEATURE_MATRIX.md) and [claim review](docs/CLAIMS_REVIEW_2026-10-26.md). These records describe this checkout, not a verified production release.
+**GCP billing update (27 October 2026):** Project-scoped Standard/Detailed BigQuery export ingestion is implemented, including credits and exported USD conversion. Real-account acceptance remains pending. See [GCP billing setup and validation](docs/GCP_BILLING_SETUP.md).
 **Question this answers:** Is the project 100% complete? If not, which features are still needed to finish it?
 
 ## Short answer
 
 **No, the project is not 100% complete.**
 
-The core product works end to end and is a credible launch candidate as a focused
-**multi-cloud visibility + cost + security + billing** product. It is **not** feature-complete
-against the full plan. Five planned features are still open (Part 2), there are bigger enterprise
-and compliance gaps (Part 3), and a set of things need a human to verify them with real accounts
-(Part 4).
+The core product has substantial implementation across cloud visibility, costs, selected security and billing. New PDF/report-delivery, rollout, organization and session features now have API/CLI implementations. Several lack complete browser controls, and critical approval/coverage/lifecycle gaps plus real-integration acceptance remain. It is not feature-complete or production-certified.
 
 This file is the single place that says what is done and what is left. It is more current than
 `ROADMAP.md` (whose "100%" table is optimistic) and than the 2026-09-28 audit in
@@ -34,8 +32,8 @@ finished since then).
 | Kubernetes: connect cluster, nodes, pods, namespaces, deployments, events, metrics, pod logs, pod restart, pod delete, **scale deployment (0-20)** | Done, rollout/rollback missing (feature 7) |
 | AI Copilot (Groq, org-scoped context, rate limited) | Done |
 | Alerts: budget alerts, Slack, signed webhooks, retries with backoff, dead-letter, delivery history | Done |
-| Approvals: request, risk level, approve/reject, audit log, 2FA, **VM start/stop/restart execution** | Done for VM actions only (feature 6) |
-| Executive report (spreadsheet export) | Done, PDF/scheduled/share missing (feature 4) |
+| Approvals: request, risk level, approve/reject, audit log, 2FA, VM start/stop/restart execution, vm_resize / bucket_block_public / sg_revoke_rule with dry-run preview + evidence + rollback guidance | Done |
+| Executive report | Spreadsheet UI; PDF, scheduled delivery and share links implemented in API/CLI. Shared links currently return JSON, not a branded webpage. Real delivery and complete browser controls remain to validate |
 | Audit log with search, filter, CSV export, plan-based retention | Done |
 | Billing: Stripe checkout and portal, 14-day Pro trial, webhooks, invoices, Free/Pro/Enterprise | Done in code, needs Stripe test-mode run (Part 4) |
 | Plan enforcement: every paid route returns 402, limits for accounts/members/resources/retention | Done, covered by a test that fails if a route loses its check |
@@ -45,10 +43,12 @@ finished since then).
 
 ---
 
-## Part 2 - The five open features (on hold, in this order)
+## Part 2 - Historical feature checklist, superseded by the scope update above
 
-These are the features that were being completed one by one. Features 1-3 and 5 are finished; 4, 6, 7 and 8 are
-what remains of that list.
+Features 4–8 now have source implementations recorded in `PROGRESS.md`. The original checklist below is retained as planning history; its old “missing” labels are not current status. Use `docs/FEATURE_MATRIX.md` for the distinction between web UI, API/CLI and remaining acceptance work.
+
+These are the features that were being completed one by one. Features 1-3, 5 and 6 are finished; 4, 7 and 8 are
+what remains of that list. Live sub-task status is tracked in `PROGRESS.md` (the resume-after-interruption file).
 
 ### Feature 4 - Reports: PDF, scheduled email, share links
 - PDF version of the executive report.
@@ -65,18 +65,17 @@ what remains of that list.
   `POST /api/optimization/recommendations/[id]/action-request`.
 - Covered by unit tests (`recommendationActions.test.ts`, 18 tests).
 
-### Feature 6 - Approval-based remediation (more action types)
-Today only `vm_start`, `vm_stop` and `vm_restart` run. These return "not yet supported":
-- `vm_resize`
-- `bucket_block_public`
-- `sg_revoke_rule`
+### Feature 6 - Approval-based remediation (more action types) ✅ Done (2026-10-24)
+- `vm_resize`, `bucket_block_public`, `sg_revoke_rule` now execute through the approval workflow
+  (provider-backed, with dry-run preview, before/after evidence and rollback guidance).
+- New `POST /api/action-requests/[id]/dry-run` endpoint.
+- Covered by provider + engine + route tests.
 
-Also needed: dry-run preview, evidence per action, and rollback/undo guidance.
-
-### Feature 7 - Kubernetes rollout and rollback
+### Feature 7 - Kubernetes rollout and rollback ✅ Done (2026-10-25)
 - Deployment rollout status and history.
 - Rollback to a previous revision and "restart deployment", with approval, audit log and write-access check.
 - Not planned for this feature but still missing: browser pod terminal, historical CPU/memory charts, bulk pod operations.
+- Status: provider methods + model/engine wiring + routes + tests complete. See `PROGRESS.md`.
 
 ### Feature 8 - Team and organization management
 - Switch between multiple organizations.

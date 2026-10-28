@@ -4,8 +4,9 @@
  *
  * Rules:
  *  - Owner/admin only (members and viewers get 403).
- *  - The target must belong to the caller's organization (cross-tenant ids
- *    surface as 404 — never reveal that another tenant's user exists).
+ *  - The target must have a MEMBERSHIP in the caller's organization
+ *    (cross-tenant ids surface as 404 — never reveal that another tenant's
+ *    user exists).
  *  - Assignable roles are admin, member, viewer. The "owner" role is never
  *    assigned or changed here — ownership transfer is a separate, deliberate
  *    flow, so the org can never be accidentally left without an owner.
@@ -29,6 +30,7 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import { requireFeature } from "@/lib/billing/gate";
+import OrgMembership from "@/models/OrgMembership";
 import User from "@/models/User";
 
 interface RouteContext {
@@ -83,50 +85,67 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
     await connectDB();
 
-    const user = await User.findById(id);
-    // Tenant isolation: the target must be a member of the caller's org.
-    // A foreign id gets the same 404 as a missing one — no existence leak.
-    if (!user || String(user.organizationId) !== session.organizationId) {
+    // Multi-org isolation: the target must have a MEMBERSHIP in the caller's
+    // org. A foreign id gets the same 404 as a missing one — no existence leak.
+    const membership = await OrgMembership.findOne({
+      userId: id,
+      organizationId: session.organizationId,
+    });
+    if (!membership) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     // The organization owner's role is immutable here (transfer is separate).
-    if (user.role === "owner") {
+    if (membership.role === "owner") {
       return NextResponse.json(
         { error: "The organization owner's role cannot be changed." },
         { status: 400 }
       );
     }
 
-    const previousRole = user.role;
+    const user = await User.findById(id).select("name email").lean();
+    if (!user) {
+      // Stale membership (user deleted) — same 404 as an unknown id.
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const previousRole = membership.role;
     if (previousRole === parsed.data.role) {
       // No-op: return the unchanged user so the UI stays in sync.
       return NextResponse.json({
         user: {
-          id: String(user._id),
+          id: String(id),
           name: user.name,
           email: user.email,
-          role: user.role,
+          role: membership.role,
         },
       });
     }
 
-    user.role = parsed.data.role;
-    await user.save();
+    membership.role = parsed.data.role;
+    await membership.save();
+
+    // Keep the User doc in sync when this org is the user's ACTIVE org (the
+    // session reads role + organizationId from the User document). Members
+    // currently active in another org are left untouched.
+    await User.updateOne(
+      { _id: id, organizationId: session.organizationId },
+      { $set: { role: parsed.data.role } }
+    );
 
     await logAudit(session.userId, "role_changed", {
-      targetUserId: String(user._id),
+      targetUserId: id,
       targetEmail: user.email,
       from: previousRole,
       to: parsed.data.role,
-    }, String(user._id));
+    }, String(id));
 
     return NextResponse.json({
       user: {
-        id: String(user._id),
+        id: String(id),
         name: user.name,
         email: user.email,
-        role: user.role,
+        role: parsed.data.role,
       },
     });
   } catch (err) {

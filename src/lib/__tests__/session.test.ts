@@ -13,7 +13,13 @@ import {
 } from "@/lib/session";
 
 function makeSession(role: SessionUser["role"]): SessionUser {
-  return { userId: "user-1", organizationId: "org-1", role, email: `${role}@demo.local` };
+  return {
+    userId: "user-1",
+    organizationId: "org-1",
+    role,
+    email: `${role}@demo.local`,
+    sessionId: "sess-1",
+  };
 }
 
 function expectForbidden(fn: () => void): void {

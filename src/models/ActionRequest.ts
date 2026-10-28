@@ -15,8 +15,8 @@ import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "m
  *     failureReason fields change after creation.
  *
  * Security constraints (spec §Module H):
- *   - Only org admins may approve or reject.
- *   - Only completed/approved requests may be re-executed (idempotency guard).
+ *   - Owners/admins may approve another user's request, never their own.
+ *   - Only approved requests may be claimed once for execution.
  *   - The payload must NEVER contain raw credentials.
  *   - All state transitions are audit-logged.
  */
@@ -28,6 +28,8 @@ export const ACTION_TYPES = [
   "vm_resize",
   "bucket_block_public",
   "sg_revoke_rule",
+  "k8s_rollback",
+  "k8s_restart_deployment",
 ] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -52,10 +54,21 @@ const actionRequestSchema = new Schema(
       required: true,
       index: true,
     },
+    /**
+     * Required for cloud-provider actions (vm_*, bucket_*, sg_*).
+     * K8s actions (k8s_*) use clusterId instead.
+     */
     cloudAccountId: {
       type: Schema.Types.ObjectId,
       ref: "CloudAccount",
-      required: true,
+    },
+    /**
+     * Required for Kubernetes actions (k8s_rollback, k8s_restart_deployment).
+     * Cloud-provider actions use cloudAccountId instead.
+     */
+    clusterId: {
+      type: Schema.Types.ObjectId,
+      ref: "K8sCluster",
     },
     resourceId: {
       type: Schema.Types.ObjectId,
@@ -82,7 +95,7 @@ const actionRequestSchema = new Schema(
       ref: "User",
       required: true,
     },
-    /** Who approved or rejected (admin only). */
+    /** Owner/admin reviewer; distinct from requester for approvals. */
     approvedBy: { type: Schema.Types.ObjectId, ref: "User" },
 
     /** Human-readable justification provided by the requester. */
@@ -97,6 +110,8 @@ const actionRequestSchema = new Schema(
      *   vm_stop:   { externalId: "i-0abc" }
      *   vm_resize: { externalId: "i-0abc", targetInstanceType: "t3.small" }
      *   sg_revoke_rule: { groupId: "sg-0abc", port: 22, cidr: "0.0.0.0/0" }
+     *   k8s_rollback: { namespace: "prod", deploymentName: "api-deploy", revision?: 2 }
+     *   k8s_restart_deployment: { namespace: "prod", deploymentName: "api-deploy" }
      */
     payload: { type: Schema.Types.Mixed, required: true, default: {} },
 
@@ -113,6 +128,8 @@ const actionRequestSchema = new Schema(
     updatedAt: { type: Date, default: Date.now },
     reviewedAt: { type: Date },
     executedAt: { type: Date },
+    /** Internal compare-and-set ownership token; never returned by the API. */
+    executionId: { type: String, select: false },
     completedAt: { type: Date },
   },
   { versionKey: false }
@@ -121,6 +138,7 @@ const actionRequestSchema = new Schema(
 actionRequestSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
 actionRequestSchema.index({ organizationId: 1, requestedBy: 1 });
 actionRequestSchema.index({ organizationId: 1, cloudAccountId: 1 });
+actionRequestSchema.index({ organizationId: 1, clusterId: 1 });
 
 export type ActionRequestDoc = InferSchemaType<typeof actionRequestSchema>;
 export type ActionRequestHydrated = HydratedDocument<ActionRequestDoc>;

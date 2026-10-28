@@ -52,7 +52,9 @@ import {
   isAzureWorldSource,
   riskyPortsInSpec,
 } from "@/lib/security/rules";
+import { CollectionHealth } from "./collectionHealth";
 import type {
+  ActionPreview,
   CloudAccountContext,
   CloudProvider,
   CostEntry,
@@ -60,6 +62,7 @@ import type {
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
+  RemediationActionType,
 } from "./types";
 
 /** Credentials shape for Azure accounts (validated by the accounts route). */
@@ -116,6 +119,32 @@ export function parseAzureVmId(armId: string): {
 } | null {
   const match =
     /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)\/providers\/Microsoft\.Compute\/virtualMachines\/([^/]+)\/?$/i.exec(
+      armId
+    );
+  if (!match) return null;
+  return { resourceGroup: match[1], name: match[2] };
+}
+
+/** rg + name for a storage-account ARM id (blockBucketPublicAccess). */
+export function parseAzureStorageAccountId(armId: string): {
+  resourceGroup: string;
+  name: string;
+} | null {
+  const match =
+    /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)\/providers\/Microsoft\.Storage\/storageAccounts\/([^/]+)\/?$/i.exec(
+      armId
+    );
+  if (!match) return null;
+  return { resourceGroup: match[1], name: match[2] };
+}
+
+/** rg + name for a network-security-group ARM id (sg_revoke_rule). */
+export function parseAzureNsgId(armId: string): {
+  resourceGroup: string;
+  name: string;
+} | null {
+  const match =
+    /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)\/providers\/Microsoft\.Network\/networkSecurityGroups\/([^/]+)\/?$/i.exec(
       armId
     );
   if (!match) return null;
@@ -227,6 +256,9 @@ function isoDate(date: Date): string {
 }
 
 export class AzureProvider implements CloudProvider {
+  private readonly collectionHealth = new CollectionHealth();
+  getCollectionIssues() { return this.collectionHealth.snapshot(); }
+
   private readonly ctx: CloudAccountContext;
   private readonly creds: AzureCredentials;
 
@@ -306,6 +338,7 @@ export class AzureProvider implements CloudProvider {
   }
 
   async listVMs(): Promise<NormalizedVM[]> {
+    this.collectionHealth.clear("vms");
     const compute = this.computeClient();
     const rawVms: VirtualMachine[] = [];
 
@@ -340,6 +373,8 @@ export class AzureProvider implements CloudProvider {
           );
           return mapAzureVmStatus((view.statuses ?? []).map((s) => s.code));
         } catch (err) {
+          this.collectionHealth.add({ scope: "vms", status: "partial", code: "azure_power_state_unavailable",
+            message: "Some Azure VM power states could not be read and are shown as unknown. Check instance-view permissions." });
           console.warn(
             `[azure] could not read power state for ${vm.name ?? parsed.name}: ${errorMessage(err)}`
           );
@@ -378,6 +413,7 @@ export class AzureProvider implements CloudProvider {
   }
 
   async listStorage(): Promise<NormalizedStorage[]> {
+    this.collectionHealth.clear("storage");
     const client = this.storageClient();
     const accounts: NormalizedStorage[] = [];
 
@@ -389,12 +425,12 @@ export class AzureProvider implements CloudProvider {
           region: account.location ?? "",
           // Blob usage is per-container and requires data-plane access;
           // skipped to keep the sync fast and ARM-only.
-          sizeBytes: 0,
+          sizeBytes: null,
           rawMeta: {
             kind: account.kind ?? null,
             sku: account.sku?.name ?? null,
             sizeNote:
-              "sizeBytes is 0 — blob usage requires data-plane access, intentionally skipped",
+              "Usage is unknown — blob usage requires data-plane access, intentionally skipped",
           },
         });
       }
@@ -417,6 +453,7 @@ export class AzureProvider implements CloudProvider {
    * so billing can't break a sync.
    */
   async listCosts(months: number): Promise<CostEntry[]> {
+    this.collectionHealth.clear("costs");
     const client = this.consumptionClient();
     const scope = `subscriptions/${this.creds.subscriptionId}`;
     const entries: CostEntry[] = [];
@@ -429,6 +466,7 @@ export class AzureProvider implements CloudProvider {
       // service → accumulated cost (per month).
       const totals = new Map<string, { amount: number; currency: string }>();
       let rows = 0;
+      let incomplete = false;
 
       try {
         const iterator = client.usageDetails.list(scope, {
@@ -440,21 +478,36 @@ export class AzureProvider implements CloudProvider {
         for await (const detail of iterator) {
           rows += 1;
           if (rows > USAGE_ROW_CAP) {
+            incomplete = true;
+            this.collectionHealth.add({ scope: "costs", status: "partial", code: "azure_cost_row_limit",
+              message: "Azure billing exceeded the collection row limit. Incomplete months were not saved; existing cost records are retained." });
             console.warn(
               `[azure] usage row cap (${USAGE_ROW_CAP}) reached for ${isoDate(periodStart)} — costs for this month may be underreported.`
             );
             break;
           }
           const usage = extractUsage(detail);
-          if (!usage || !Number.isFinite(usage.amount)) continue;
+          if (!usage || !Number.isFinite(usage.amount)) {
+            incomplete = true;
+            this.collectionHealth.add({ scope: "costs", status: "partial", code: "azure_cost_row_invalid",
+              message: "Some Azure billing rows could not be interpreted. Incomplete months were not saved." });
+            continue;
+          }
           const prev = totals.get(usage.service) ?? {
             amount: 0,
             currency: usage.currency,
           };
+          if (prev.currency !== usage.currency) {
+            incomplete = true;
+            this.collectionHealth.add({ scope: "costs", status: "partial", code: "azure_cost_currency_conflict",
+              message: "Azure returned different currencies for the same service and month. That incomplete month was not saved." });
+          }
           prev.amount += usage.amount;
           totals.set(usage.service, prev);
         }
       } catch (err) {
+        this.collectionHealth.add({ scope: "costs", status: "partial", code: "azure_cost_scope_unavailable",
+          message: "Some Azure billing periods could not be read. Check the supported billing scope and permissions; missing records do not mean zero spend." });
         // Authorization / unsupported-scope errors are the common case for
         // modern account types — degrade silently per month.
         if (!warned) {
@@ -467,6 +520,7 @@ export class AzureProvider implements CloudProvider {
         continue;
       }
 
+      if (incomplete) continue;
       totals.forEach((total, service) => {
         entries.push({
           service,
@@ -638,6 +692,214 @@ export class AzureProvider implements CloudProvider {
         resourceGroup,
         name
       );
+    } catch (err) {
+      throw mapAzureAuthError(err);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 8 — provider-backed remediation actions + dry-run previews
+  // -------------------------------------------------------------------------
+
+  async resizeVM(
+    externalId: string,
+    targetInstanceType: string
+  ): Promise<void> {
+    const { resourceGroup, name } = this.parseTarget(externalId);
+    const compute = this.computeClient();
+
+    try {
+      // Azure requires the VM to be deallocated before a size change.
+      await compute.virtualMachines.beginDeallocateAndWait(resourceGroup, name);
+      const vm = await compute.virtualMachines.get(resourceGroup, name);
+      vm.hardwareProfile = {
+        ...(vm.hardwareProfile ?? {}),
+        vmSize: targetInstanceType,
+      };
+      await compute.virtualMachines.beginCreateOrUpdateAndWait(
+        resourceGroup,
+        name,
+        vm
+      );
+      await compute.virtualMachines.beginStartAndWait(resourceGroup, name);
+    } catch (err) {
+      throw mapAzureAuthError(err);
+    }
+  }
+
+  async blockBucketPublicAccess(externalId: string): Promise<void> {
+    const parsed = parseAzureStorageAccountId(externalId);
+    if (!parsed) {
+      throw new Error(
+        `Azure storage id "${externalId}" is not a valid storage account ARM id.`
+      );
+    }
+
+    try {
+      await this.storageClient().storageAccounts.update(
+        parsed.resourceGroup,
+        parsed.name,
+        {
+          allowBlobPublicAccess: false,
+          networkRuleSet: { defaultAction: "Deny", bypass: "AzureServices" },
+        }
+      );
+    } catch (err) {
+      throw mapAzureAuthError(err);
+    }
+  }
+
+  /** Ingress Allow rules on an NSG that expose `port` to exactly `cidr`. */
+  private matchingNsgRules(
+    rules: SecurityRule[] | undefined,
+    port: number,
+    cidr: string
+  ): SecurityRule[] {
+    return (rules ?? []).filter((rule) => {
+      if (rule.direction !== "Ingress" || rule.access !== "Allow") return false;
+      const portMatch =
+        rule.destinationPortRange === String(port) ||
+        rule.destinationPortRange === "*";
+      const sources = [
+        ...(rule.sourceAddressPrefix ? [rule.sourceAddressPrefix] : []),
+        ...(rule.sourceAddressPrefixes ?? []),
+      ];
+      return portMatch && sources.includes(cidr);
+    });
+  }
+
+  async revokeSecurityGroupRule(
+    groupId: string,
+    port: number,
+    cidr: string
+  ): Promise<void> {
+    const parsed = parseAzureNsgId(groupId);
+    if (!parsed) {
+      throw new Error(
+        `Azure NSG id "${groupId}" is not a valid network security group ARM id.`
+      );
+    }
+
+    try {
+      const client = this.networkClient();
+      const nsg = await client.networkSecurityGroups.get(
+        parsed.resourceGroup,
+        parsed.name
+      );
+      const matching = this.matchingNsgRules(nsg.securityRules, port, cidr);
+      if (matching.length === 0) {
+        throw new Error(
+          `No inbound rule on NSG ${parsed.name} exposes port ${port} from ${cidr} — nothing to revoke.`
+        );
+      }
+      for (const rule of matching) {
+        if (rule.name) {
+          await client.securityRules.beginDeleteAndWait(
+            parsed.resourceGroup,
+            parsed.name,
+            rule.name
+          );
+        }
+      }
+    } catch (err) {
+      throw mapAzureAuthError(err);
+    }
+  }
+
+  async previewRemediation(
+    actionType: RemediationActionType,
+    payload: Record<string, unknown>
+  ): Promise<ActionPreview> {
+    try {
+      if (actionType === "vm_resize") {
+        const externalId = String(payload.externalId ?? "");
+        const target = String(payload.targetInstanceType ?? "");
+        const { resourceGroup, name } = this.parseTarget(externalId);
+        const vm = await this.computeClient().virtualMachines.get(
+          resourceGroup,
+          name
+        );
+        const current = vm.hardwareProfile?.vmSize ?? "unknown";
+        const state = vm.provisioningState ?? "unknown";
+
+        return {
+          actionType,
+          summary: `Resize VM ${externalId} from ${current} to ${target}.`,
+          currentState: { instanceType: current, provisioningState: state },
+          changes: {
+            instanceType: { from: current, to: target },
+            requiresDeallocation: state !== "Succeeded",
+          },
+          rollbackGuidance: [
+            `Deallocate the VM, then set the size back to ${current} (Azure portal → VM → Size).`,
+          ],
+        };
+      }
+
+      if (actionType === "bucket_block_public") {
+        const externalId = String(payload.externalId ?? "");
+        const parsed = parseAzureStorageAccountId(externalId);
+        if (!parsed) {
+          throw new Error(
+            `Azure storage id "${externalId}" is not a valid storage account ARM id.`
+          );
+        }
+        const account = await this.storageClient().storageAccounts.getProperties(
+          parsed.resourceGroup,
+          parsed.name
+        );
+        const allowBlobPublicAccess = account.allowBlobPublicAccess === true;
+        const defaultAction = account.networkRuleSet?.defaultAction ?? "Allow";
+
+        return {
+          actionType,
+          summary: `Block public access on storage account ${parsed.name}.`,
+          currentState: { allowBlobPublicAccess, networkDefaultAction: defaultAction },
+          changes: {
+            allowBlobPublicAccess: { from: allowBlobPublicAccess, to: false },
+            networkDefaultAction: { from: defaultAction, to: "Deny" },
+          },
+          rollbackGuidance: [
+            "Azure portal → storage account → Configuration → re-enable blob public access and network default action.",
+          ],
+        };
+      }
+
+      // sg_revoke_rule
+      const groupId = String(payload.groupId ?? "");
+      const port = Number(payload.port);
+      const cidr = String(payload.cidr ?? "");
+      const parsed = parseAzureNsgId(groupId);
+      if (!parsed) {
+        throw new Error(
+          `Azure NSG id "${groupId}" is not a valid network security group ARM id.`
+        );
+      }
+      const nsg = await this.networkClient().networkSecurityGroups.get(
+        parsed.resourceGroup,
+        parsed.name
+      );
+      const matching = this.matchingNsgRules(nsg.securityRules, port, cidr).map(
+        (rule) => ({
+          name: rule.name ?? null,
+          priority: rule.priority ?? null,
+          sourceAddressPrefix: rule.sourceAddressPrefix ?? null,
+          destinationPortRange: rule.destinationPortRange ?? null,
+        })
+      );
+
+      return {
+        actionType,
+        summary:
+          matching.length === 0
+            ? `No inbound rule on NSG ${parsed.name} exposes port ${port} from ${cidr} — the action would have no effect.`
+            : `Delete ${matching.length} inbound rule(s) on NSG ${parsed.name} exposing port ${port} from ${cidr}.`,
+        currentState: { nsgName: nsg.name ?? parsed.name, matchingRules: matching },
+        changes: { rulesToRemove: matching.length },
+        rollbackGuidance: [
+          `az network nsg rule create --resource-group ${parsed.resourceGroup} --nsg-name ${parsed.name} --name <rule-name> --protocol Tcp --destination-port-ranges ${port} --source-address-prefixes ${cidr} --access Allow --direction Inbound`,
+        ],
+      };
     } catch (err) {
       throw mapAzureAuthError(err);
     }

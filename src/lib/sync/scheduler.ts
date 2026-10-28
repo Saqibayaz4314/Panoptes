@@ -14,6 +14,7 @@ import { scanAllAccounts } from "@/lib/sync/securityScan";
 import { connectDB } from "@/lib/db";
 import { runTrialLifecycle } from "@/lib/billing/subscriptionService";
 import { processDueDeliveries } from "@/lib/notify/deliveryService";
+import { processDueScheduledReports } from "@/lib/reports/scheduledDelivery";
 
 const FLAG_KEY = "__panoptesCronRegistered";
 
@@ -145,6 +146,26 @@ export function registerCronJobs(): void {
     })
   );
   console.log("[cron] registered notification delivery worker every minute");
+
+  // Feature 4 (f4-04): per-minute hook for due scheduled reports. Each
+  // schedule is claimed with a conditional update, so overlapping cron
+  // instances can never double-send the same occurrence.
+  tasks.push(
+    schedule("* * * * *", () => {
+      processDueScheduledReports()
+        .then((r) => {
+          if (r.processed > 0) {
+            console.log(
+              `[cron] scheduled reports: ${r.processed} due → ${r.sent} sent, ${r.failed} failed, ${r.skipped} skipped`
+            );
+          }
+        })
+        .catch((err) =>
+          console.error("[cron] processDueScheduledReports failed:", err)
+        );
+    })
+  );
+  console.log("[cron] registered scheduled report worker every minute");
 
   globalForCron.__panoptesCronTasks = tasks;
 }

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
@@ -13,8 +14,16 @@ import {
 } from "@/lib/lockout";
 import User from "@/models/User";
 import type { UserRole } from "@/models/User";
+import UserSession from "@/models/UserSession";
+import {
+  SESSION_TOUCH_INTERVAL_MS,
+  isSessionRowValid,
+  revokeSessionBySid,
+  touchSessionRow,
+} from "@/lib/sessionStore";
 import mongoose from "mongoose";
 import Organization from "@/models/Organization";
+import OrgMembership from "@/models/OrgMembership";
 import Subscription from "@/models/Subscription";
 import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
 
@@ -38,6 +47,19 @@ function requestClientIp(): string {
     // Outside a request scope (shouldn't happen for login) — fall through.
   }
   return "unknown";
+}
+
+/**
+ * Best-effort User-Agent inside NextAuth callbacks (same defensive pattern
+ * as requestClientIp) — recorded on UserSession rows for the active-session
+ * list (Feature 8).
+ */
+function requestUserAgent(): string {
+  try {
+    return headers().get("user-agent") ?? "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 const providers: NextAuthOptions["providers"] = [
@@ -130,6 +152,8 @@ const providers: NextAuthOptions["providers"] = [
         email: user.email,
         role: user.role,
         organizationId: String(user.organizationId),
+        // Feature 8: the jwt callback snapshots this into the new session row.
+        sessionVersion: user.sessionVersion ?? 0,
       };
     },
   }),
@@ -186,11 +210,15 @@ export const authOptions: NextAuthOptions = {
   providers,
   events: {
     // Audit-log session end. login_failed/account_locked are recorded in
-    // authorize() where the user document is reachable.
+    // authorize() where the user document is reachable. Feature 8 also
+    // revokes the UserSession row so the active-session list stays accurate.
     async signOut({ token }) {
       const userId = token?.userId ? String(token.userId) : "";
       if (!userId) return;
       await logAudit(userId, "sign_out", {});
+      if (token?.sid) {
+        await revokeSessionBySid(String(token.sid));
+      }
     },
   },
   callbacks: {
@@ -230,10 +258,19 @@ export const authOptions: NextAuthOptions = {
             organizationId: org._id,
             authProvider: "google",
           });
+
+          // Membership row for the auto-created org (Feature 8 multi-org).
+          await OrgMembership.create({
+            userId,
+            organizationId: org._id,
+            role: "owner",
+          });
         }
         user.id = String(dbUser._id);
         user.role = dbUser.role;
         user.organizationId = String(dbUser.organizationId);
+        // Feature 8: the jwt callback snapshots this into the new session row.
+        user.sessionVersion = dbUser.sessionVersion ?? 0;
         return true;
       } catch (err) {
         console.error("[auth] Google sign-in error:", err);
@@ -247,6 +284,28 @@ export const authOptions: NextAuthOptions = {
         token.userId = user.id;
         token.role = (user.role ?? "viewer") as UserRole;
         token.organizationId = user.organizationId;
+
+        // Feature 8: mint a tracked session. Every sign-in gets a fresh
+        // sessionId recorded in the JWT AND a UserSession row; the session
+        // callback validates each request against that row, so revocation
+        // and "sign out everywhere" take effect immediately.
+        const sid = randomUUID();
+        const sv = user.sessionVersion ?? 0;
+        token.sid = sid;
+        token.sv = sv;
+        try {
+          await connectDB();
+          await UserSession.create({
+            userId: token.userId,
+            sessionId: sid,
+            sessionVersion: sv,
+            userAgent: requestUserAgent(),
+            ip: requestClientIp(),
+          });
+        } catch (err) {
+          // Keep sid: a missing row makes this token invalid (fail closed).
+          console.error("[auth] failed to record UserSession row:", err);
+        }
       }
       return token;
     },
@@ -255,29 +314,70 @@ export const authOptions: NextAuthOptions = {
         session.user.userId = token.userId ?? "";
         session.user.organizationId = token.organizationId ?? "";
         session.user.role = token.role ?? "viewer";
+        session.user.sessionId = token.sid ?? "";
 
         // JWTs live up to 7 days — refresh role + org from the DB so
         // demotions / promotions (and, defensively, a re-homed org) take
         // effect without waiting for re-login. One cheap projected findById
-        // per session resolution.
+        // per session resolution. Feature 8 adds the UserSession row check:
+        // a revoked row or a stale sessionVersion (after "sign out
+        // everywhere") invalidates the session immediately.
         if (token.userId) {
           try {
             await connectDB();
-            const dbUser = await User.findById(token.userId)
-              .select("role organizationId")
-              .lean();
+            const [dbUser, sessionRow] = await Promise.all([
+              User.findById(token.userId)
+                .select("role organizationId sessionVersion")
+                .lean(),
+              token.sid
+                ? UserSession.findOne({ sessionId: token.sid, userId: token.userId }).lean()
+                : Promise.resolve(null),
+            ]);
             if (!dbUser) {
               // User deleted — invalidate: requireSession rejects empty userId.
               session.user.userId = "";
             } else {
-              session.user.role = dbUser.role;
-              session.user.organizationId = dbUser.organizationId
-                ? String(dbUser.organizationId)
-                : "";
+              const userVersion = dbUser.sessionVersion ?? 0;
+
+              if (token.sid) {
+                // Tracked session — the row is the source of truth.
+                if (!isSessionRowValid(sessionRow, userVersion)) {
+                  // Revoked, gone, or killed by "sign out everywhere".
+                  session.user.userId = "";
+                } else {
+                  session.user.role = dbUser.role;
+                  session.user.organizationId = dbUser.organizationId
+                    ? String(dbUser.organizationId)
+                    : "";
+                  // Debounced activity touch (no write when seen recently).
+                  const lastSeenAt = sessionRow?.lastSeenAt;
+                  if (
+                    lastSeenAt &&
+                    Date.now() - new Date(lastSeenAt).getTime() >
+                      SESSION_TOUCH_INTERVAL_MS
+                  ) {
+                    void touchSessionRow(token.sid);
+                  }
+                }
+              } else if (
+                (typeof token.sv === "number" ? token.sv : 0) !== userVersion
+              ) {
+                // Defensive: version-only token that no longer matches.
+                session.user.userId = "";
+              } else {
+                // Password rotation and sign-out-everywhere revoke legacy
+                // JWTs too: absent sv means original version zero.
+                session.user.role = dbUser.role;
+                session.user.organizationId = dbUser.organizationId
+                  ? String(dbUser.organizationId)
+                  : "";
+              }
             }
           } catch (err) {
-            // DB hiccup — fall back to the (possibly stale) JWT role rather
-            // than failing every session resolution.
+            // Never authorize a stale role or revoked token during DB failure.
+            session.user.userId = "";
+            session.user.organizationId = "";
+            session.user.role = "viewer";
             console.error("[auth] session role refresh failed:", err);
           }
         }

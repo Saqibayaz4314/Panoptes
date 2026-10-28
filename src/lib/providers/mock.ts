@@ -13,6 +13,7 @@
  */
 
 import type {
+  ActionPreview,
   CloudAccountContext,
   CloudProvider,
   CostEntry,
@@ -20,6 +21,7 @@ import type {
   NormalizedStorage,
   NormalizedVM,
   NormalizedVmStatus,
+  RemediationActionType,
 } from "./types";
 import {
   buildOpenPortFinding,
@@ -161,12 +163,26 @@ const STORAGE_WORD_POOL = [
 
 interface MockVmState {
   status: NormalizedVmStatus;
+  /** Current instance type — resizing mutates it. */
+  instanceType: string;
   /** Monotonic counter so restarts/updates are observable. */
   generation: number;
 }
 
+interface MockSgRule {
+  port: number;
+  cidr: string;
+  ruleName: string;
+}
+
 interface MockAccountState {
   vms: Map<string, MockVmState>;
+  /** Buckets currently exposing public access (mock of S3/GCS/Blob state). */
+  publicBuckets: Set<string>;
+  /** Inbound rules per security group / firewall rule name. */
+  sgRules: Map<string, MockSgRule[]>;
+  /** True once the bucket + SG seed state has been derived for this account. */
+  securitySeeded: boolean;
 }
 
 const globalForMock = globalThis as unknown as {
@@ -294,7 +310,12 @@ export class MockProvider implements CloudProvider {
   private getState(): MockAccountState {
     let state = store.get(this.accountKey);
     if (!state) {
-      state = { vms: new Map() };
+      state = {
+        vms: new Map(),
+        publicBuckets: new Set(),
+        sgRules: new Map(),
+        securitySeeded: false,
+      };
       store.set(this.accountKey, state);
     }
     return state;
@@ -326,7 +347,11 @@ export class MockProvider implements CloudProvider {
     return vms.map((vm) => {
       let vmState = state.vms.get(vm.externalId);
       if (!vmState) {
-        vmState = { status: vm.baseStatus, generation: 0 };
+        vmState = {
+          status: vm.baseStatus,
+          instanceType: vm.instanceType,
+          generation: 0,
+        };
         state.vms.set(vm.externalId, vmState);
       }
 
@@ -343,7 +368,7 @@ export class MockProvider implements CloudProvider {
         name: vm.name,
         region: this.ctx.region ?? vm.region,
         status,
-        instanceType: vm.instanceType,
+        instanceType: vmState.instanceType,
         ipAddress: vm.ipAddress,
         publicIpAddress: vm.publicIpAddress,
         tags: vm.tags,
@@ -490,5 +515,158 @@ export class MockProvider implements CloudProvider {
     // Restart ends in running state.
     vm.status = "running";
     vm.generation += 1;
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 8 — remediation actions + dry-run previews (mock state machine)
+  // -------------------------------------------------------------------------
+
+  /** Seed the public-bucket + SG-rule state from the deterministic fleet. */
+  private seedSecurityState(): void {
+    const state = this.getState();
+    if (state.securitySeeded) return;
+
+    const { buckets } = generateFleet(this.seedInput, this.ctx.provider);
+    if (buckets[0]) state.publicBuckets.add(buckets[0].name);
+
+    // Mirrors scanSecurity(): the same groups/ports the scanner reports.
+    state.sgRules.set("sg-mock-default", [
+      { port: 22, cidr: "0.0.0.0/0", ruleName: "allow-ssh-anywhere" },
+    ]);
+    state.sgRules.set("sg-mock-database", [
+      { port: 3306, cidr: "0.0.0.0/0", ruleName: "allow-mysql-anywhere" },
+    ]);
+    state.sgRules.set("internal-shared", [
+      { port: 1433, cidr: "10.0.0.0/8", ruleName: "internal-shared" },
+    ]);
+
+    state.securitySeeded = true;
+  }
+
+  async resizeVM(
+    externalId: string,
+    targetInstanceType: string
+  ): Promise<void> {
+    await this.simulateLatency();
+    const state = this.getState();
+    const vm = state.vms.get(externalId);
+    if (!vm) {
+      throw new Error(`Mock VM ${externalId} not found in account ${this.accountKey}`);
+    }
+    vm.instanceType = targetInstanceType;
+    vm.generation += 1;
+  }
+
+  async blockBucketPublicAccess(externalId: string): Promise<void> {
+    await this.simulateLatency();
+    const state = this.getState();
+    this.seedSecurityState();
+    if (!state.publicBuckets.has(externalId)) {
+      throw new Error(
+        `Mock bucket ${externalId} is not public — nothing to block.`
+      );
+    }
+    state.publicBuckets.delete(externalId);
+  }
+
+  async revokeSecurityGroupRule(
+    groupId: string,
+    port: number,
+    cidr: string
+  ): Promise<void> {
+    await this.simulateLatency();
+    const state = this.getState();
+    this.seedSecurityState();
+
+    const rules = state.sgRules.get(groupId) ?? [];
+    const remaining = rules.filter(
+      (r) => !(r.port === port && r.cidr === cidr)
+    );
+    if (remaining.length === rules.length) {
+      throw new Error(
+        `No rule on mock group ${groupId} exposes port ${port} from ${cidr} — nothing to revoke.`
+      );
+    }
+    state.sgRules.set(groupId, remaining);
+  }
+
+  async previewRemediation(
+    actionType: RemediationActionType,
+    payload: Record<string, unknown>
+  ): Promise<ActionPreview> {
+    await this.simulateLatency();
+
+    if (actionType === "vm_resize") {
+      const externalId = String(payload.externalId ?? "");
+      const target = String(payload.targetInstanceType ?? "");
+      const { vms } = generateFleet(this.seedInput, this.ctx.provider);
+      const generated = vms.find((v) => v.externalId === externalId);
+      const vm = this.getState().vms.get(externalId);
+      const current = vm?.instanceType ?? generated?.instanceType ?? "unknown";
+      const status = vm?.status ?? generated?.baseStatus ?? "unknown";
+
+      return {
+        actionType,
+        summary: `Resize VM ${externalId} from ${current} to ${target}.`,
+        currentState: { instanceType: current, status },
+        changes: {
+          instanceType: { from: current, to: target },
+          requiresStop: false,
+        },
+        rollbackGuidance: [
+          `Resize the VM back to ${current} the same way (mock account — instant).`,
+        ],
+      };
+    }
+
+    if (actionType === "bucket_block_public") {
+      const bucket = String(payload.externalId ?? "");
+      const state = this.getState();
+      this.seedSecurityState();
+      const isPublic = state.publicBuckets.has(bucket);
+
+      return {
+        actionType,
+        summary: `Block public access on bucket ${bucket}.`,
+        currentState: { isPublic },
+        changes: {
+          isPublic: { from: isPublic, to: false },
+          blocksAllPublicAccess: true,
+        },
+        rollbackGuidance: [
+          "Mock account — re-marking the bucket public is instant (no console needed).",
+        ],
+      };
+    }
+
+    // sg_revoke_rule
+    const groupId = String(payload.groupId ?? "");
+    const port = Number(payload.port);
+    const cidr = String(payload.cidr ?? "");
+    const state = this.getState();
+    this.seedSecurityState();
+    const matching = (state.sgRules.get(groupId) ?? []).filter(
+      (r) => r.port === port && r.cidr === cidr
+    );
+
+    return {
+      actionType,
+      summary:
+        matching.length === 0
+          ? `No rule on mock group ${groupId} exposes port ${port} from ${cidr} — the action would have no effect.`
+          : `Revoke ${matching.length} rule(s) on mock group ${groupId} exposing port ${port} from ${cidr}.`,
+      currentState: {
+        groupId,
+        rules: (state.sgRules.get(groupId) ?? []).map((r) => ({
+          port: r.port,
+          cidr: r.cidr,
+          ruleName: r.ruleName,
+        })),
+      },
+      changes: { rulesToRemove: matching.length },
+      rollbackGuidance: [
+        `Re-add the rule on ${groupId} (port ${port}, ${cidr}) — mock account, instant.`,
+      ],
+    };
   }
 }

@@ -48,6 +48,9 @@ const invitationSchema = new Schema(
     expiresAt: { type: Date, required: true },
     // null until the invite is consumed by a successful registration.
     acceptedAt: { type: Date, default: null },
+    // Feature 8 (f8-05): last successful email delivery — drives the
+    // "copy the link instead" recovery UI when email is not configured.
+    lastEmailedAt: { type: Date, default: null },
   },
   { versionKey: false }
 );

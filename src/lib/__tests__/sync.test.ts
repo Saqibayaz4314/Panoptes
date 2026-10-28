@@ -214,6 +214,19 @@ describe("buildResourceUpserts", () => {
 });
 
 describe("buildCostUpserts", () => {
+  it("stores imported cost provenance and replaces the same service/month on reimport", () => {
+    const cost: CostEntry = {
+      service: "Compute Engine", amount: 90, currency: "USD",
+      periodStart: new Date("2026-10-01Z"), periodEnd: new Date("2026-10-27Z"),
+      source: { kind: "gcp_billing_export", basis: "usage_month", sourceCurrencies: ["EUR"],
+        grossAmountUsd: 100, creditsAmountUsd: -10, latestExportAt: new Date("2026-10-27Z") },
+    };
+    const [initial] = buildCostUpserts(ACCOUNT_ID, "gcp", [cost], new Date());
+    const [adjusted] = buildCostUpserts(ACCOUNT_ID, "gcp", [{ ...cost, amount: 85 }], new Date());
+    expect(initial.updateOne.filter).toEqual(adjusted.updateOne.filter);
+    expect(updateOf(adjusted).$set).toMatchObject({ amount: 85, source: cost.source });
+    expect(updateOf(adjusted).$unset).toBeUndefined();
+  });
   it("keys cost upserts on {cloudAccountId, service, periodStart}", () => {
     const periodStart = new Date("2025-12-01T00:00:00Z");
     const costs: CostEntry[] = [

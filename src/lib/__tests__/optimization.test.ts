@@ -87,6 +87,19 @@ describe("idleDetector", () => {
   });
 
   describe("detectIdleResources", () => {
+    it("never fabricates a duration or measured utilization from a sync timestamp", () => {
+      const now = new Date("2026-10-27T00:00:00Z");
+      const [result] = detectIdleResources([makeResource({ lastSyncedAt: now })], now);
+      expect(result.metadata).toMatchObject({ idleDays: null, utilizationMeasured: false, confidence: "low", observedAt: now.toISOString() });
+      expect(result.description).toContain("idle duration are unknown");
+      expect(result.description).not.toContain("running continuously");
+      expect(result.description).toContain("not actual billing");
+    });
+    it("rejects invalid and future-dated observations", () => {
+      const now = new Date("2026-10-27T00:00:00Z");
+      expect(detectIdleResources([makeResource({ lastSyncedAt: new Date(NaN) })], now)).toHaveLength(0);
+      expect(detectIdleResources([makeResource({ lastSyncedAt: new Date(now.getTime() + 1000) })], now)).toHaveLength(0);
+    });
     it("flags running VMs with no active tags", () => {
       const res = makeResource({
         status: "running",

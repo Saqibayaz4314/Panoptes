@@ -7,6 +7,7 @@
  */
 
 import mongoose from "mongoose";
+import { validateGcpBillingConfig } from "@/lib/providers/gcpBillingConfig";
 import type { CloudAccountDoc } from "@/models/CloudAccount";
 
 export type CredentialsShape = Record<string, unknown>;
@@ -37,7 +38,7 @@ export function validateCredentialsShape(
       return problems;
     }
     case "gcp": {
-      const problems: string[] = [];
+      const problems = validateGcpBillingConfig(credentials);
       const sa = credentials.serviceAccountJson;
       if (!nonEmptyString(sa)) {
         problems.push(
@@ -83,6 +84,7 @@ export function serializeAccount(
     isMock: doc.isMock ?? false,
     status: doc.status,
     lastSyncedAt: doc.lastSyncedAt ?? null,
+    syncHealth: doc.syncHealth ?? null,
     lastError: doc.lastError ?? null,
     lastErrorAt: doc.lastErrorAt ?? null,
     createdAt: doc.createdAt ?? null,

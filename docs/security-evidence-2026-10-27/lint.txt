@@ -1,0 +1,1 @@
+Command: ESLINT_USE_FLAT_CONFIG=false node node_modules/eslint/bin/eslint.js src --ext .ts,.tsx. Completed with exit code 0; no diagnostics.

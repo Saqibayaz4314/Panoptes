@@ -88,6 +88,7 @@ add("approvals list", "GET", "/action-requests", "List action requests", { query
 add("approvals request", "POST", "/action-requests", "Request an infrastructure action", { body: { action: field("actionType", true, undefined, ["vm_start", "vm_stop", "vm_restart", "vm_resize", "bucket_block_public", "sg_revoke_rule"]), account: field("cloudAccountId", true), resource: field("resourceId"), reason: field("reason", true), "payload-file": field("payload", false, "json-file") } });
 for (const [action, status] of [["approve", "approved"], ["reject", "rejected"]]) add(`approvals ${action}`, "PATCH", "/action-requests/:id", `${action} a request`, { args: ["id"], fixedBody: { status }, body: { note: field("reviewNote") } });
 add("approvals execute", "POST", "/action-requests/:id/execute", "Execute a supported approved action", { args: ["id"], twoFactor: true });
+add("approvals dry-run", "POST", "/action-requests/:id/dry-run", "Preview what an approved request would change (no mutation)", { args: ["id"], confirm: false });
 add("iac list", "GET", "/iac-states", "List Terraform state metadata", { select: "states" });
 add("iac upload", "POST", "/iac-states", "Upload Terraform state for drift detection", { body: { account: field("cloudAccountId", true), name: field("sourceLabel", true), "state-file": field("tfstate", true, "json-file") } });
 add("iac check", "POST", "/iac-states/:id/check", "Check a state against synced cloud resources", { args: ["id"] });
@@ -107,11 +108,48 @@ add("k8s pod restart", "POST", "/resources/:id/pod-restart", "Restart a pod by P
 add("k8s pod delete", "DELETE", "/k8s-clusters/:cluster/pods/:namespace/:name", "Delete one pod", { args: ["cluster", "namespace", "name"], body: { reason: field("reason", true) }, twoFactor: true });
 add("k8s deployments list", "GET", "/k8s-clusters/:id/deployments", "List cluster deployments", { args: ["id"] });
 add("k8s deployments scale", "POST", "/k8s-clusters/:cluster/deployments/:namespace/:name/scale", "Scale a deployment (0-20 replicas)", { args: ["cluster", "namespace", "name"], body: { replicas: field("replicas", true, "number") }, twoFactor: true });
+add("k8s deployments rollout", "GET", "/k8s-clusters/:cluster/deployments/:namespace/:name/rollout", "Show deployment rollout history", { args: ["cluster", "namespace", "name"] });
+add("k8s deployments rollback", "POST", "/k8s-clusters/:cluster/deployments/:namespace/:name/rollback", "Request a rollback to a previous revision (approval required)", { args: ["cluster", "namespace", "name"], body: { reason: field("reason", true), revision: field("revision", false, "number") } });
+add("k8s deployments restart", "POST", "/k8s-clusters/:cluster/deployments/:namespace/:name/restart", "Request a rollout restart (approval required)", { args: ["cluster", "namespace", "name"], body: { reason: field("reason", true) } });
 add("ai ask", "POST", "/ai/query", "Ask the cloud copilot (advisory only)", { args: ["question"], body: { question: field("question", true) }, confirm: false });
 add("ai history", "GET", "/ai/history", "Show copilot query history", { query: { limit: field("limit", false, "number"), before: field("before") } });
 add("ai config", "GET", "/ai/config", "Show AI configuration availability");
 add("reports executive", "GET", "/reports/executive", "Show executive report");
 add("reports export", "GET", "/reports/executive/export", "Download executive report", { download: true });
+add("reports pdf", "GET", "/reports/executive/pdf", "Download the executive report as PDF", { download: true });
+add("reports scheduled list", "GET", "/reports/scheduled", "List scheduled executive report emails");
+add("reports scheduled create", "POST", "/reports/scheduled", "Schedule a weekly or monthly executive report email", {
+  body: {
+    name: field("name", true),
+    frequency: field("frequency", true, undefined, ["weekly", "monthly"]),
+    "day-of-week": field("dayOfWeek", false, "number"),
+    "day-of-month": field("dayOfMonth", false, "number"),
+    recipients: field("recipients", true, "list"),
+    pdf: field("includePdf", false, "boolean"),
+  },
+  example: 'pnpt reports scheduled create --name "Weekly exec" --frequency weekly --recipients cfo@acme.io,ceo@acme.io',
+});
+add("reports scheduled update", "PATCH", "/reports/scheduled/:id", "Update a scheduled report (cadence, recipients, pause)", {
+  args: ["id"],
+  body: {
+    name: field("name"),
+    frequency: field("frequency", false, undefined, ["weekly", "monthly"]),
+    "day-of-week": field("dayOfWeek", false, "number"),
+    "day-of-month": field("dayOfMonth", false, "number"),
+    recipients: field("recipients", false, "list"),
+    pdf: field("includePdf", false, "boolean"),
+    enabled: field("enabled", false, "boolean"),
+  },
+});
+add("reports scheduled delete", "DELETE", "/reports/scheduled/:id", "Remove a scheduled report and its history", { args: ["id"] });
+add("reports scheduled deliveries", "GET", "/reports/scheduled/:id/deliveries", "Show delivery history for a scheduled report", { args: ["id"] });
+add("reports scheduled send-now", "POST", "/reports/scheduled/:id/send-now", "Email the scheduled report immediately", { args: ["id"] });
+add("reports share-links list", "GET", "/reports/share-links", "List executive report share links");
+add("reports share-links create", "POST", "/reports/share-links", "Create a shareable read-only executive report link", {
+  body: { name: field("name", true), "expires-in": field("expiresInDays", false, "number"), "accent-color": field("accentColor") },
+  example: 'pnpt reports share-links create --name "Q4 board pack" --expires-in 14',
+});
+add("reports share-links revoke", "DELETE", "/reports/share-links/:id", "Revoke a share link immediately", { args: ["id"] });
 add("audit list", "GET", "/audit-logs", "Search the audit log", { query: { ...pagination, action: field("action"), search: field("q"), from: field("from"), to: field("to") } });
 add("audit export", "GET", "/audit-logs/export", "Download audit CSV", { download: true });
 add("team list", "GET", "/users", "List organization members");
@@ -119,6 +157,14 @@ add("team role", "PATCH", "/users/:id", "Change a member role", { args: ["id"], 
 add("invitations list", "GET", "/invitations", "List team invitations");
 add("invitations create", "POST", "/invitations", "Invite a team member", { body: { email: field("email", true), role: field("role", true, undefined, ["admin", "member", "viewer"]) } });
 add("invitations revoke", "DELETE", "/invitations/:id", "Revoke an invitation", { args: ["id"] });
+add("invitations resend", "POST", "/invitations/:id/resend", "Resend or recover an invitation email", { args: ["id"] });
+add("orgs list", "GET", "/organizations", "List your organizations and roles");
+add("orgs switch", "POST", "/organizations/switch", "Switch the active organization", { body: { org: field("organizationId", true) }, confirm: false });
+add("orgs transfer", "POST", "/organizations/transfer-ownership", "Transfer organization ownership to a member", { body: { user: field("newOwnerUserId", true) }, twoFactor: true });
+add("orgs delete", "DELETE", "/organizations", "Delete the current organization and all its data", { twoFactor: true });
+add("sessions list", "GET", "/sessions", "List your active sign-in sessions");
+add("sessions revoke", "DELETE", "/sessions/:id", "Sign out one of your sessions", { args: ["id"] });
+add("sessions sign-out-everywhere", "POST", "/sessions/sign-out-everywhere", "Sign out of every session on all devices");
 add("slack list", "GET", "/slack", "List Slack integrations");
 add("slack connect", "POST", "/slack", "Connect Slack using a file containing its webhook URL", { body: { "url-file": field("webhookUrl", true, "text-file"), channel: field("channelName") } });
 add("slack update", "PATCH", "/slack/:id", "Enable or disable a Slack integration", { args: ["id"], body: { active: field("active", true, "boolean") } });

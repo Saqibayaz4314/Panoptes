@@ -257,7 +257,7 @@ describe("AzureProvider.listVMs", () => {
 });
 
 describe("AzureProvider.listStorage", () => {
-  it("maps storage accounts with sizeBytes 0 and a note", async () => {
+  it("maps storage accounts with unknown sizeBytes and a note", async () => {
     mocks.storageList.mockReturnValue(
       paged([
         {
@@ -276,7 +276,7 @@ describe("AzureProvider.listStorage", () => {
     expect(storage[0]).toMatchObject({
       name: "stprod",
       region: "westeurope",
-      sizeBytes: 0,
+      sizeBytes: null,
     });
     expect(storage[0].rawMeta.sizeNote).toMatch(/data-plane/);
     expect(storage[0].rawMeta.kind).toBe("StorageV2");
@@ -394,5 +394,30 @@ describe("AzureProvider.testConnection", () => {
     await expect(new AzureProvider(makeCtx()).testConnection()).rejects.toThrow(
       /credentials are invalid or expired/i
     );
+  });
+});
+
+describe("Azure incomplete billing protection", () => {
+  it("does not save an undercounted month after hitting the row cap", async () => {
+    mocks.usageList.mockReturnValue(paged(Array.from({ length: 20001 }, () => ({ kind: "legacy", consumedService: "Compute", cost: 1, billingCurrency: "USD" }))));
+    const provider = new AzureProvider(makeCtx());
+    expect(await provider.listCosts(1)).toEqual([]);
+    expect(provider.getCollectionIssues()[0].code).toBe("azure_cost_row_limit");
+  });
+  it("never adds different currencies for the same service and month", async () => {
+    mocks.usageList.mockReturnValue(paged([
+      { kind: "legacy", consumedService: "Compute", cost: 1, billingCurrency: "USD" },
+      { kind: "legacy", consumedService: "Compute", cost: 2, billingCurrency: "EUR" },
+    ]));
+    const provider = new AzureProvider(makeCtx());
+    expect(await provider.listCosts(1)).toEqual([]);
+    expect(provider.getCollectionIssues()[0].code).toBe("azure_cost_currency_conflict");
+  });
+  it("keeps complete months but labels unavailable billing periods", async () => {
+    mocks.usageList.mockReturnValueOnce(paged([{ kind: "legacy", consumedService: "Compute", cost: 3, billingCurrency: "USD" }]))
+      .mockImplementationOnce(() => { throw new Error("scope unavailable"); });
+    const provider = new AzureProvider(makeCtx());
+    expect(await provider.listCosts(2)).toHaveLength(1);
+    expect(provider.getCollectionIssues()[0].code).toBe("azure_cost_scope_unavailable");
   });
 });

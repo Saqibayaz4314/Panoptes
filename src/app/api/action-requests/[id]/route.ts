@@ -97,12 +97,12 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     if (newStatus === "approved") {
       if (!canApprove(session.role, session.userId, requestedById)) {
         return NextResponse.json(
-          { error: "Only organization admins can approve action requests" },
+          { error: "An organization owner or admin other than the requester must approve" },
           { status: 403 }
         );
       }
     } else if (newStatus === "rejected") {
-      if (!canReject(session.role, session.userId, requestedById)) {
+      if (!canReject(session.role, session.userId, requestedById, currentStatus)) {
         return NextResponse.json(
           { error: "Only admins or the original requester can reject action requests" },
           { status: 403 }
@@ -121,15 +121,13 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       );
     }
 
-    // Persist.
-    doc.status = newStatus;
-    doc.approvedBy = session.userId as unknown as typeof doc.approvedBy;
-    doc.reviewedAt = new Date() as unknown as typeof doc.reviewedAt;
-    doc.updatedAt = new Date() as unknown as typeof doc.updatedAt;
-    if (reviewNote) {
-      doc.reviewNote = reviewNote as unknown as typeof doc.reviewNote;
-    }
-    await doc.save();
+    // A review may not overwrite a concurrent review or an execution claim.
+    const updated = await ActionRequest.findOneAndUpdate(
+      { _id: id, organizationId: session.organizationId, status: currentStatus, updatedAt: doc.updatedAt },
+      { $set: { status: newStatus, approvedBy: session.userId, reviewedAt: new Date(), updatedAt: new Date(), reviewNote: reviewNote ?? "" } },
+      { new: true }
+    );
+    if (!updated) return NextResponse.json({ error: "Request changed. Refresh before reviewing again." }, { status: 409 });
 
     const eventName =
       newStatus === "approved" ? "action_request_approved" : "action_request_rejected";
@@ -142,7 +140,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     });
 
     return NextResponse.json({
-      actionRequest: serializeActionRequest(doc.toObject() as Record<string, unknown>),
+      actionRequest: serializeActionRequest(updated.toObject() as Record<string, unknown>),
     });
   } catch (err) {
     return toAuthErrorResponse(err);

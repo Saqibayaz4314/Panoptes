@@ -13,6 +13,7 @@
 import mongoose, { type AnyBulkWriteOperation } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { getProvider } from "@/lib/providers";
+import { sweepableResourceTypes, type CollectionIssue, type SyncHealth } from "@/lib/providers/collectionHealth";
 import type {
   CostEntry,
   NormalizedStorage,
@@ -49,6 +50,7 @@ export interface SyncSummary {
   error?: string;
   /** True when the failure looked like an auth/credential problem. */
   authFailure?: boolean;
+  syncHealth?: SyncHealth;
 }
 
 /** Number of months of cost history pulled on every sync. */
@@ -183,7 +185,9 @@ export function buildCostUpserts(
           currency: entry.currency,
           periodEnd: entry.periodEnd,
           recordedAt: scanStart,
+          ...(entry.source ? { source: entry.source } : {}),
         },
+        ...(entry.source ? {} : { $unset: { source: "" } }),
         $setOnInsert: {},
       },
       upsert: true as const,
@@ -212,17 +216,18 @@ export async function bulkWriteChunks(
  * without `ce:GetCostAndUsage`, Cost Explorer disabled, or a billing API
  * outage) must NEVER brick the whole account sync — VMs and storage still
  * work and stay "connected". On failure the sync continues with ZERO cost
- * records; the budget-alert/anomaly hooks still run, they just see no new
- * cost data. Genuine credential failures are still caught by the VM /
+ * records; reported billing gaps suppress the cost alert/anomaly pass. Genuine credential failures are still caught by the VM /
  * storage paths, which keep the authFailure/reauth_required handling.
  */
 export async function fetchCostsBestEffort(
   listCosts: (months: number) => Promise<CostEntry[]>,
-  accountLabel: string
+  accountLabel: string,
+  onFailure?: () => void
 ): Promise<CostEntry[]> {
   try {
     return await listCosts(COST_MONTHS);
   } catch (err) {
+    onFailure?.();
     // Provider errors can embed credentials/endpoints — redact before log.
     console.warn(
       `[sync] cost fetch failed for account "${accountLabel}" — continuing ` +
@@ -325,7 +330,8 @@ async function capToPlan(
   organizationId: mongoose.Types.ObjectId | string,
   accountId: mongoose.Types.ObjectId,
   vms: NormalizedVM[],
-  storages: NormalizedStorage[]
+  storages: NormalizedStorage[],
+  issues: CollectionIssue[]
 ): Promise<{ vms: NormalizedVM[]; storages: NormalizedStorage[]; skipped: number }> {
   const ent = await getOrgEntitlement(String(organizationId));
   const cap = getPlanLimits(ent.effectiveTier).maxResources;
@@ -338,7 +344,24 @@ async function capToPlan(
     cloudAccountId: { $in: siblings.map((a) => a._id) },
     type: { $in: ["vm", "storage"] },
   });
-  return applyResourceCap(vms, storages, Math.max(0, cap - others));
+  const allowance = Math.max(0, cap - others);
+  const result = applyResourceCap(vms, storages, allowance);
+  if (!result.skipped && !issues.some((issue) => issue.scope === "vms" || issue.scope === "storage")) return result;
+
+  // When old rows must be retained, reserve quota for them before adding new IDs.
+  // Existing observations can still refresh, even after a plan downgrade.
+  const existing = await Resource.find({ cloudAccountId: accountId, type: { $in: ["vm", "storage"] } })
+    .select("externalId").lean();
+  const existingIds = new Set(existing.map((item) => item.externalId));
+  let slots = Math.max(0, allowance - existingIds.size);
+  const keep = (item: NormalizedVM | NormalizedStorage) => {
+    if (existingIds.has(item.externalId)) return true;
+    if (slots <= 0) return false;
+    slots -= 1;
+    return true;
+  };
+  const keptVms = vms.filter(keep), keptStorages = storages.filter(keep);
+  return { vms: keptVms, storages: keptStorages, skipped: vms.length + storages.length - keptVms.length - keptStorages.length };
 }
 
 async function runSync(accountId: string): Promise<SyncSummary> {
@@ -370,6 +393,7 @@ async function runSync(accountId: string): Promise<SyncSummary> {
 
   try {
     const providerClient = getProvider(account);
+    const collectionIssues: CollectionIssue[] = [];
 
     // Pull all three views in parallel; the mock provider fans regions out
     // internally, and live providers may do the same in future. Cost
@@ -380,9 +404,13 @@ async function runSync(accountId: string): Promise<SyncSummary> {
       providerClient.listStorage(),
       fetchCostsBestEffort(
         (months) => providerClient.listCosts(months),
-        base.label
+        base.label,
+        () => collectionIssues.push({ scope: "costs", status: "unavailable", code: "billing_fetch_failed",
+          message: "Billing could not be read. Check billing permissions and retry; previous cost records are retained, not treated as zero spend." })
       ),
     ]);
+
+    collectionIssues.push(...(providerClient.getCollectionIssues?.() ?? []));
 
     // Plan quota: the organization's plan caps total tracked resources
     // (Free: 100). Only what fits is stored; the rest is counted and reported.
@@ -390,9 +418,12 @@ async function runSync(accountId: string): Promise<SyncSummary> {
       account.organizationId,
       account._id,
       discoveredVms,
-      discoveredStorages
+      discoveredStorages,
+      collectionIssues
     );
     if (skipped > 0) {
+      collectionIssues.push({ scope: "inventory", status: "partial", code: "plan_resource_limit",
+        message: "The plan resource limit omitted discovered resources. Previous records are retained; this is not a complete inventory." });
       console.warn(
         `[sync] account ${account._id}: ${skipped} resource(s) not stored — plan resource limit reached`
       );
@@ -407,19 +438,14 @@ async function runSync(accountId: string): Promise<SyncSummary> {
       buildCostUpserts(account._id, account.provider, costs, scanStart)
     );
 
-    // Stale sweep: anything owned by this account that this scan did not
-    // touch no longer exists upstream. Collect the doomed ids first so the
-    // schedules referencing them can be cleaned up afterwards.
-    const staleIds = await Resource.find({
-      cloudAccountId: account._id,
-      lastSyncedAt: { $lt: scanStart },
-    })
-      .distinct("_id");
-
-    const swept = await Resource.deleteMany({
-      cloudAccountId: account._id,
-      lastSyncedAt: { $lt: scanStart },
-    });
+    // Sweep only fully collected resource types. Failed regions and plan
+    // omissions are not proof of upstream deletion; keep their old records.
+    const sweepTypes = sweepableResourceTypes(collectionIssues, skipped);
+    const staleFilter = { cloudAccountId: account._id, type: { $in: sweepTypes }, lastSyncedAt: { $lt: scanStart } };
+    const staleIds = sweepTypes.length > 0 ? await Resource.find(staleFilter).distinct("_id") : [];
+    const swept = staleIds.length > 0
+      ? await Resource.deleteMany({ ...staleFilter, _id: { $in: staleIds } })
+      : { deletedCount: 0 };
 
     // Orphan cleanup: auto-stop schedules pointing at vanished resources
     // would fail on every tick — drop them with the resources.
@@ -428,23 +454,25 @@ async function runSync(accountId: string): Promise<SyncSummary> {
     }
 
     const finishedAt = new Date();
+    const syncHealth: SyncHealth = { checkedAt: finishedAt, status: collectionIssues.length ? "partial" : "complete", issues: collectionIssues };
     // Phase 2: clear any previous error state on successful sync.
     await CloudAccount.updateOne(
       { _id: account._id },
       {
-        $set: { lastSyncedAt: finishedAt, status: "connected" },
+        $set: { lastSyncedAt: finishedAt, status: "connected", syncHealth },
         $unset: { lastError: "", lastErrorAt: "" },
       }
     );
 
     // Fresh cost data landed — re-check budget alerts for the account's
     // organization. The evaluator never throws, so this can't fail the sync.
-    await evaluateBudgetAlerts(String(account.organizationId));
+    const billingFresh = costs.length > 0 && !collectionIssues.some((issue) => issue.scope === "costs");
+    if (billingFresh) await evaluateBudgetAlerts(String(account.organizationId));
 
     // Cost anomaly pass over the freshly synced cost records. Wrapped so a
     // detection failure can NEVER fail the sync itself.
     try {
-      await detectAnomaliesForAccount(String(account._id));
+      if (billingFresh) await detectAnomaliesForAccount(String(account._id));
     } catch (err) {
       console.error(
         `[sync] anomaly detection failed for account ${account._id} (ignored):`,
@@ -471,6 +499,7 @@ async function runSync(accountId: string): Promise<SyncSummary> {
       costs: costs.length,
       removed: swept.deletedCount ?? 0,
       skippedByPlan: skipped,
+      syncHealth,
       lastSyncedAt: finishedAt,
     };
   } catch (err) {
@@ -491,6 +520,8 @@ async function runSync(accountId: string): Promise<SyncSummary> {
             status: authFailure ? "reauth_required" : "error",
             lastError: message,
             lastErrorAt: new Date(),
+            syncHealth: { checkedAt: new Date(), status: "failed", issues: [{ scope: "inventory", status: "unavailable",
+              code: "sync_failed", message: "The latest sync failed. Previous records may be stale; check the account error and retry." }] },
           },
         }
       );

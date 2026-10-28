@@ -22,7 +22,7 @@ export const ALLOWED_TRANSITIONS: Record<ActionRequestStatus, ActionRequestStatu
   approved: ["executing", "rejected"], // admin can still reject before execution starts
   executing: ["completed", "failed"],
   completed: [], // terminal — no further transitions
-  failed: ["pending"], // allow re-submission by re-opening
+  failed: [], // terminal: reconcile the outcome, then create a fresh request
   rejected: [], // terminal — must create a new request
 };
 
@@ -41,32 +41,26 @@ export function isValidTransition(
 // ---------------------------------------------------------------------------
 
 /**
- * Only admins may approve or reject action requests.
+ * Owners/admins may review other users' requests; nobody may self-approve.
  * Requesters may cancel their own pending request (status → "rejected").
  */
 export function canApprove(
   actorRole: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   actorId: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   requestedBy: string
 ): boolean {
-  if (actorRole === "admin") return true;
-  // Requesters cannot approve their own request (prevent self-approval).
-  return false;
+  return (actorRole === "owner" || actorRole === "admin") && actorId !== requestedBy;
 }
 
 export function canReject(
   actorRole: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   actorId: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  requestedBy: string
+  requestedBy: string,
+  status: string = "pending"
 ): boolean {
-  if (actorRole === "admin") return true;
-  // Non-admin requesters can withdraw their own pending request.
-  if (actorId === requestedBy) return true;
-  return false;
+  if (status !== "pending" && status !== "approved") return false;
+  if (actorRole === "owner" || actorRole === "admin") return true;
+  return actorRole === "member" && actorId === requestedBy && status === "pending";
 }
 
 /**
@@ -74,7 +68,17 @@ export function canReject(
  * Execution is system-triggered (after approval), always requires write role.
  */
 export function canExecute(actorRole: string): boolean {
-  return actorRole === "admin" || actorRole === "member";
+  return ["owner", "admin", "member"].includes(actorRole);
+}
+
+export function actionPermissions(doc: Record<string, unknown>, actor: { role: string; userId: string }) {
+  return {
+    approve: doc.status === "pending" && canApprove(actor.role, actor.userId, String(doc.requestedBy)),
+    reject: canReject(actor.role, actor.userId, String(doc.requestedBy), String(doc.status)),
+    execute: doc.status === "approved" && canExecute(actor.role) && Boolean(doc.approvedBy) &&
+      String(doc.approvedBy) !== String(doc.requestedBy),
+    preview: ["pending", "approved"].includes(String(doc.status)) && canExecute(actor.role),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -88,6 +92,8 @@ const ACTION_RISK_MAP: Record<ActionType, ActionRiskLevel> = {
   vm_resize: "high",
   bucket_block_public: "high",
   sg_revoke_rule: "high",
+  k8s_rollback: "high",
+  k8s_restart_deployment: "medium",
 };
 
 /** Classify risk for a given action type. */
@@ -106,6 +112,9 @@ export interface ActionPayload {
   cidr?: string;
   groupId?: string;
   reason?: string;
+  namespace?: string;
+  deploymentName?: string;
+  revision?: number;
 }
 
 /**
@@ -128,16 +137,29 @@ export function buildExpectedEffect(
       return `Restart VM "${resourceName}" (${payload.externalId ?? "unknown"}). The instance will reboot; there will be a brief interruption.`;
 
     case "vm_resize":
-      return `Resize VM "${resourceName}" from its current instance type to "${payload.targetInstanceType ?? "unknown"}". The VM must be stopped first; billing will change immediately after.`;
+      return `Resize VM "${resourceName}" from its current instance type to "${payload.targetInstanceType ?? "unknown"}". The provider may stop or restart it, interrupting workloads. Review the preview and resulting billing/state.`;
 
     case "bucket_block_public":
-      return `Block all public access on storage bucket "${resourceName}". Any public URLs or ACLs will be removed; objects will only be accessible via authenticated requests.`;
+      return `Apply provider-specific public-access restrictions to storage "${resourceName}". Public clients and authenticated requests may be affected by network/policy changes. Review the preview and verify the resulting access policy.`;
 
     case "sg_revoke_rule":
       return (
         `Remove inbound rule from security group "${resourceName}" (${payload.groupId ?? "unknown"}): ` +
         `port ${payload.port ?? "?"} from ${payload.cidr ?? "0.0.0.0/0"}. ` +
-        `Traffic matching this rule will be dropped immediately.`
+        `The provider may remove the entire matching rule, affecting other ports or sources too. Review the preview before executing.`
+      );
+
+    case "k8s_rollback":
+      return (
+        `Roll back Kubernetes Deployment "${resourceName}" in namespace "${payload.namespace ?? "default"}" ` +
+        `to revision ${payload.revision ?? "(previous)"}. The pod template from that revision is restored and ` +
+        `a new rollout begins; revisions created after it are kept in history.`
+      );
+
+    case "k8s_restart_deployment":
+      return (
+        `Restart Kubernetes Deployment "${resourceName}" in namespace "${payload.namespace ?? "default"}". ` +
+        `A new rollout is triggered and every pod is replaced on a rolling basis.`
       );
 
     default:
@@ -160,6 +182,34 @@ export function validatePayload(
   payload: ActionPayload
 ): PayloadValidationResult {
   const errors: string[] = [];
+  const allowed: Record<ActionType, string[]> = {
+    vm_start: ["externalId"], vm_stop: ["externalId"], vm_restart: ["externalId"],
+    vm_resize: ["externalId", "targetInstanceType"],
+    bucket_block_public: ["externalId"], sg_revoke_rule: ["groupId", "port", "cidr"],
+    k8s_rollback: ["namespace", "deploymentName", "revision"],
+    k8s_restart_deployment: ["namespace", "deploymentName"],
+  };
+  if (!allowed[actionType]) return { valid: false, errors: ["Unsupported action type"] };
+  for (const key of Object.keys(payload)) {
+    if (!allowed[actionType].includes(key)) errors.push(`Unexpected payload field: ${key}`);
+  }
+  for (const key of ["externalId", "groupId", "targetInstanceType", "cidr", "namespace", "deploymentName"] as const) {
+    const value = payload[key];
+    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 1024 || /[\u0000-\u001f]/.test(value))) {
+      errors.push(`payload.${key} must be a non-empty string of at most 1024 characters`);
+    }
+  }
+  if (payload.port != null && (!Number.isInteger(payload.port) || payload.port < 0 || payload.port > 65535)) {
+    errors.push("payload.port must be an integer between 0 and 65535");
+  }
+  for (const key of ["namespace", "deploymentName"] as const) {
+    const value = payload[key];
+    const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+    if (typeof value === "string" && (value.length > (key === "namespace" ? 63 : 253) ||
+        !(key === "namespace" ? [value] : value.split(".")).every(part => label.test(part)))) {
+      errors.push(`payload.${key} must be a Kubernetes DNS name`);
+    }
+  }
 
   switch (actionType) {
     case "vm_start":
@@ -183,6 +233,22 @@ export function validatePayload(
       if (payload.port == null) errors.push("payload.port is required");
       if (!payload.cidr) errors.push("payload.cidr is required");
       break;
+
+    case "k8s_rollback":
+      if (!payload.namespace) errors.push("payload.namespace is required");
+      if (!payload.deploymentName) errors.push("payload.deploymentName is required");
+      if (
+        payload.revision != null &&
+        (!Number.isInteger(payload.revision) || payload.revision < 1)
+      ) {
+        errors.push("payload.revision must be a positive integer");
+      }
+      break;
+
+    case "k8s_restart_deployment":
+      if (!payload.namespace) errors.push("payload.namespace is required");
+      if (!payload.deploymentName) errors.push("payload.deploymentName is required");
+      break;
   }
 
   return { valid: errors.length === 0, errors };
@@ -194,6 +260,7 @@ export function validatePayload(
 
 export interface ActionRequestWire {
   id: string;
+  resourceId: string | null;
   actionType: string;
   risk: string;
   status: string;
@@ -201,6 +268,8 @@ export interface ActionRequestWire {
   region: string | null;
   resourceName: string | null;
   resourceExternalId: string | null;
+  cloudAccountId: string | null;
+  clusterId: string | null;
   reason: string;
   reviewNote: string | null;
   expectedEffect: string | null;
@@ -222,6 +291,7 @@ export function serializeActionRequest(doc: Record<string, unknown>): ActionRequ
 
   return {
     id: String(doc._id),
+    resourceId: doc.resourceId ? String(doc.resourceId) : null,
     actionType: doc.actionType as string,
     risk: doc.risk as string,
     status: doc.status as string,
@@ -229,6 +299,8 @@ export function serializeActionRequest(doc: Record<string, unknown>): ActionRequ
     region: (doc.region as string | null | undefined) ?? null,
     resourceName: (doc.resourceName as string | null | undefined) ?? null,
     resourceExternalId: (doc.resourceExternalId as string | null | undefined) ?? null,
+    cloudAccountId: doc.cloudAccountId ? String(doc.cloudAccountId) : null,
+    clusterId: doc.clusterId ? String(doc.clusterId) : null,
     reason: doc.reason as string,
     reviewNote: (doc.reviewNote as string | null | undefined) ?? null,
     expectedEffect: (doc.expectedEffect as string | null | undefined) ?? null,

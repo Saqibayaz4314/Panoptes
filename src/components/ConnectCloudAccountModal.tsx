@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Cloud, Info, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { validateGcpBillingConfig } from "@/lib/providers/gcpBillingConfig";
 import {
   Dialog,
   DialogContent,
@@ -64,10 +65,16 @@ const PROVIDER_FIELDS: Record<ProviderKey, FieldDef[]> = {
     {
       key: "billingAccountId",
       label: "Billing account ID",
-      placeholder: "XXXXXX-YYYYYY-ZZZZZZ",
+      placeholder: "012345-ABCDEF-6789AB",
       optional: true,
-      hint: "Only needed for cost/billing data.",
+      hint: "Optional billing-account filter. Actual costs require the export table below.",
     },
+    { key: "billingExportTable", label: "Billing export table", placeholder: "billing-project.dataset.gcp_billing_export_v1_…", optional: true,
+      hint: "Standard or Detailed export: project.dataset.table. Leave blank for inventory only." },
+    { key: "billingExportLocation", label: "Billing export location", placeholder: "US, EU or us-central1", optional: true,
+      hint: "Required with an export table; must match the dataset location." },
+    { key: "billingQueryProjectId", label: "Billing query project ID", placeholder: "billing-project", optional: true,
+      hint: "Runs and bills the query here. Defaults to the export table's project." },
   ],
   azure: [
     { key: "tenantId", label: "Tenant ID", placeholder: "00000000-0000-…" },
@@ -101,8 +108,12 @@ const PROVIDER_INSTRUCTIONS: Record<ProviderKey, React.ReactNode> = {
     <>
       Create a service account in{" "}
       <span className="font-medium text-foreground">IAM → Service accounts</span>,
-      grant read-only roles (Compute Viewer, Storage Viewer, Billing Viewer), then
-      generate a JSON key and paste its full contents below.
+      grant scoped Compute/Storage reads, then generate a JSON key and paste it below.
+      For actual costs, enable Standard or Detailed billing export to BigQuery. Grant this service account
+      BigQuery Data Viewer on the export dataset/table and BigQuery Job User on the query project.
+      BigQuery queries may incur Google charges; each import is capped at 1 GiB scanned.
+      Costs are limited to the connected project, after credits, converted to USD using Google’s exported rate.
+      Billing access is checked during Sync now. When re-authenticating, re-enter export fields to retain billing.
     </>
   ),
   azure: (
@@ -201,8 +212,11 @@ export default function ConnectCloudAccountModal({
       const credentials: Record<string, unknown> = { serviceAccountJson: sa };
       if ((values.projectId ?? "").trim())
         credentials.projectId = values.projectId.trim();
-      if ((values.billingAccountId ?? "").trim())
-        credentials.billingAccountId = values.billingAccountId.trim();
+      for (const key of ["billingAccountId", "billingExportTable", "billingExportLocation", "billingQueryProjectId"]) {
+        if ((values[key] ?? "").trim()) credentials[key] = values[key].trim();
+      }
+      const billingErrors = validateGcpBillingConfig(credentials);
+      if (billingErrors.length) { setFieldError(billingErrors.join(". ")); return null; }
       return credentials;
     }
 
@@ -318,7 +332,7 @@ export default function ConnectCloudAccountModal({
           <DialogDescription>
             {isReauth
               ? "Rotate the stored credentials for this account. They are verified before saving and encrypted at rest."
-              : "Credentials are tested live before saving and stored encrypted at rest. Read-only access is all Panoptes needs."}
+              : "Basic connection access is tested before saving. Credentials are encrypted at rest. Billing and optional cloud actions require their own permissions."}
           </DialogDescription>
         </DialogHeader>
 
@@ -535,8 +549,11 @@ async function triggerSync(accountId: string, label: string) {
       toast.error(`Sync failed for ${label}`, { description: message });
       return;
     }
-    toast.success(`${label} synced`, {
-      description: `${body?.resources ?? 0} resources, ${body?.costs ?? 0} cost records imported.`,
+    const partial = body?.syncHealth?.status === "partial";
+    const notify = partial ? toast.warning : toast.success;
+    notify(partial ? `${label} synced with gaps` : `${label} synced`, {
+      description: partial ? "Review collection details in Settings for missing inventory or billing data."
+        : `${body?.resources ?? 0} resources, ${body?.costs ?? 0} cost records imported.`,
     });
   } catch (err) {
     toast.error(

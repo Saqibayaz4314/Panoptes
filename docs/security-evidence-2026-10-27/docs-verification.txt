@@ -1,0 +1,4 @@
+PASS Public SaaS guide: 20 sections; no repository/local-server/environment/worker instructions or unpublished CLI examples.
+PASS Official package install/sign-in copy button, CLI limitations and beta cost limits.
+PASS Topic filtering, mobile navigation and deep links; loaded 390px page has no horizontal overflow.
+PASS No uncaught browser JavaScript errors.

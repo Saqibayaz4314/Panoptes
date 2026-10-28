@@ -46,6 +46,10 @@ const userSchema = new Schema(
       index: true,
     },
     role: { type: String, enum: ROLES, default: "member" },
+    // Feature 8: bumped by "sign out everywhere" — invalidates every
+    // tracked session whose UserSession row carries an older version
+    // (see src/lib/sessionStore.ts and the session callback in auth.ts).
+    sessionVersion: { type: Number, default: 0 },
     // Login-lockout state (see src/lib/lockout.ts): consecutive failed
     // password attempts and the instant a temporary lock expires.
     failedLoginCount: { type: Number, default: 0 },
@@ -64,6 +68,8 @@ const userSchema = new Schema(
     // (see src/lib/twoFactor.ts → isTotpReplay). select:false: it must
     // never leave the server.
     lastTotpUsed: { type: String, select: false },
+    // Actual matched RFC 6238 counter. Consumed atomically across all 2FA paths.
+    lastTotpStep: { type: Number, select: false },
     // Password-reset flow: a SHA-256 hashed single-use token emailed to the
     // user. Expires after 1 hour. select:false so it never leaks in list
     // queries. resetTokenUsed ensures replay attacks are rejected even if the

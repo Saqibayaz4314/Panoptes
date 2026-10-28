@@ -862,7 +862,7 @@ export default function ResourceTable({
                         ) : (
                           <>
                             <TableCell className="px-3 py-2.5 text-sm tabular-nums text-foreground">
-                              {formatBytes(item.sizeBytes)}
+                              {item.sizeBytes == null ? "Not measured" : formatBytes(item.sizeBytes)}
                             </TableCell>
                             <TableCell className="px-3 py-2.5 text-xs text-muted-foreground">
                               {formatRelativeTime(item.lastSyncedAt)}
@@ -985,7 +985,7 @@ export default function ResourceTable({
                     <DetailRow label="Private IP" value={selected.ipAddress ?? "—"} mono />
                   </>
                 ) : (
-                  <DetailRow label="Size" value={formatBytes(selected.sizeBytes)} />
+                  <DetailRow label="Size" value={selected.sizeBytes == null ? "Not measured" : formatBytes(selected.sizeBytes)} />
                 )}
                 <DetailRow
                   label="Last synced"

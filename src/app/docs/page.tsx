@@ -1,9 +1,9 @@
 import DocsClient from "@/components/docs/DocsClient";
 
 export const metadata = {
-  title: "API Reference & Documentation — Panoptes",
+  title: "User Guide, CLI & Beta Scope — Panoptes",
   description:
-    "Full API reference, quickstart guides, authentication, Terraform provider, webhooks, and rate limit documentation for Panoptes.",
+    "Step-by-step cloud connection, CLI, inventory, billing, selected security, manual drift, reports and organization guides with current beta limitations.",
 };
 
 export default function DocsPage() {

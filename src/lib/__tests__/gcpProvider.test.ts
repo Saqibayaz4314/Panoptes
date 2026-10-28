@@ -1,13 +1,13 @@
 /**
  * Unit tests for the real GCP provider adapter (M10).
  *
- * All three Google Cloud SDK packages are mocked — these tests run without
+ * Google inventory SDKs and the billing query transport are mocked — these tests run without
  * real credentials or network access. They cover:
  *  - constructor credential validation (missing/invalid service-account JSON)
  *  - VM status mapping (RUNNING/TERMINATED/STOPPED/SUSPENDED/transitional)
  *  - zone → region normalization, machineType basename, labels → "k=v" tags
  *  - storage bucket mapping (sizeBytes skipped, note in rawMeta)
- *  - cost fallback to [] (with and without billingAccountId) — never throws
+ *  - BigQuery billing integration, missing configuration and safe failure reporting
  *  - VM action resolution ("zone/instanceId" fast path + plain-id lookup)
  *    calling start/stop/reset on the right zone + instance name
  *  - testConnection auth-error mapping (invalid_grant)
@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   reset: vi.fn(),
   getBuckets: vi.fn(),
-  getBillingAccount: vi.fn(),
+  readBillingExport: vi.fn(),
 }));
 
 vi.mock("@google-cloud/compute", () => {
@@ -73,17 +73,9 @@ vi.mock("@google-cloud/storage", () => {
   return { Storage };
 });
 
-vi.mock("@google-cloud/billing", () => {
-  class CloudBillingClient {
-    options: unknown;
-    constructor(options: unknown) {
-      this.options = options;
-    }
-    getBillingAccount(...args: unknown[]) {
-      return mocks.getBillingAccount(...args);
-    }
-  }
-  return { CloudBillingClient };
+vi.mock("@/lib/providers/gcpBilling", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/providers/gcpBilling")>();
+  return { ...actual, readGcpBillingExport: mocks.readBillingExport };
 });
 
 import {
@@ -241,7 +233,7 @@ describe("status/zone helpers", () => {
 });
 
 describe("GcpProvider.listStorage", () => {
-  it("maps buckets with sizeBytes 0 and a size note", async () => {
+  it("maps buckets with unknown sizeBytes and a size note", async () => {
     mocks.getBuckets.mockResolvedValue([
       [
         {
@@ -263,7 +255,7 @@ describe("GcpProvider.listStorage", () => {
       externalId: "bucket-one",
       name: "bucket-one",
       region: "us",
-      sizeBytes: 0,
+      sizeBytes: null,
     });
     expect(storage[0].rawMeta.sizeNote).toMatch(/object enumeration/);
     expect(storage[0].rawMeta.storageClass).toBe("STANDARD");
@@ -271,46 +263,39 @@ describe("GcpProvider.listStorage", () => {
 });
 
 describe("GcpProvider.listCosts", () => {
-  it("returns [] with a warning when no billingAccountId is configured", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const costs = await new GcpProvider(makeCtx()).listCosts(3);
-
-    expect(costs).toEqual([]);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+  const config = { billingExportTable: "billing-project.dataset.export_table", billingExportLocation: "US" };
+  it("returns an actionable missing-configuration issue for legacy inventory-only accounts", async () => {
+    const provider = new GcpProvider(makeCtx());
+    expect(await provider.listCosts(3)).toEqual([]);
+    expect(mocks.readBillingExport).not.toHaveBeenCalled();
+    expect(provider.getCollectionIssues()[0].code).toBe("gcp_billing_not_configured");
   });
-
-  it("returns [] (never throws) even when the billing lookup fails", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.getBillingAccount.mockRejectedValue(
-      Object.assign(new Error("permission denied"), { code: 7 })
-    );
-
-    const costs = await new GcpProvider(
-      makeCtx({ billingAccountId: "01ABCD-23EFGH-45IJKL" })
-    ).listCosts(2);
-
-    expect(costs).toEqual([]);
-    expect(mocks.getBillingAccount).toHaveBeenCalledWith({
-      name: "billingAccounts/01ABCD-23EFGH-45IJKL",
-    });
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+  it("imports actual query results with the connected project scope", async () => {
+    const costs = [{ service: "Compute Engine", amount: 80, currency: "USD", source: { latestExportAt: new Date() } }];
+    mocks.readBillingExport.mockResolvedValue(costs);
+    const provider = new GcpProvider(makeCtx(config));
+    expect(await provider.listCosts(6)).toEqual(costs);
+    expect(mocks.readBillingExport).toHaveBeenCalledWith(expect.any(Object), "proj-test", expect.objectContaining({ table: config.billingExportTable }), 6);
+    expect(provider.getCollectionIssues()).toEqual([]);
   });
-
-  it("verifies the billing account when billingAccountId is configured", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.getBillingAccount.mockResolvedValue([{ name: "billingAccounts/x" }]);
-
-    const costs = await new GcpProvider(
-      makeCtx({ billingAccountId: "acct-123" })
-    ).listCosts(1);
-
-    // Limitation documented in code: actuals require BigQuery export.
-    expect(costs).toEqual([]);
-    expect(mocks.getBillingAccount).toHaveBeenCalled();
-    warn.mockRestore();
+  it("preserves inventory operation and produces safe billing diagnostics on denied access", async () => {
+    mocks.readBillingExport.mockRejectedValue(Object.assign(new Error("permission denied token=secret"), { code: 403 }));
+    const provider = new GcpProvider(makeCtx(config));
+    expect(await provider.listCosts(2)).toEqual([]);
+    expect(provider.getCollectionIssues()[0].code).toBe("gcp_billing_permission_denied");
+    expect(JSON.stringify(provider.getCollectionIssues())).not.toContain("secret");
+  });
+  it("does not claim zero spend when the export is empty", async () => {
+    mocks.readBillingExport.mockResolvedValue([]);
+    const provider = new GcpProvider(makeCtx(config));
+    expect(await provider.listCosts(1)).toEqual([]);
+    expect(provider.getCollectionIssues()[0].code).toBe("gcp_billing_no_data");
+  });
+  it("marks old export evidence even after a successful query", async () => {
+    mocks.readBillingExport.mockResolvedValue([{ source: { latestExportAt: new Date("2020-01-01") } }]);
+    const provider = new GcpProvider(makeCtx(config));
+    await provider.listCosts(1);
+    expect(provider.getCollectionIssues()[0].code).toBe("gcp_billing_export_old");
   });
 });
 
@@ -412,5 +397,26 @@ describe("GcpProvider.testConnection", () => {
     await expect(new GcpProvider(makeCtx()).testConnection()).rejects.toThrow(
       /lacks permission/i
     );
+  });
+});
+
+describe("GCP collection coverage", () => {
+  it("distinguishes an empty zone from an incomplete zone", async () => {
+    const provider = new GcpProvider(makeCtx());
+    mocks.aggregatedListAsync.mockReturnValue((async function* () {
+      yield ["zones/a", { warning: { code: "NO_RESULTS_ON_PAGE" } }];
+    })());
+    await provider.listVMs();
+    expect(provider.getCollectionIssues()).toEqual([]);
+    mocks.aggregatedListAsync.mockReturnValue((async function* () {
+      yield ["zones/b", { warning: { code: "UNREACHABLE" } }];
+    })());
+    await provider.listVMs();
+    expect(provider.getCollectionIssues()[0].code).toBe("gcp_zone_scan_warning");
+  });
+  it("explicitly labels an unconfigured billing export as unavailable", async () => {
+    const provider = new GcpProvider(makeCtx());
+    await provider.listCosts(1);
+    expect(provider.getCollectionIssues()).toEqual([expect.objectContaining({ scope: "costs", status: "unavailable" })]);
   });
 });

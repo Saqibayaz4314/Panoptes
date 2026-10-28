@@ -49,8 +49,8 @@ describe("isValidTransition", () => {
     expect(isValidTransition("executing", "failed")).toBe(true);
   });
 
-  it("failed → pending is valid (re-submission)", () => {
-    expect(isValidTransition("failed", "pending")).toBe(true);
+  it("failed requests cannot be reopened or replayed", () => {
+    expect(isValidTransition("failed", "pending")).toBe(false);
   });
 
   it("completed → any is invalid (terminal state)", () => {
@@ -99,14 +99,20 @@ describe("canApprove", () => {
     expect(canApprove("viewer", "user-1", "user-2")).toBe(false);
   });
 
-  it("admin cannot self-approve (they can technically, but role logic allows it — policy decision)", () => {
-    // The spec doesn't block admin self-approval at the role-gate level.
-    // A separate guard (e.g. audit policy) should handle this if needed.
-    expect(canApprove("admin", "user-1", "user-1")).toBe(true);
+  it("neither admin nor owner can self-approve", () => {
+    expect(canApprove("admin", "user-1", "user-1")).toBe(false);
+    expect(canApprove("owner", "user-1", "user-1")).toBe(false);
+    expect(canApprove("owner", "user-1", "user-2")).toBe(true);
   });
 });
 
 describe("canReject", () => {
+  it("a member can withdraw only a pending request, never an approved/executing one", () => {
+    expect(canReject("member", "u1", "u1", "approved")).toBe(false);
+    expect(canReject("admin", "u1", "u2", "executing")).toBe(false);
+    expect(canReject("viewer", "u1", "u1", "pending")).toBe(false);
+    expect(canReject("owner", "u1", "u2", "approved")).toBe(true);
+  });
   it("admin can reject any request", () => {
     expect(canReject("admin", "user-1", "user-2")).toBe(true);
   });
@@ -125,6 +131,7 @@ describe("canReject", () => {
 });
 
 describe("canExecute", () => {
+  it("owner can execute", () => expect(canExecute("owner")).toBe(true));
   it("admin can execute", () => expect(canExecute("admin")).toBe(true));
   it("member can execute", () => expect(canExecute("member")).toBe(true));
   it("viewer cannot execute", () => expect(canExecute("viewer")).toBe(false));

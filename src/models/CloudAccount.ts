@@ -38,6 +38,20 @@ const cloudAccountSchema = new Schema(
     region: { type: String, trim: true },
     status: { type: String, enum: ACCOUNT_STATUSES, default: "connected" },
     lastSyncedAt: { type: Date },
+    // Coverage of supported collection calls, separate from the basic connection status.
+    syncHealth: {
+      type: new Schema({
+        checkedAt: { type: Date, required: true },
+        status: { type: String, enum: ["complete", "partial", "failed"], required: true },
+        issues: { type: [new Schema({
+          scope: { type: String, enum: ["vms", "storage", "costs", "inventory"], required: true },
+          status: { type: String, enum: ["partial", "unavailable", "unsupported"], required: true },
+          code: { type: String, required: true },
+          message: { type: String, required: true },
+        }, { _id: false })], default: [] },
+      }, { _id: false }),
+      default: undefined,
+    },
     /**
      * Phase 2 — Connection Reliability: brief sanitized failure message from
      * the last failed sync or connection test. Cleared on success.

@@ -25,10 +25,11 @@ import {
   toHttpErrorResponse,
 } from "@/lib/http";
 import { INVITE_TTL_DAYS, generateInviteToken } from "@/lib/tenancy";
-import { sendNotificationEmail } from "@/lib/notify/email";
+import { emailConfigured, sendNotificationEmail } from "@/lib/notify/email";
 import { invitationEmail } from "@/lib/notify/emailTemplates";
 import Invitation, { INVITABLE_ROLES } from "@/models/Invitation";
 import Organization from "@/models/Organization";
+import OrgMembership from "@/models/OrgMembership";
 import User from "@/models/User";
 import { checkUsageLimit } from "@/lib/billing/entitlements";
 import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
@@ -42,6 +43,7 @@ function serializeInvite(doc: {
   token: string;
   createdAt?: Date;
   expiresAt: Date;
+  lastEmailedAt?: Date | null;
 }) {
   return {
     id: String(doc._id),
@@ -53,6 +55,8 @@ function serializeInvite(doc: {
       doc.createdAt instanceof Date ? doc.createdAt.toISOString() : null,
     expiresAt:
       doc.expiresAt instanceof Date ? doc.expiresAt.toISOString() : null,
+    lastEmailedAt:
+      doc.lastEmailedAt instanceof Date ? doc.lastEmailedAt.toISOString() : null,
   };
 }
 
@@ -114,10 +118,10 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
 
-    // Enforce maxMembers limit
+    // Enforce maxMembers limit — membership rows are the org's member count.
     const [entitlement, currentMembers] = await Promise.all([
       getOrgEntitlement(session.organizationId),
-      User.countDocuments({ organizationId: session.organizationId }),
+      OrgMembership.countDocuments({ organizationId: session.organizationId }),
     ]);
 
     const effectiveTier = entitlement.effectiveTier;
@@ -129,18 +133,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Already a member of THIS org? Nothing to invite.
-    const alreadyMember = await User.findOne({
-      email,
-      organizationId: session.organizationId,
-    })
-      .select("_id")
-      .lean();
-    if (alreadyMember) {
-      return NextResponse.json(
-        { error: "That person is already a member of your organization." },
-        { status: 409 }
-      );
+    // Already a member of THIS org? Nothing to invite. Multi-org: membership
+    // is what counts — a user whose ACTIVE org is elsewhere can still be
+    // invited here, but not twice.
+    const existingUser = await User.findOne({ email }).select("_id").lean();
+    if (existingUser) {
+      const membership = await OrgMembership.findOne({
+        userId: existingUser._id,
+        organizationId: session.organizationId,
+      })
+        .select("_id")
+        .lean();
+      if (membership) {
+        return NextResponse.json(
+          { error: "That person is already a member of your organization." },
+          { status: 409 }
+        );
+      }
     }
 
     const expiresAt = new Date(
@@ -182,13 +191,18 @@ export async function POST(req: NextRequest) {
       organizationId: String(session.organizationId),
     });
 
-    // Best-effort email delivery (delivers rich HTML + plain-text fallback)
-    try {
+    // Best-effort email delivery (delivers rich HTML + plain-text fallback).
+    // sendNotificationEmail never throws — it returns false when SMTP is
+    // unconfigured or the send fails, which the response surfaces as
+    // `emailSent: false` so the UI can offer the copy-link recovery path
+    // (f8-05). Resend attempts live at POST /api/invitations/[id]/resend.
+    let emailSent = false;
+    if (emailConfigured()) {
       const [inviter, org] = await Promise.all([
         User.findById(session.userId).select("name").lean(),
         Organization.findById(session.organizationId).select("name").lean(),
       ]);
-      await sendNotificationEmail(
+      emailSent = await sendNotificationEmail(
         invitationEmail({
           to: email,
           inviterName: inviter?.name || "A team member",
@@ -197,12 +211,18 @@ export async function POST(req: NextRequest) {
           inviteToken: invite.token,
         })
       );
-    } catch (emailErr) {
-      console.error("[invitations] send email error (ignored):", emailErr);
+      if (emailSent) {
+        invite.lastEmailedAt = new Date();
+        await invite.save();
+      }
     }
 
     return NextResponse.json(
-      { invitation: serializeInvite(invite.toObject()) },
+      {
+        invitation: serializeInvite(invite.toObject()),
+        emailSent,
+        emailConfigured: emailConfigured(),
+      },
       { status: 201 }
     );
   } catch (err) {

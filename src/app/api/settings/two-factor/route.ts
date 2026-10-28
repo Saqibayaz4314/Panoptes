@@ -1,285 +1,80 @@
-/**
- * /api/settings/two-factor — TOTP 2FA enrollment + lifecycle (Phase 2 S1).
- *
- *   GET  — current status {enabled, pending}. NEVER the secret.
- *   POST — one JSON body, dispatched by `action`:
- *     enroll        → generate + store a PENDING encrypted secret; returns
- *                     the otpauth URI text + base32 secret for manual entry.
- *     verify-enable → a valid 6-digit code against the pending secret flips
- *                     twoFactorEnabled=true (mistyped secrets can't arm 2FA).
- *     disable       → requires a valid CURRENT code (defense against a
- *                     hijacked session silently disarming the gate).
- *
- * All mutations: crossOriginGuard + readJsonBody (64 KB). Code
- * verification attempts are rate-limited 5/min/user and audit-logged.
- * Self-service only — the route always acts on the session's own user.
- */
-
+/** Self-service TOTP enrollment and lifecycle. All successful codes are atomic single-use. */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authenticator } from "otplib";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
-import {
-  JSON_BODY_LIMIT,
-  crossOriginGuard,
-  readJsonBody,
-  toHttpErrorResponse,
-} from "@/lib/http";
+import { JSON_BODY_LIMIT, crossOriginGuard, readJsonBody, toHttpErrorResponse } from "@/lib/http";
 import { twoFactorVerifyRateLimit } from "@/lib/rateLimit";
-import {
-  buildOtpauthUri,
-  decryptTwoFactorSecret,
-  encryptTwoFactorSecret,
-  hashTotpUsage,
-  isTotpReplay,
-  isValidTotpCode,
-  totpCodeSchema,
-  totpStepIndex,
-} from "@/lib/twoFactor";
+import { buildOtpauthUri, consumeTotpCode, encryptTwoFactorSecret, totpCodeSchema } from "@/lib/twoFactor";
 import User from "@/models/User";
-
-// ---------------------------------------------------------------------------
-// GET — lightweight status probe (destructive-action dialogs use this to
-// decide whether to prompt; the secret never leaves the vault).
-// ---------------------------------------------------------------------------
 
 export async function GET() {
   try {
     const session = await requireSession();
     await connectDB();
-
-    const user = await User.findById(session.userId)
-      .select("twoFactorEnabled twoFactorPending")
-      .lean();
-
-    return NextResponse.json({
-      enabled: Boolean(user?.twoFactorEnabled),
-      pending: Boolean(user?.twoFactorPending),
-    });
-  } catch (err) {
-    return toAuthErrorResponse(err);
-  }
+    const user = await User.findById(session.userId).select("twoFactorEnabled twoFactorPending").lean();
+    if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    return NextResponse.json({ enabled: Boolean(user.twoFactorEnabled), pending: Boolean(user.twoFactorPending) });
+  } catch (err) { return toAuthErrorResponse(err); }
 }
 
-// ---------------------------------------------------------------------------
-// POST — enroll / verify-enable / disable
-// ---------------------------------------------------------------------------
-
-const postBodySchema = z.discriminatedUnion("action", [
+const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("enroll") }),
   z.object({ action: z.literal("verify-enable"), code: totpCodeSchema }),
   z.object({ action: z.literal("disable"), code: totpCodeSchema }),
 ]);
 
-function invalidBodyResponse(issues: readonly { message: string }[]): NextResponse {
-  return NextResponse.json(
-    {
-      error: "Invalid request body",
-      details: issues.map((i) => i.message),
-    },
-    { status: 400 }
-  );
-}
-
-function rateLimitedResponse(): NextResponse {
-  return NextResponse.json(
-    { error: "Too many 2FA attempts — try again in a minute" },
-    { status: 429 }
-  );
-}
-
 export async function POST(req: NextRequest) {
-  // CSRF defense-in-depth (same-origin check) before anything else.
-  const originViolation = crossOriginGuard(req);
-  if (originViolation) return originViolation;
-
+  const blocked = crossOriginGuard(req);
+  if (blocked) return blocked;
   try {
     const session = await requireSession();
-
-    // 64 KB body cap — enforced before JSON parsing (413 when exceeded).
     let raw: unknown;
-    try {
-      raw = await readJsonBody(req, JSON_BODY_LIMIT);
-    } catch (err) {
-      return toHttpErrorResponse(err);
-    }
-
-    const parsed = postBodySchema.safeParse(raw);
-    if (!parsed.success) {
-      return invalidBodyResponse(parsed.error.issues);
-    }
-
+    try { raw = await readJsonBody(req, JSON_BODY_LIMIT); }
+    catch (err) { return toHttpErrorResponse(err); }
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) return NextResponse.json({ error: "Invalid request body", details: parsed.error.issues.map(i => i.message) }, { status: 400 });
     await connectDB();
     const body = parsed.data;
+    const user = await User.findById(session.userId).select("+twoFactorSecret +lastTotpUsed +lastTotpStep").lean();
+    if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-    // ----------------------------------------------------------------- enroll
     if (body.action === "enroll") {
-      const user = await User.findById(session.userId);
-      if (!user) {
-        return NextResponse.json({ error: "User not found" }, { status: 404 });
-      }
-      if (user.twoFactorEnabled) {
-        return NextResponse.json(
-          { error: "2FA is already enabled" },
-          { status: 409 }
-        );
-      }
-
-      // Fresh secret on EVERY enroll call — re-enrolling while pending
-      // replaces the previous (never-confirmed) secret. Stored ENCRYPTED,
-      // PENDING until a valid code confirms it (verify-enable).
-      const secretBase32 = authenticator.generateSecret();
-      user.twoFactorSecret = encryptTwoFactorSecret(secretBase32);
-      user.twoFactorPending = true;
-      user.twoFactorEnabled = false;
-      await user.save();
-
-      await logAudit(session.userId, "two_factor_enrolled", {
-        email: session.email,
-      });
-
-      return NextResponse.json({
-        pending: true,
-        // Manual entry into any authenticator app — URI text + raw secret.
-        otpauthUri: buildOtpauthUri(secretBase32, session.email || user.email),
-        secret: secretBase32,
-      });
+      if (user.twoFactorEnabled) return NextResponse.json({ error: "2FA is already enabled" }, { status: 409 });
+      const secret = authenticator.generateSecret();
+      // Enrollment must not race with confirmation and replace an enabled secret.
+      const written = await User.updateOne(
+        { _id: user._id, twoFactorEnabled: { $ne: true }, twoFactorSecret: user.twoFactorSecret ?? null },
+        {
+          $set: { twoFactorSecret: encryptTwoFactorSecret(secret), twoFactorPending: true, twoFactorEnabled: false },
+          $unset: { lastTotpUsed: "", lastTotpStep: "" },
+        }
+      );
+      if (written.modifiedCount !== 1) return NextResponse.json({ error: "2FA state changed. Refresh and try again." }, { status: 409 });
+      await logAudit(session.userId, "two_factor_enrolled", { email: session.email });
+      return NextResponse.json({ pending: true, secret, otpauthUri: buildOtpauthUri(secret, session.email || user.email) });
     }
 
-    // Shared budget for EVERY code verification (confirm + disable).
     const limit = twoFactorVerifyRateLimit(session.userId);
-    if (limit.limited) {
-      return rateLimitedResponse();
+    if (limit.limited) return NextResponse.json({ error: "Too many 2FA attempts — try again in a minute" }, { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } });
+    if (body.action === "verify-enable" && (user.twoFactorEnabled || !user.twoFactorPending)) {
+      return NextResponse.json({ error: "No pending 2FA enrollment — refresh Settings" }, { status: 409 });
     }
-
-    // ---------------------------------------------------------- verify-enable
-    if (body.action === "verify-enable") {
-      const user = await User.findById(session.userId).select(
-        "+twoFactorSecret +lastTotpUsed"
-      );
-      if (!user) {
-        return NextResponse.json({ error: "User not found" }, { status: 404 });
-      }
-      if (user.twoFactorEnabled) {
-        return NextResponse.json(
-          { error: "2FA is already enabled" },
-          { status: 409 }
-        );
-      }
-      const totpSecret = decryptTwoFactorSecret(user.twoFactorSecret ?? null);
-      if (!user.twoFactorPending || !totpSecret) {
-        return NextResponse.json(
-          { error: "No pending 2FA enrollment — call enroll first" },
-          { status: 400 }
-        );
-      }
-
-      if (!isValidTotpCode(totpSecret, body.code)) {
-        await logAudit(session.userId, "two_factor_verify_failed", {
-          step: "verify-enable",
-        });
-        return NextResponse.json(
-          { error: "Invalid 2FA code — check your authenticator app and try again" },
-          { status: 400 }
-        );
-      }
-
-      // Single-use codes: reject a replay of an already-consumed code.
-      if (isTotpReplay(session.userId, body.code, user.lastTotpUsed ?? null)) {
-        await logAudit(session.userId, "two_factor_verify_failed", {
-          step: "verify-enable",
-          reason: "replayed_code",
-        });
-        return NextResponse.json(
-          { error: "Invalid 2FA code — check your authenticator app and try again" },
-          { status: 400 }
-        );
-      }
-
-      user.twoFactorEnabled = true;
-      user.twoFactorPending = false;
-      // Consume the confirming code so it can't be replayed against a
-      // destructive action inside its validity window.
-      user.lastTotpUsed = hashTotpUsage(
-        session.userId,
-        body.code,
-        totpStepIndex()
-      );
-      await user.save();
-
-      await logAudit(session.userId, "two_factor_enabled", {
-        email: session.email,
-      });
-
-      return NextResponse.json({ enabled: true });
+    if (body.action === "disable" && !user.twoFactorEnabled) return NextResponse.json({ error: "2FA is not enabled" }, { status: 409 });
+    let consumed: boolean;
+    try { consumed = await consumeTotpCode(user, body.code, body.action === "verify-enable" ? "enable" : "disable"); }
+    catch (err) {
+      console.error("[two-factor] lifecycle write failed:", err);
+      return NextResponse.json({ error: "2FA verification is temporarily unavailable" }, { status: 503 });
     }
-
-    // ---------------------------------------------------------------- disable
-    // A valid CURRENT code is mandatory — a stolen session alone cannot
-    // silently disarm the destructive-action gate.
-    const user = await User.findById(session.userId).select(
-      "+twoFactorSecret +lastTotpUsed"
-    );
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    if (!consumed) {
+      await logAudit(session.userId, "two_factor_verify_failed", { step: body.action });
+      return NextResponse.json({ error: "Invalid or already used 2FA code. Wait for the next code." }, { status: 400 });
     }
-    if (!user.twoFactorEnabled) {
-      return NextResponse.json(
-        { error: "2FA is not enabled" },
-        { status: 400 }
-      );
-    }
-    const totpSecret = decryptTwoFactorSecret(user.twoFactorSecret ?? null);
-    if (!totpSecret) {
-      return NextResponse.json(
-        { error: "2FA verification is unavailable — contact an administrator" },
-        { status: 500 }
-      );
-    }
-
-    if (!isValidTotpCode(totpSecret, body.code)) {
-      await logAudit(session.userId, "two_factor_verify_failed", {
-        step: "disable",
-      });
-      return NextResponse.json(
-        { error: "Invalid 2FA code — check your authenticator app and try again" },
-        { status: 400 }
-      );
-    }
-
-    // Single-use codes: reject a replay of an already-consumed code.
-    if (isTotpReplay(session.userId, body.code, user.lastTotpUsed ?? null)) {
-      await logAudit(session.userId, "two_factor_verify_failed", {
-        step: "disable",
-        reason: "replayed_code",
-      });
-      return NextResponse.json(
-        { error: "Invalid 2FA code — check your authenticator app and try again" },
-        { status: 400 }
-      );
-    }
-
-    // Disarmed: clear the flag AND wipe the secret entirely. The usage
-    // hash stays — it protects nothing sensitive and keeps re-enrollment
-    // replay-safe within the old code's window.
-    user.twoFactorEnabled = false;
-    user.twoFactorPending = false;
-    user.twoFactorSecret = null;
-    user.lastTotpUsed = hashTotpUsage(
-      session.userId,
-      body.code,
-      totpStepIndex()
-    );
-    await user.save();
-
-    await logAudit(session.userId, "two_factor_disabled", {
-      email: session.email,
-    });
-
-    return NextResponse.json({ enabled: false });
-  } catch (err) {
-    return toAuthErrorResponse(err);
-  }
+    const enabled = body.action === "verify-enable";
+    await logAudit(session.userId, enabled ? "two_factor_enabled" : "two_factor_disabled", { email: session.email });
+    return NextResponse.json({ enabled });
+  } catch (err) { return toAuthErrorResponse(err); }
 }
