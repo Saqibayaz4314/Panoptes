@@ -78,6 +78,11 @@ const userSchema = new Schema(
     resetTokenExpiry: { type: Date, select: false },
     resetTokenUsed: { type: Boolean, select: false, default: false },
     createdAt: { type: Date, default: Date.now },
+    // GDPR / account deletion (Phase 12):
+    // Soft-delete — a background purge job removes all data after the grace period.
+    // `select: false` so normal user queries never see this field.
+    deletionScheduledAt: { type: Date, default: null, select: false, index: true },
+    deletionReason: { type: String, default: null, select: false },
   },
   { versionKey: false }
 );

@@ -13,7 +13,6 @@ import { logAudit } from "@/lib/audit";
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const originViolation = crossOriginGuard(req);
   if (originViolation) return originViolation;
-
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

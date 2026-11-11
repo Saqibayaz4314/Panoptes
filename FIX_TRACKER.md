@@ -123,6 +123,13 @@ These are larger features or external acceptance work, not automatically reprodu
 - CHANGELOG now marks 0.1.2 local-only/unpublished; `panoptes-cli.md` states registry latest 0.1.1 with explicit publish needed.
 - Deployment docs updated to current implementation: `CREDENTIAL_ENCRYPTION_KEY` (was `ENCRYPTION_KEY`), `GROQ_API_KEY` (was `OPENROUTER_API_KEY`), health endpoint no longer exposes `APP_VERSION`, CSP enforced by default (was report-only), proxy IP trust conditions.
 
+### M01 — Cross-team merge integration (teammate commit f595aa4)
+
+- Merged `origin/master` (teammate's "port Codex security remediations" commit) into local master. Resolved all 10 conflicts by deduplicating identical same-purpose changes rather than picking a side: one `crossOriginGuard` per route + one import (Slack/webhook/delivery mutations), union tenant scoping with `private, no-store` cache headers on the drift export, and the teammate's ARCHITECTURE.md rewrite with my verified env/CSP corrections re-applied.
+- Teammate's code changes reviewed and kept: kubeconfig hardening (512 KB cap, no YAML aliases, no file paths/proxies/exec/insecure TLS, all entries validated), `approvedBy` only set on approval and cleared on rejection, `private, no-store` on sensitive authenticated routes, deletion model fields (`deletionScheduledAt`/`deletionReason`, `select: false`), plus their new kubeconfigSecurity and driftExport test suites.
+- Stale docs from the teammate's commit corrected against verified reality: CSP rows marked Fixed in IMPLEMENTATION_STATUS/FEATURE_MATRIX/Project_Gaps/ROADMAP/COMPLETE_PROJECT_GUIDE (they claimed report-only), PROJECT_COMPLETION_STATUS "production ready" list now honest (purge worker ⚠️ still missing, Stripe/SMTP/real-cloud checks ❌ not yet done).
+- Drift export: kept the always-query form (empty `$in: []` is safe and keeps the teammate's test suite deterministic); my export test updated to the union header `private, no-store`.
+
 ## Checks
 
 - F01 targeted suite: 6 tests passed.

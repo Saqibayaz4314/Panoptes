@@ -48,16 +48,16 @@ describe("GET /api/iac-drift/export tenant isolation", () => {
     const body = await response.text();
     expect(body).toContain("our-resource");
     expect(body).not.toContain("foreign-resource");
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(response.headers.get("Content-Type")).toBe("application/vnd.ms-excel");
     expect(mocks.audit).toHaveBeenCalledWith("owner-a", "drift:export", { count: 1 });
   });
 
-  it("exports an empty sheet without querying findings for an org with no accounts", async () => {
+  it("exports an empty sheet for an org with no accounts", async () => {
     mocks.accounts.mockReturnValue({ select: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue([]) }) });
     const response = await GET();
     expect(response.status).toBe(200);
-    expect(mocks.findings).not.toHaveBeenCalled();
+    expect(mocks.findings).toHaveBeenCalledWith({ cloudAccountId: { $in: [] } });
     expect(mocks.spreadsheet).toHaveBeenCalledWith([]);
     expect(mocks.audit).toHaveBeenCalledWith("owner-a", "drift:export", { count: 0 });
   });

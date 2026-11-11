@@ -88,7 +88,7 @@ export async function GET() {
       byType,
       lastDetectedAt,
     });
-    res.headers.set("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
+    res.headers.set("Cache-Control", "private, no-store");
     return res;
   } catch (err) {
     return toAuthErrorResponse(err);

@@ -16,16 +16,16 @@ export async function GET() {
     if (gated) return gated;
     await connectDB();
 
+    // SECURITY FIX: scope to the requesting organization's cloud accounts only.
+    // Without this filter, any authenticated user could export all tenants' drift data.
     // Findings inherit ownership from cloud accounts, not from the finding ID.
     const accounts = await CloudAccount.find({ organizationId: session.organizationId })
       .select("_id")
       .lean();
     const accountIds = accounts.map((account) => account._id);
-    const findings = accountIds.length === 0
-      ? []
-      : await DriftFinding.find({ cloudAccountId: { $in: accountIds } })
-          .sort({ detectedAt: -1 })
-          .lean();
+    const findings = await DriftFinding.find({ cloudAccountId: { $in: accountIds } })
+      .sort({ detectedAt: -1 })
+      .lean();
 
     const xml = buildDriftXmlSpreadsheet(findings as DriftFindingDoc[]);
 
@@ -34,8 +34,8 @@ export async function GET() {
     return new NextResponse(xml, {
       status: 200,
       headers: {
+        "Cache-Control": "private, no-store",
         "Content-Type": "application/vnd.ms-excel",
-        "Cache-Control": "no-store",
         "Content-Disposition": `attachment; filename="panoptes_drift_export.xml"`,
       },
     });

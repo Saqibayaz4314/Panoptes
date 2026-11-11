@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { logAudit } from "@/lib/audit";
 import { validateOutboundUrl } from "@/lib/net/safeUrl";
 import { normalizeEventList } from "@/lib/notify/events";
+import { readJsonBody, toHttpErrorResponse, JSON_BODY_LIMIT } from "@/lib/http";
 
 const MAX_WEBHOOKS_PER_ORG = 20;
 
@@ -45,10 +46,10 @@ export async function POST(req: NextRequest) {
     if (gated) return gated;
     await connectDB();
 
-    const body = (await req.json().catch(() => null)) as {
-      url?: unknown;
-      events?: unknown;
-    } | null;
+    let rawBody: unknown;
+    try { rawBody = await readJsonBody(req, JSON_BODY_LIMIT); }
+    catch (err) { return toHttpErrorResponse(err); }
+    const body = rawBody as { url?: unknown; events?: unknown } | null;
     if (!body || typeof body.url !== "string" || !body.url.trim()) {
       return NextResponse.json({ error: "URL is required" }, { status: 400 });
     }

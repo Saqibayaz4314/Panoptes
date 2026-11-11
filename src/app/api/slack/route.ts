@@ -7,6 +7,7 @@ import SlackIntegration from "@/models/SlackIntegration";
 import { z } from "zod";
 import { UnsafeUrlError, validateSlackWebhookUrl } from "@/lib/net/safeUrl";
 import { hostLabel } from "@/lib/notify/deliveryService";
+import { readJsonBody, toHttpErrorResponse, JSON_BODY_LIMIT } from "@/lib/http";
 
 const MAX_INTEGRATIONS_PER_ORG = 10;
 
@@ -38,13 +39,14 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const originViolation = crossOriginGuard(req);
   if (originViolation) return originViolation;
-
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);
     const gated = await requireFeature(session, "slack_alerts");
     if (gated) return gated;
-    const body = await req.json().catch(() => null);
+    let body: unknown;
+    try { body = await readJsonBody(req, JSON_BODY_LIMIT); }
+    catch (err) { return toHttpErrorResponse(err); }
     const parsed = createSchema.parse(body);
 
     let webhookUrl: string;

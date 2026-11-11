@@ -145,8 +145,8 @@ export async function GET() {
       confidence: confidenceLevel(daysElapsed),
       byProvider,
     });
-    // Cache for 15 minutes — projection doesn't need to be real-time.
-    res.headers.set("Cache-Control", "s-maxage=900, stale-while-revalidate=300");
+    // Never let a shared/CDN cache serve tenant financial data to another user.
+    res.headers.set("Cache-Control", "private, no-store");
     return res;
   } catch (err) {
     return toAuthErrorResponse(err);
