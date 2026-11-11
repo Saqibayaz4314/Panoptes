@@ -5,11 +5,14 @@ import { connectDB } from "@/lib/db";
 import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import SlackIntegration from "@/models/SlackIntegration";
 import NotificationDelivery from "@/models/NotificationDelivery";
+import { crossOriginGuard } from "@/lib/http";
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);
@@ -49,6 +52,8 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

@@ -1,406 +1,321 @@
-# Panoptes - Project Gaps Audit
+# Panoptes — Project Gaps Audit
 
-Date: 2026-10-25
+**Original audit date:** 2026-10-25
+**Updated:** 2026-11-11 (Post deep-audit by senior developer — applied fixes noted)
 
 ## Scope
 
-This report records the gaps found during a deep review of the current working
-tree. Secrets from `.env.local` were not read or included.
+This report records confirmed gaps from deep source code review. Some fixes have been applied since the original audit.
 
-Validation observed during the review:
-
+Validation at original audit:
 - TypeScript typecheck: passed
 - ESLint: passed
-- Tests: 53 files and 953 tests passed
-- Production build: started but did not complete within the validation window
-- Dependency audit: 1 critical, 13 high, and 10 moderate vulnerabilities
-
-The repository already contained many uncommitted changes. This audit was
-read-only; no existing changes were reverted.
+- Tests: 53 files, 953 tests passed
+- Production build: unverified (did not complete within window)
+- npm audit: 1 critical, 13 high, 10 moderate vulnerabilities
 
 ## Priority Summary
 
-| Priority | Area | Main risk |
-|---|---|---|
-| Critical | IaC drift export | Cross-tenant data disclosure |
-| High | Approval workflow | UI/API mismatch and duplicate execution risk |
-| High | Account deletion | Successful response without real deletion lifecycle |
-| High | Cloud sync | Partial provider failure can delete valid cached resources |
-| High | Dependencies | Known vulnerable packages in the dependency tree |
-| Medium | Billing and optimization | Incomplete or misleading cost and savings data |
-| Medium | Operations | In-memory limits and in-process cron are not multi-instance safe |
-| Medium | Product and docs | Claims and documentation exceed verified behavior |
+| Priority | Area | Main Risk | Fixed? |
+|---|---|---|---|
+| **Critical** | IaC drift export | Cross-tenant data disclosure | ✅ Fixed 2026-11-11 |
+| **Critical** | Account deletion model | False success without actual data persistence | ✅ Schema fixed; purge worker still missing |
+| **High** | Approval `approvedBy` on rejections | Semantically wrong, misleads audit log | ❌ Pending |
+| **High** | CSP not enforced | Zero XSS protection in all deployments | ❌ Pending |
+| **High** | `unsafe-eval` in production CSP | Nullifies any CSP even if enforced | ❌ Pending |
+| **High** | Cloud sync | Partial provider failure — stale deletion protection now exists via `sweepableResourceTypes()` | ✅ Already handled |
+| **High** | Dependencies | Known vulnerable packages in dependency tree | ❌ Pending |
+| **High** | Rate limiter | In-memory, bypassed by multiple replicas | ❌ Pending |
+| **High** | Cron jobs | Run on every replica — duplicate emails, syncs, VM schedules | ❌ Pending |
+| **Medium** | GCP billing | Returns $0 silently instead of "unavailable" | ❌ Pending |
+| **Medium** | Optimization | No utilization evidence; no observation window; overlapping recommendations | ❌ Pending |
+| **Medium** | Entitlements | Invitation acceptance doesn't re-check member cap | ❌ Pending |
+| **Medium** | Health endpoint | Leaks operational details publicly (unauthenticated) | ❌ Pending |
+| **Medium** | Account deletion purge | No background worker executes actual deletion | ❌ Pending |
+| **Medium** | Role JWT invalidation | Demoted user retains old role for up to 30 days | ❌ Pending |
+
+---
 
 ## Detailed Findings
 
-### 1. Critical - IaC drift export is not tenant-scoped
+### 1. ✅ FIXED — IaC Drift Export: Cross-Tenant Data Disclosure
 
-File: `src/app/api/iac-drift/export/route.ts`
+**File:** `src/app/api/iac-drift/export/route.ts`
+**Fixed:** 2026-11-11
 
-The export route queries:
-
+**Original bug:**
 ```ts
-DriftFinding.find({})
+// No organizationId filter — returned ALL tenants' drift data
+const findings = await DriftFinding.find({}).sort({ detectedAt: -1 }).lean();
 ```
 
-There is no `organizationId` filter or restriction through the current
-organization's cloud accounts. An authenticated user can therefore export
-drift findings belonging to other organizations.
+**Applied fix:**
+```ts
+// Now correctly scoped to the requesting org's cloud accounts
+const orgAccounts = await CloudAccount.find({ organizationId: session.organizationId }).select("_id").lean();
+const orgAccountIds = orgAccounts.map(a => a._id);
+const findings = await DriftFinding.find({ cloudAccountId: { $in: orgAccountIds } }).sort({ detectedAt: -1 }).lean();
+```
 
-Impact:
+**Still needed:**
+- Negative two-org API test to guard against regression
+- Audit other export routes for the same pattern (`/api/billing/export`, `/api/audit-logs/export`, `/api/billing/forecast`)
 
-- Cross-tenant infrastructure metadata disclosure
-- Possible exposure of resource IDs and drift details
-- Tenant isolation and privacy violation
+---
 
-Recommended fix:
+### 2. ✅ SCHEMA FIXED / ❌ PURGE WORKER STILL MISSING — Account Deletion
 
-1. Resolve cloud account IDs for `session.organizationId`.
-2. Query only findings whose `cloudAccountId` is in those IDs.
-3. Add a two-organization negative API test.
-4. Audit other export/report routes for the same pattern.
+**Files:** `src/app/api/account/data/route.ts`, `src/models/User.ts`, `src/models/Organization.ts`
+**Schema fixed:** 2026-11-11
 
-### 2. High - Approval UI and API flow do not agree
+**Original bug:** DELETE endpoint wrote `deletionScheduledAt` and `deletionReason` to User and Organization, but neither schema defined these fields. With Mongoose strict mode, writes were silently dropped. API returned `{ success: true }` with a date that was never persisted.
 
-Files:
+**Applied fix:** Added `deletionScheduledAt` (Date, indexed) and `deletionReason` (String) to both User and Organization schemas.
 
-- `src/app/(dashboard)/action-requests/page.tsx`
-- `src/app/api/action-requests/[id]/route.ts`
-- `src/app/api/action-requests/[id]/execute/route.ts`
-- `src/lib/approval/engine.ts`
+**Still needed:**
+1. Background purge worker that queries `{ deletionScheduledAt: { $lte: new Date() } }` and cascades deletion
+2. Cascade: CloudAccounts → Resources, CostRecords, Alerts, SecurityFindings, DriftFindings, ActionRequests, etc.
+3. Cancellation endpoint (allow user to cancel during 30-day grace period)
+4. Owner/admin authorization guard for org-scope deletion
+5. End-to-end deletion + purge tests
 
-The dashboard approve button calls the execute endpoint directly, while the
-execute endpoint requires the request to already be `approved`. A pending
-request is therefore rejected with a conflict instead of being approved.
+---
 
-The reject action and state transitions are also separate from the UI's
-assumptions. The API/model use `pending` and `risk`, while parts of the UI
-expect `pending_approval` and `riskLevel`.
+### 3. ❌ PENDING — `approvedBy` Set on Rejections
 
-Additional issues:
+**File:** `src/app/api/action-requests/[id]/route.ts` (line ~127)
 
-- `canApprove()` accepts only `admin`, not `owner`.
-- Execution reads and saves the status in separate operations, so concurrent
-  requests can potentially execute the same action more than once.
-- Several advertised action types still return `501`.
+**Bug:**
+```ts
+// approvedBy is set regardless of whether newStatus is "approved" or "rejected"
+{ $set: { status: newStatus, approvedBy: session.userId, ... } }
+```
 
-Recommended fix:
+**Fix needed:**
+```ts
+{
+  $set: {
+    status: newStatus,
+    ...(newStatus === "approved" ? { approvedBy: session.userId } : {}),
+    reviewedAt: new Date(),
+    updatedAt: new Date(),
+    reviewNote: reviewNote ?? "",
+  }
+}
+```
 
-1. Use `PATCH /api/action-requests/[id]` with `{ status: "approved" }` for
-   approval.
-2. Execute only after an approved state is persisted.
-3. Use an atomic `findOneAndUpdate` claim from `approved` to `executing`.
-4. Align UI and API enum names and response fields.
-5. Decide and document whether owners can approve.
-6. Add approval, rejection, race, 2FA, and provider-failure tests.
+**Impact:** Audit log and UI `actionPermissions()` read `doc.approvedBy` — having it set on rejected requests misleads both.
 
-### 3. High - Account deletion reports success without a real lifecycle
+---
 
-File: `src/app/api/account/data/route.ts`
+### 4. ❌ PENDING — Approval `canExecute()` Too Permissive
 
-The endpoint writes `deletionScheduledAt` and `deletionReason`, but these
-fields are not defined in `src/models/User.ts` or
-`src/models/Organization.ts`. With Mongoose strict handling, the values are
-not reliably persisted.
+**File:** `src/lib/approval/engine.ts`
 
-There is also no verified purge worker, cancellation flow, or complete cascade
-deletion after 30 days. The endpoint nevertheless returns a successful
-scheduled-deletion response.
+```ts
+export function canExecute(actorRole: string): boolean {
+  return ["owner", "admin", "member"].includes(actorRole);
+}
+```
 
-Impact:
+Any `member` can execute high-risk approved actions (vm_resize, bucket_block_public, sg_revoke_rule). The approval step requires owner/admin, but execution does not. Should require owner/admin for high-risk action types.
 
-- Users receive a false deletion confirmation
-- Personal and organization data may remain indefinitely
-- Privacy and compliance commitments are not fulfilled
+---
 
-Recommended fix:
+### 5. ❌ PENDING — CSP Never Enforced
 
-1. Add explicit scheduling fields and indexes to the models.
-2. Implement a durable purge worker.
-3. Implement cancellation during the grace period.
-4. Define owner/admin authorization for organization deletion.
-5. Cascade or archive all tenant-owned collections.
-6. Add persistence and end-to-end deletion tests.
+**Files:** `src/middleware.ts`, `next.config.mjs`
 
-### 4. High - Partial cloud sync can delete valid resources
+Two separate CSP implementations with different rules:
+- `middleware.ts`: nonce-based, `'strict-dynamic'`, ships as **Report-Only** unless `CSP_ENFORCE=true`
+- `next.config.mjs`: static headers with `'unsafe-inline' 'unsafe-eval'` permanently in `script-src`
 
-Files:
+Result: CSP is report-only in every known deployment. Additionally, `next.config.mjs` CSP would be ineffective even if CSP_ENFORCE=true because `'unsafe-eval'` is included.
 
-- `src/lib/providers/aws.ts`
-- `src/lib/sync/engine.ts`
+**Fix needed:**
+1. Set `CSP_ENFORCE=true` in `docker-compose.yml` and production deployment
+2. Remove `'unsafe-eval'` from `next.config.mjs` CSP `script-src`
+3. Consolidate to one CSP implementation
 
-The AWS adapter returns an empty list when an individual region fails. The
-sync engine then treats every resource not touched during that scan as stale
-and deletes it.
+---
 
-This makes a timeout, permission issue, or temporary regional outage look like
-real cloud-side deletion.
+### 6. ✅ ALREADY HANDLED — Partial Cloud Sync Stale Deletion
 
-Impact:
+**Files:** `src/lib/providers/collectionHealth.ts`, `src/lib/sync/engine.ts`
 
-- Valid resources disappear from the dashboard
-- VM schedules can be removed as orphans
-- Inventory and optimization data becomes inaccurate
+**Original concern:** AWS adapter returning empty list when region fails → stale sweep deletes valid resources.
 
-Recommended fix:
+**Current state:** `sweepableResourceTypes(collectionIssues, skipped)` already protects against this:
+```ts
+// Skips sweep when any region/scope had an issue
+if (skippedByPlan > 0 || issues.some(i => i.scope === "inventory")) return [];
+// Only sweeps VM type if no VM collection issues
+if (!issues.some(i => i.scope === "vms")) types.push("vm");
+```
 
-1. Return completeness metadata including failed regions/scopes.
-2. Skip stale deletion whenever the relevant scan is incomplete.
-3. Distinguish unavailable data from confirmed empty data.
-4. Store and display stale/partial sync status.
-5. Add provider fault-injection tests.
+This was fixed in a previous version. The original gap audit document was based on an older version.
 
-### 5. High - Dependency vulnerabilities are not blocking delivery
+**Still recommended:** Provider fault-injection tests to verify this protection.
 
-`npm audit` reported:
+---
 
+### 7. ❌ PENDING — Dependency Vulnerabilities Non-Blocking
+
+`npm audit` as of 2026-10-25:
 - 1 critical vulnerability
 - 13 high vulnerabilities
 - 10 moderate vulnerabilities
-- 24 total vulnerabilities
 
-Important affected packages include `next`, `@azure/identity`,
-`@azure/msal-node`, `zod`, `nodemailer`, `postcss`, `@grpc/grpc-js`,
-`vite`, and `next-auth`.
+Affected packages: `next`, `@azure/identity`, `@azure/msal-node`, `zod` (memory exhaustion), `nodemailer`, `postcss`, `next-auth`.
 
-The audit job in `.github/workflows/ci.yml` uses `continue-on-error: true`,
-so the pipeline can remain green while high or critical issues exist.
+`.github/workflows/ci.yml` audit job uses `continue-on-error: true` — pipeline stays green with critical vulnerabilities.
 
-Recommended fix:
+**Fix needed:**
+1. Upgrade `next` to 15+ (breaking change — test thoroughly)
+2. Upgrade `@azure/identity` and Azure SDK packages
+3. Upgrade `zod` (memory exhaustion advisory — currently in production)
+4. Remove `continue-on-error: true` or document time-bounded exception with owner
 
-1. Upgrade `next` and its matching ESLint packages.
-2. Upgrade `@azure/identity` and related Azure packages.
-3. Upgrade `zod`, especially because the advisory involves memory exhaustion.
-4. Upgrade `nodemailer`, `postcss`, and other direct dependencies.
-5. Re-run tests, typecheck, lint, build, and audit.
-6. Make critical/high production dependency findings blocking, or document a
-   time-bounded exception with an owner.
+---
 
-### 6. Medium/High - GCP actual billing is incomplete
+### 8. ❌ PENDING — In-Memory Rate Limiter Not Multi-Replica Safe
 
-File: `src/lib/providers/gcp.ts`
+**File:** `src/lib/rateLimit.ts`
 
-GCP billing returns an empty cost list when the required billing export
-integration is unavailable. A reachable billing account does not mean actual
-usage costs are available.
+Counters stored in `globalThis` Map. Multiple containers have independent counters, all reset after restart.
 
-Impact:
+**Impact:** Login brute-force, 2FA brute-force, GDPR export rate limits all bypassed with 2+ replicas.
 
-- GCP totals can appear as zero or incomplete
-- Multi-cloud totals can be misleading
-- Optimization recommendations lack reliable cost input
+**Fix:** Redis or another shared store for all rate limit buckets. The existing `rateLimit(key, max, windowMs)` interface is clean — only the backing store needs to change.
 
-Recommended fix:
+---
 
-1. Implement the required BigQuery billing export integration, or
-2. Clearly mark billing data as unavailable/stale.
-3. Prevent unavailable cost data from being presented as zero.
-4. Add provider-specific billing freshness and completeness fields.
+### 9. ❌ PENDING — Cron Jobs Run on Every Replica
 
-### 7. Medium/High - Optimization savings are estimates without utilization evidence
+**Files:** `src/instrumentation.ts`, `src/lib/sync/scheduler.ts`
 
-Files:
+`globalThis` guard prevents duplicate registration in one process only. With 2+ replicas:
+- `runTrialLifecycle()`: sends 2× "3 days left" emails to customers
+- `syncAll()`: double cloud API calls, double cost
+- `processDueSchedules()`: VM start/stop executed twice
+- `scanAllAccounts()`: double security scans
 
-- `src/lib/optimization/idleDetector.ts`
-- `src/lib/optimization/rightSizer.ts`
-- `src/lib/optimization/engine.ts`
+Note: `processDueDeliveries()` (webhook/Slack retry) **does** have lease-based idempotency and is safe.
 
-The current logic uses static rates and resource metadata. It does not
-consistently use CPU, network, or historical utilization data. Freshly synced
-resources can be treated as idle, and stop and resize recommendations can
-overlap for the same VM.
+**Fix:** Distributed lock (Redis/MongoDB TTL-based) around each job, or move to external scheduler.
 
-Recommended fix:
+---
 
-1. Require a minimum observation window before idle recommendations.
-2. Use provider metrics and show the evidence behind each recommendation.
-3. Deduplicate mutually exclusive recommendations.
-4. Label results as estimated potential savings.
-5. Track approved, executed, and realized savings separately.
+### 10. ❌ PENDING — GCP Billing Shows $0 Instead of "Unavailable"
 
-### 8. Medium/High - Pricing, entitlements, and enforcement are inconsistent
+**File:** `src/lib/providers/gcp.ts`
 
-Files:
+GCP billing requires BigQuery export configuration. When absent, provider returns `[]`. Sync engine treats this as "GCP = $0 spend". Dashboard shows $0 without any warning.
 
-- `src/lib/billing/entitlements.ts`
-- `src/models/Organization.ts`
-- `src/app/(dashboard)/plans/PricingClient.tsx`
+**Fix:** When `listCosts()` returns `[]` and no billing export is configured, emit a `CollectionIssue` with `scope: "costs"` and `code: "billing_export_not_configured"`. UI should show "GCP billing data unavailable" instead of $0.
 
-Runtime limits, public pricing, and documentation do not consistently agree.
-Some paid features have gates, while other advertised features are not
-enforced at every route or write boundary.
+---
 
-Additional concerns:
+### 11. ❌ PENDING — Optimization: No Evidence, No Observation Window
 
-- Legacy plan names are not normalized consistently everywhere.
-- Invitation limits may not account for pending invitations.
-- Acceptance may not re-check the member cap.
-- Resource and audit retention enforcement is incomplete.
+**Files:** `src/lib/optimization/idleDetector.ts`, `src/lib/optimization/rightSizer.ts`
 
-Recommended fix:
+- No minimum resource age before idle recommendation (new VMs can be flagged immediately)
+- No CPU/memory utilization data — estimates based on status + instance type only
+- Stop + resize recommendations can overlap for the same VM (mutually exclusive actions)
 
-Create one authoritative plan matrix containing price, feature flags, usage
-limits, retention, and display text. Use it in server gates, UI, tests, and
-documentation.
+**Fix:**
+1. Add `minAgeHours: 72` guard before idle recommendation
+2. Add utilization data collection or clearly label "no utilization data"
+3. Deduplicate: if a VM already has a stop recommendation, don't also add resize
 
-### 9. Medium/High - GDPR export is limited while presented as complete
+---
 
-File: `src/app/api/account/data/route.ts`
+### 12. ❌ PENDING — Health Endpoint Exposes Operational Details
 
-The export limits audit entries to 500 and includes only selected fields and
-collections. It does not represent a complete organization archive and does
-not clearly separate personal export from organization export.
+**File:** `src/app/api/health/route.ts`
 
-Recommended fix:
+Public unauthenticated endpoint returns: environment, uptime, memory heap/RSS ratios, DB latency, active incident titles, `envVarsPresent` check results.
 
-- Rename it to a limited personal-data summary, or
-- Implement a complete, paginated/export-archive flow.
-- Document exactly what is included and excluded.
-- Add export completeness tests.
+Cached `public, max-age=10` — CDN serves to anyone globally.
 
-### 10. Medium - Production build gate is weak and build completion is unresolved
+**Fix:**
+- Keep `GET /api/health` as minimal liveness probe: `{ status: "ok" }` with 200/503
+- Move detailed metrics to `GET /api/health/detail` requiring authentication
 
-File: `next.config.mjs`
+---
 
-`ignoreDuringBuilds: true` disables the Next build lint gate. CI runs lint
-separately, but a standalone deployment build can still bypass that check.
+### 13. ❌ PENDING — Invitation Member Cap Not Checked on Acceptance
 
-The production build started during this audit but did not complete within the
-validation window, so build health is not confirmed.
+**File:** `src/app/api/organizations/invitations/[token]/accept/route.ts` (inferred)
 
-Recommended fix:
+Plan `maxMembers` limit is checked when creating invitations, but pending invitations don't count. When accepted, the member count is verified but after the user is added. A Free plan org (1 member limit) can have 50 outstanding invitations and all be accepted simultaneously, bypassing the limit.
 
-1. Investigate build duration/hanging behavior.
-2. Keep lint and typecheck as explicit blocking build steps.
-3. Avoid hiding build quality failures with `ignoreDuringBuilds`.
-4. Record a successful production build artifact in CI.
+**Fix:** Check `currentMembers + pendingInvitations < maxMembers` on invite creation AND re-check `currentMembers < maxMembers` atomically before adding on acceptance.
 
-### 11. Medium - Security headers are defined in two inconsistent places
+---
 
-Files:
+### 14. ❌ PENDING — Role Change Doesn't Invalidate JWT
 
-- `src/middleware.ts`
-- `next.config.mjs`
+**Files:** `src/models/User.ts`, `src/lib/auth.ts`, `src/app/api/organizations/members/[userId]/route.ts`
 
-The two policies differ in CSP mode, nonce behavior, frame policy, and
-allowed script/style sources. This creates uncertainty about the effective
-policy for different routes.
+User `role` and `organizationId` are baked into the JWT at login. `sessionVersion` exists for "sign out everywhere" but is not bumped when a user's role changes.
 
-Recommended fix:
+**Impact:** An admin demoted to `viewer` retains full write access for up to ~30 days (JWT expiry).
 
-1. Choose one authoritative header implementation.
-2. Consolidate CSP, frame policy, and HSTS behavior.
-3. Verify actual response headers in production.
-4. Enable enforcing CSP after browser violations are resolved.
+**Fix:** Bump `sessionVersion` whenever a user's role changes, forcing re-login.
 
-### 12. Medium - In-memory rate limiting is not safe across replicas
-
-File: `src/lib/rateLimit.ts`
-
-Counters are stored in a process-local `Map`. Multiple containers have
-independent counters, and all counters reset after a process restart.
-
-Recommended fix:
-
-Use Redis or another shared store for login, registration, AI, 2FA, sync, and
-notification limits. Keep the existing helper interface where possible.
-
-### 13. Medium - Cron jobs run inside the web process
-
-Files:
-
-- `src/instrumentation.ts`
-- `src/lib/sync/scheduler.ts`
-
-The `globalThis` guard prevents duplicate registration in one process only.
-With multiple replicas, every instance can run cloud syncs, notification
-workers, trial lifecycle work, and VM schedules.
-
-Recommended fix:
-
-1. Move recurring work to a dedicated worker or external scheduler.
-2. Add distributed locks/idempotency around every job.
-3. Record job runs, failures, duration, and ownership.
-4. Test behavior with multiple worker instances.
-
-### 14. Medium - Public health endpoint exposes operational details
-
-File: `src/app/api/health/route.ts`
-
-The public response includes environment, version, uptime, memory values,
-database latency, and active incident titles.
-
-Recommended fix:
-
-Keep a minimal public liveness endpoint and move detailed readiness/metrics to
-an authenticated or network-restricted endpoint.
-
-## Product, UX, and Documentation Gaps
-
-### 15. Product claims exceed verified implementation
-
-The current marketing and documentation language suggests complete multi-cloud
-cost intelligence, universal security coverage, full Kubernetes operations,
-guaranteed savings, enterprise identity, and production-ready completeness.
-
-The implementation is broader than a prototype but still partial in several
-of these areas. Unsupported or incomplete features should be labelled as
-limited, beta, or planned.
-
-### 16. Documentation is stale and contradictory
-
-Relevant files include:
-
-- `README.md`
-- `PROJECT_DOCUMENTATION.md`
-- `docs/REPOSITORY_AUDIT.md`
-- `docs/FEATURE_MATRIX.md`
-- `docs/IMPLEMENTATION_STATUS.md`
-
-Some documents mark features complete while the current code still contains
-scaffolds or partial behavior. The feature matrix should be regenerated from
-current routes, gates, tests, and provider support.
+---
 
 ## Recommended Fix Order
 
-### Phase 1 - Protect tenant data and destructive actions
+### Phase 1 — Protect Data & Destroy False Guarantees
+1. ✅ Fix IaC drift export scoping ← **Done 2026-11-11**
+2. ✅ Add deletion fields to User + Organization schemas ← **Done 2026-11-11**
+3. ❌ Implement account deletion purge worker + cascade
+4. ❌ Fix `approvedBy` on rejection (PATCH route)
+5. ❌ Restrict `canExecute()` to owner/admin for high-risk
+6. ❌ Bump sessionVersion on role change
 
-1. Fix IaC drift export scoping.
-2. Fix approval state transitions and atomic execution.
-3. Fix partial-sync stale deletion.
-4. Implement real account deletion lifecycle.
-5. Add two-tenant negative tests.
+### Phase 2 — Fix Security Headers
+7. ❌ Set `CSP_ENFORCE=true` in docker-compose.yml
+8. ❌ Remove `'unsafe-eval'` from next.config.mjs
+9. ❌ Consolidate to one CSP implementation
 
-### Phase 2 - Restore data truth
+### Phase 3 — Fix Multi-Instance Operations
+10. ❌ Replace in-memory rate limiter with Redis
+11. ❌ Add distributed locking to cron jobs
+12. ❌ Split health endpoint (public liveness only)
+13. ❌ Check member cap on invitation acceptance
 
-1. Make GCP billing availability explicit.
-2. Add currency-aware aggregation.
-3. Require evidence for optimization recommendations.
-4. Remove duplicate or mutually exclusive savings estimates.
-5. Align plan limits and feature gates.
+### Phase 4 — Data Truth
+14. ❌ GCP billing: show "unavailable" instead of $0
+15. ❌ Add minimum observation window to idle detector
+16. ❌ Deduplicate overlapping optimization recommendations
+17. ❌ Label savings as "estimated potential" (not guaranteed)
 
-### Phase 3 - Production operations
+### Phase 5 — Supply Chain
+18. ❌ Upgrade vulnerable dependencies
+19. ❌ Make CI audit blocking (remove `continue-on-error: true`)
+20. ❌ Remove `ignoreDuringBuilds: true` from next.config.mjs
+21. ❌ Wrap cron registration in try/catch (server startup resilience)
 
-1. Upgrade vulnerable dependencies.
-2. Resolve production build completion.
-3. Consolidate security headers.
-4. Add distributed rate limiting.
-5. Move cron processing to a worker or add distributed locks.
-6. Separate public and internal health endpoints.
+### Phase 6 — Product Trust
+22. ❌ Run real AWS, Azure, GCP, Kubernetes, Stripe, SMTP acceptance tests
+23. ❌ Audit all export routes for org scoping (billing/export, audit-logs/export)
+24. ❌ Complete GDPR data export (all collections, not capped at 500)
+25. ❌ Implement account deletion cancellation endpoint
 
-### Phase 4 - Product trust
-
-1. Correct marketing claims.
-2. Update documentation and feature matrix.
-3. Run real AWS, Azure, GCP, Kubernetes, Stripe, SMTP, and Slack acceptance
-   tests with scoped test credentials.
-4. Complete authenticated browser journeys.
-5. Publish only capabilities supported by current evidence.
+---
 
 ## Final Assessment
 
-Panoptes has a strong technical foundation and meaningful test coverage, but
-it should not currently be described as a fully production-ready SaaS without
-addressing the critical tenant-isolation issue, approval workflow mismatch,
-false deletion success, partial-sync deletion risk, dependency vulnerabilities,
-and operational multi-instance gaps.
+Panoptes has a strong technical foundation with meaningful test coverage (953 tests), well-designed state machines, comprehensive audit logging, and good tenant isolation on most routes.
+
+**It should not be presented as production-ready until:**
+1. The critical security fixes above are applied and verified
+2. At least one successful end-to-end test of Stripe, SMTP, and real cloud accounts
+3. The multi-instance operational gaps (rate limiter, cron duplication) are addressed
+4. The account deletion purge worker is implemented
+
+The project is suitable for **demo and development use**, and the foundation is solid enough for continued feature development.

@@ -209,8 +209,17 @@ describe("validateKubeconfig", () => {
     "  - name: prod",
     "    cluster:",
     "      server: https://api.prod.example.com:6443",
-    "contexts: []",
-    "users: []",
+    "      certificate-authority-data: QUJD",
+    "users:",
+    "  - name: admin",
+    "    user:",
+    "      token: sometoken",
+    "contexts:",
+    "  - name: prod-context",
+    "    context:",
+    "      cluster: prod",
+    "      user: admin",
+    "current-context: prod-context",
   ].join("\n");
 
   it("accepts a well-formed https kubeconfig", () => {
@@ -225,9 +234,9 @@ describe("validateKubeconfig", () => {
     const empty = validYaml.replace("server: https://api.prod.example.com:6443", "server: \"\"");
     expect(validateKubeconfig(empty).ok).toBe(false);
     expect(validateKubeconfig(empty).problems.join(" ")).toMatch(/server/);
-    // No server key at all (another key keeps the cluster block an object).
+    // No server key at all — replace the server line with an unrelated key.
     const missing = validYaml.replace(
-      "      server: https://api.prod.example.com:6443",
+      "      server: https://api.prod.example.com:6443\n      certificate-authority-data: QUJD",
       "      certificate-authority-data: QUJD"
     );
     const out = validateKubeconfig(missing);

@@ -686,68 +686,109 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Parse + shape-validate a kubeconfig string. Returns problems rather than
- * throwing so routes can surface them to the caller. Requirements:
- *  - parses as YAML into an object,
- *  - has a non-empty `clusters` array,
- *  - clusters[0].cluster.server is a non-empty string,
- *  - that server uses the https:// scheme.
+ * throwing so routes can surface them to the caller.
+ *
+ * Security requirements:
+ *  - At most 512 KB to prevent DoS via large YAML blobs.
+ *  - No YAML aliases (maxAliasCount: 0) to prevent alias-expansion attacks.
+ *  - apiVersion: v1, kind: Config.
+ *  - Every cluster, user, and context entry is validated (not just [0]).
+ *  - Cluster entries: only embedded certificate-authority-data; no file paths,
+ *    proxy-url, or insecure-skip-tls-verify: true.
+ *  - User entries: only embedded token or client-certificate-data/client-key-data;
+ *    exec, auth-provider, tokenFile, client-key, client-certificate (file paths),
+ *    and impersonation ("as") are forbidden.
+ *  - current-context must reference an existing context.
+ *  - All server URLs must be https:// without embedded credentials/query/fragment.
  */
 export function validateKubeconfig(raw: string): KubeconfigValidation {
-  const problems: string[] = [];
+  const invalid = (message: string): KubeconfigValidation => ({ ok: false, problems: [message] });
 
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    return { ok: false, problems: ["kubeconfig must be a non-empty string"] };
+  if (typeof raw !== "string" || !raw.trim() || Buffer.byteLength(raw, "utf8") > 512 * 1024) {
+    return invalid("kubeconfig must be a non-empty string of at most 512 KB");
   }
 
   let doc: unknown;
   try {
-    doc = parseYaml(raw);
-  } catch (err) {
-    return {
-      ok: false,
-      problems: [
-        `kubeconfig is not valid YAML: ${err instanceof Error ? err.message : "parse error"}`,
-      ],
-    };
-  }
-
-  if (!isRecord(doc)) {
-    return { ok: false, problems: ["kubeconfig must parse to a YAML object"] };
-  }
-
-  const clusters = doc.clusters;
-  if (!Array.isArray(clusters) || clusters.length === 0) {
-    return { ok: false, problems: ["kubeconfig must contain a non-empty clusters[] array"] };
-  }
-
-  const first = clusters[0];
-  if (!isRecord(first)) {
-    return { ok: false, problems: ["clusters[0] must be an object"] };
-  }
-
-  const cluster = first.cluster;
-  if (!isRecord(cluster)) {
-    return { ok: false, problems: ["clusters[0].cluster must be an object"] };
-  }
-
-  const server = cluster.server;
-  if (typeof server !== "string" || server.trim().length === 0) {
-    return { ok: false, problems: ["clusters[0].cluster.server must be a non-empty string"] };
-  }
-
-  let url: URL;
-  try {
-    url = new URL(server);
+    doc = parseYaml(raw, { maxAliasCount: 0 });
   } catch {
-    return { ok: false, problems: [`clusters[0].cluster.server is not a valid URL: ${server}`] };
+    return invalid("kubeconfig must be valid YAML without aliases");
   }
 
-  if (url.protocol !== "https:") {
-    problems.push(
-      `clusters[0].cluster.server must use https:// (got ${url.protocol}//)`
-    );
-    return { ok: false, problems };
+  if (!isRecord(doc)) return invalid("kubeconfig must parse to a YAML object");
+  if (doc.apiVersion !== "v1" || doc.kind !== "Config") return invalid("Expected a v1 kubeconfig Config");
+
+  const onlyKeys = (value: Record<string, unknown>, keys: string[]) =>
+    Object.keys(value).every((key) => keys.includes(key));
+  const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+  // Validate all clusters
+  const clusters = new Map<string, string>();
+  if (!Array.isArray(doc.clusters) || !doc.clusters.length) return invalid("kubeconfig requires clusters[]");
+  for (const entry of doc.clusters) {
+    if (!isRecord(entry) || !nonempty(entry.name) || !isRecord(entry.cluster) || clusters.has(entry.name as string)) {
+      return invalid("Every cluster requires a unique name and cluster object");
+    }
+    const cluster = entry.cluster as Record<string, unknown>;
+    if (!onlyKeys(cluster, ["server", "certificate-authority-data", "tls-server-name", "insecure-skip-tls-verify"])) {
+      return invalid("Clusters must use embedded certificate-authority-data; file paths, proxies and unsupported options are forbidden");
+    }
+    if (cluster["insecure-skip-tls-verify"] !== undefined && cluster["insecure-skip-tls-verify"] !== false) {
+      return invalid("TLS certificate verification must remain enabled");
+    }
+    for (const key of ["certificate-authority-data", "tls-server-name"] as const) {
+      if (cluster[key] !== undefined && !nonempty(cluster[key])) return invalid("Invalid cluster TLS configuration");
+    }
+    if (!nonempty(cluster.server)) return invalid("Every cluster requires a server URL");
+    try {
+      const url = new URL(cluster.server as string);
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+        return invalid("Cluster server must use https:// without credentials, query or fragment");
+      }
+    } catch { return invalid("Cluster server must be a valid https:// URL"); }
+    clusters.set(entry.name as string, cluster.server as string);
   }
 
-  return { ok: true, problems: [], server };
+  // Validate all users — no exec, auth-provider, file paths or impersonation
+  const users = new Set<string>();
+  if (!Array.isArray(doc.users) || !doc.users.length) return invalid("kubeconfig requires users[] with embedded credentials");
+  for (const entry of doc.users) {
+    if (!isRecord(entry) || !nonempty(entry.name) || !isRecord(entry.user) || users.has(entry.name as string)) {
+      return invalid("Every user requires a unique name and user object");
+    }
+    const user = entry.user as Record<string, unknown>;
+    if (!onlyKeys(user, ["token", "client-certificate-data", "client-key-data"])) {
+      return invalid("Only embedded token or certificate credentials are supported; exec, auth-provider, file paths and impersonation are forbidden");
+    }
+    if (Object.values(user).some((value) => !nonempty(value))) return invalid("Credentials must be non-empty strings");
+    const certificate = nonempty(user["client-certificate-data"]);
+    const key = nonempty(user["client-key-data"]);
+    if (certificate !== key || (!nonempty(user.token) && !certificate)) {
+      return invalid("Supply a token or both embedded client certificate and key");
+    }
+    users.add(entry.name as string);
+  }
+
+  // Validate all contexts
+  const contexts = new Map<string, string>();
+  if (!Array.isArray(doc.contexts) || !doc.contexts.length) return invalid("kubeconfig requires contexts[]");
+  for (const entry of doc.contexts) {
+    if (!isRecord(entry) || !nonempty(entry.name) || !isRecord(entry.context) || contexts.has(entry.name as string)) {
+      return invalid("Every context requires a unique name and context object");
+    }
+    const context = entry.context as Record<string, unknown>;
+    if (!onlyKeys(context, ["cluster", "user", "namespace"]) ||
+        !nonempty(context.cluster) || !clusters.has(context.cluster as string) ||
+        !nonempty(context.user) || !users.has(context.user as string) ||
+        (context.namespace !== undefined && !nonempty(context.namespace))) {
+      return invalid("Every context must reference an existing cluster and user");
+    }
+    contexts.set(entry.name as string, context.cluster as string);
+  }
+
+  // Validate current-context
+  const current = doc["current-context"];
+  if (!nonempty(current) || !contexts.has(current)) return invalid("current-context must identify an existing context");
+
+  return { ok: true, problems: [], server: clusters.get(contexts.get(current)!) };
 }

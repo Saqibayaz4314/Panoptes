@@ -8,8 +8,11 @@ import NotificationDelivery from "@/models/NotificationDelivery";
 import { logAudit } from "@/lib/audit";
 import { validateOutboundUrl } from "@/lib/net/safeUrl";
 import { normalizeEventList } from "@/lib/notify/events";
+import { crossOriginGuard, readJsonBody, toHttpErrorResponse, JSON_BODY_LIMIT } from "@/lib/http";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);
@@ -20,7 +23,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    let rawBody: unknown;
+    try { rawBody = await readJsonBody(req, JSON_BODY_LIMIT); }
+    catch (err) { return toHttpErrorResponse(err); }
+    const body = rawBody as Record<string, unknown> | null;
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid body" }, { status: 400 });
     }
@@ -73,6 +79,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

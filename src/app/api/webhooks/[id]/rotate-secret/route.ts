@@ -6,9 +6,12 @@ import { connectDB } from "@/lib/db";
 import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import Webhook from "@/models/Webhook";
 import { logAudit } from "@/lib/audit";
+import { crossOriginGuard } from "@/lib/http";
 
 /** Issues a new signing secret and returns it ONCE. The old one stops working immediately. */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

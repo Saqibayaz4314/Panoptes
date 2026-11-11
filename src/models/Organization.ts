@@ -38,6 +38,12 @@ const organizationSchema = new Schema(
     // removed / demoted by others" guards and for display.
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     createdAt: { type: Date, default: Date.now },
+    // GDPR / organization deletion (Phase 12):
+    // Soft-delete — a background purge job cascades deletion of all tenant
+    // data (CloudAccounts, Resources, CostRecords, etc.) after the grace period.
+    // `select: false` so normal org queries never see this field.
+    deletionScheduledAt: { type: Date, default: null, select: false, index: true },
+    deletionReason: { type: String, default: null, select: false },
   },
   { versionKey: false }
 );

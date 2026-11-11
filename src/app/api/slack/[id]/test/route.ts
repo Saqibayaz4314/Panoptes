@@ -5,12 +5,15 @@ import { connectDB } from "@/lib/db";
 import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import SlackIntegration from "@/models/SlackIntegration";
 import { sendSlackSecurityAlert } from "@/lib/slack";
+import { crossOriginGuard } from "@/lib/http";
 
 /** Sends one test message to THIS integration and reports the real result. */
 export async function POST(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

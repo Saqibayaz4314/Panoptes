@@ -171,12 +171,10 @@ export async function GET(req: NextRequest) {
       totalPages: Math.max(1, Math.ceil(total / limit)),
     };
 
-    // Allow Next.js shared cache to serve this response for 15s on repeated
-    // navigations (stale-while-revalidate=30 gives a further 30s background
-    // refresh window). Search queries are excluded from caching.
+    // Tenant resource lists must not be served from a shared CDN cache.
     const res = NextResponse.json(body);
     if (!q) {
-      res.headers.set("Cache-Control", "s-maxage=15, stale-while-revalidate=30");
+      res.headers.set("Cache-Control", "private, no-store");
     }
     return res;
   } catch (err) {

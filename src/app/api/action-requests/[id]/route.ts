@@ -122,9 +122,21 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
 
     // A review may not overwrite a concurrent review or an execution claim.
+    // approvedBy is only set when the status is "approved"; rejections clear it.
+    const reviewFields: Record<string, unknown> = {
+      status: newStatus,
+      reviewedAt: new Date(),
+      updatedAt: new Date(),
+      reviewNote: reviewNote ?? "",
+    };
+    if (newStatus === "approved") {
+      reviewFields.approvedBy = session.userId;
+    } else {
+      reviewFields.approvedBy = null;
+    }
     const updated = await ActionRequest.findOneAndUpdate(
       { _id: id, organizationId: session.organizationId, status: currentStatus, updatedAt: doc.updatedAt },
-      { $set: { status: newStatus, approvedBy: session.userId, reviewedAt: new Date(), updatedAt: new Date(), reviewNote: reviewNote ?? "" } },
+      { $set: reviewFields },
       { new: true }
     );
     if (!updated) return NextResponse.json({ error: "Request changed. Refresh before reviewing again." }, { status: 409 });

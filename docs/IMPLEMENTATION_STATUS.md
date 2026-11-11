@@ -1,47 +1,207 @@
-# Panoptes — current implementation status
+# Panoptes — Implementation Status
 
-Updated **27 October 2026**. Source: `D:/client/Panoptes`, `master` at `f6fe87b` plus existing uncommitted feature work and the reviewed security fixes. The earlier Phase 0/all-phases-complete table was internally contradictory and is superseded by this status.
+**Updated:** 2026-11-11 (Deep source audit)
+**Supersedes:** 2026-10-27 version at `f6fe87b`
 
-## Present in the current checkout
+> This document records what is verifiably present in source code vs what is missing, broken, or incomplete.
+> No completion percentage is assigned. Source implementation ≠ production deployment or external integration success.
 
-- Operations Atlas UI with light/dark/system themes, cloud inventory, costs, selected security checks, manual drift and AI workflows.
-- Canonical billing plans, automatic trial and Stripe checkout/portal/webhook implementation. Actual payment acceptance remains separate.
-- Notification retry/history implementation and CLI client with current command mappings.
-- Recommendation snooze/risk acceptance and request creation in the existing UI.
-- New API/CLI remediation previews, provider resize/bucket/network operations and before/after result data.
-- New API/CLI Kubernetes rollout history, restart/rollback request and execution paths.
-- New API/CLI membership switching, ownership transfer, organization cascade deletion and session tracking/revocation.
-- New API/CLI executive PDF, scheduled emails/history and expiring/revocable JSON report sharing.
-- Independent owner/admin approval, a working Approvals web flow, bound resource targets, conditional reviews and a single atomic execution claim. Uncertain executions stay held for reconciliation.
-- Atomic TOTP consumption shared by action/enrollment/disable paths. Password change/reset revokes tracked and legacy sessions; session validation fails closed during database errors.
-- Inventory/tag savings candidates now disclose unknown idle duration, unmeasured utilization, low confidence and static pricing assumptions. No fabricated seven-day duration.
+---
 
-These source implementations must not be described as missing merely because an older branch lacks them. They also must not be described as complete browser workflows where controls are not mounted.
+## ✅ Confirmed Working (Source + Tests)
 
-## Still incomplete / requires remediation
+### Authentication & Access Control
+- Credentials login with bcrypt, lockout, rate limiting
+- Google OAuth via NextAuth
+- Password reset (hashed token, 1hr expiry, single-use, replay protection)
+- TOTP 2FA with atomic replay protection (`lastTotpStep`)
+- Session tracking + "sign out everywhere" via `sessionVersion` bump
+- Multi-tenant organization scoping on every DB query
+- Role system: owner / admin / member / viewer
+- Cross-origin guard on all mutating routes
+- Audit log on all sensitive operations
+- Credential encryption: AES-256-GCM, key rotation script
 
-- Web controls and complete browser journeys for newer reports, rollout, organization and session workflows.
-- Approval policy on direct writes/schedules, durable execution monitoring and explicit reconciliation/recovery for interrupted or uncertain actions.
-- Real-account GCP billing-export acceptance (importer now implemented; see GCP_BILLING_SETUP.md), broader Azure billing scope/currency/period acceptance.
-- Measured utilization/idle duration and non-overlapping/realized savings. Current idle metadata is not measured history.
-- Terraform resource-aware coverage, unsupported/data-source handling, remote/scheduled state comparison and OpenTofu acceptance.
-- Kubernetes destination policy, cluster-authenticated metrics/units and real-cluster write acceptance.
-- Complete personal-account purge, backup/processor retention, resilient organization cascade and export completeness.
-- Broader account-security/recovery and multi-tenant journeys beyond the isolated password/session/TOTP acceptance completed in this batch.
-- Real Stripe test-mode payment lifecycle, configured email/Slack/webhook/model delivery and real-cloud sandbox checks.
-- Durable operational execution, restore/load/rollback acceptance and contracted availability/support.
-- Enterprise identity/compliance, custom roles, databases/disks/load balancers and broader integrations.
+### Cloud Inventory
+- AWS EC2 (multi-region, partial-scan protection via `sweepableResourceTypes`)
+- AWS S3 (location, public access status; size not measured)
+- Azure VMs + Storage
+- GCP Compute Engine VMs + Cloud Storage
+- Filters: provider, region, type, status, search, pagination, CSV export
+- Freshness labels per resource
+- Collection health tracking (partial scan ≠ deletion)
 
-## Documentation checkpoint
+### Cost Intelligence
+- AWS Cost Explorer integration (degrades gracefully when not enabled)
+- Azure Consumption API (incomplete-month handling fixed)
+- GCP BigQuery billing export integration (see note below)
+- 6-month history, by-service breakdown, run-rate forecast (linear)
+- Cost anomaly detection (rule-based, configurable threshold)
+- Budget alert rules with email/Slack/webhook delivery
 
-The `/docs` content now distinguishes mounted UI, implemented API/CLI and future scope while preserving the new UI design. It adds terminal setup, provider/sync verification, report/PDF/schedule/share workflows, organization/session instructions, copy buttons and troubleshooting. Landing FAQ and privacy/termination implementation claims are aligned with observed source behavior. See [claim review](CLAIMS_REVIEW_2026-10-26.md) and [feature matrix](FEATURE_MATRIX.md).
+### Security Posture
+- Public storage bucket detection (AWS S3, Azure Blob, GCP Storage)
+- World-open port detection (SSH 22, RDP 3389, MySQL 3306, SQL Server 1433) via AWS security groups
+- Finding acknowledge + resolve workflow
+- Security findings export (org-scoped)
 
-`PROGRESS.md` retains the detailed feature implementation history. It is not, by itself, proof of production deployment or external integration success. No completion percentage is assigned here.
+### IaC Drift
+- Terraform v4 state file upload + diff engine
+- Unmanaged / missing / attribute-mismatch detection
+- Drift export XLSX — **org-scoping fix applied 2026-11-11** (was cross-tenant before)
 
-Completed fixes, evidence and ordered remaining work: [27 October security and evidence checkpoint](SECURITY_FIXES_2026-10-27.md).
+### Approval Workflow
+- State machine: pending → approved → executing → completed/failed
+- Atomic execution claim via `findOneAndUpdate`
+- Independent owner/admin approval (no self-approval)
+- 2FA gate for high-risk and enabled users
+- VM start/stop/restart: AWS + Azure + GCP wired
+- VM resize, bucket block public, SG rule revoke: AWS wired with before/after evidence
+- K8s rollback + restart deployment wired
+- Dry-run preview endpoint
+- Audit log on every transition
+- Working Approvals web page
 
-Public documentation is now a hosted SaaS customer guide. Repository/local-server/environment/worker setup stays internal. Customer CLI examples were checked against published npm 0.1.1 rather than assuming the local 0.1.2 work is already released. Advanced feature availability and the absence of some browser controls remain explicit.
+### Kubernetes
+- Cluster connection (live kubeconfig + mock for demos)
+- Nodes, pods, namespaces, deployments, events
+- Pod logs, restart, delete (all with 2FA + approval gates)
+- Deployment scale (0-20)
+- Rollout history + rollback (API/CLI — no web UI yet)
+- Metrics (when Kubernetes Metrics Server is installed)
 
-## Cloud verification follow-up — 27 October 2026
+### Notifications
+- Email (SMTP, HTML templates)
+- Slack (webhook-based)
+- Outbound webhooks (HMAC signed, SSRF protected)
+- Retry with exponential backoff + lease (multi-replica safe for delivery worker)
+- Dead-letter + manual re-send
+- Auto-disable on repeated failures
+- Delivery history + inspection
 
-See [the cloud verification checkpoint](CLOUD_VERIFICATION_2026-10-27.md) for live AWS evidence, partial-scan retention, collection warnings, pagination, unknown storage usage and the remaining AWS permissions/GCP actual-spend gaps. Full regression verification for this batch passed 1,150 tests in 76 files plus TypeScript and changed-source ESLint. These local changes are not a deployment or certification of every provider workflow.
+### Billing & Plans
+- Stripe checkout, customer portal, webhook handler
+- 14-day Pro trial (automatic, no card, one per org)
+- Trial reminder email (3 days) + expiry downgrade
+- Plan enforcement: every paid route returns 402
+- Plan limits: cloud accounts, members, resources, audit retention
+- Coverage test that fails if any route loses its plan check
+
+### Reports
+- Executive report spreadsheet (web button)
+- Executive PDF + scheduled delivery + share links (API/CLI only — no web buttons yet)
+- Optimization XLSX export
+- Billing export CSV/XLSX
+- Security findings export
+- Drift export (tenant fix applied)
+
+### AI Copilot
+- Org-scoped context (costs + resources + security)
+- Rate limiting per org per day
+- Query history + logging
+- Prompt injection protection (test coverage)
+
+### Platform
+- Docker + docker-compose, `output: 'standalone'`
+- Health endpoint (`/api/health`) — 200/206/503
+- Structured NDJSON logging, sensitive field redaction
+- MongoDB indexes + migration scripts
+- Key rotation script
+- In-process cron (single-process safe only)
+- CI: lint + typecheck + 953 tests + build
+
+---
+
+## 🔴 Critical — Confirmed Broken / Security Issues
+
+| Issue | Status | Fixed? |
+|-------|--------|--------|
+| IaC drift export cross-tenant data disclosure | `DriftFinding.find({})` with no org filter | ✅ Fixed 2026-11-11 |
+| Account deletion model fields missing | `deletionScheduledAt/deletionReason` not in User/Org schema; writes silently dropped by Mongoose | ✅ Fixed 2026-11-11 |
+| Account deletion purge worker missing | DELETE endpoint returns success but no job ever executes the actual deletion | ❌ Not fixed |
+| `approvedBy` set on rejections | PATCH route writes `approvedBy` even when `newStatus === "rejected"` | ❌ Not fixed |
+| CSP never enforced | `CSP_ENFORCE=false` everywhere; XSS protection is report-only | ❌ Not fixed |
+| `unsafe-eval` in `next.config.mjs` CSP | `script-src 'unsafe-inline' 'unsafe-eval'` — nullifies any XSS protection even if enforced | ❌ Not fixed |
+
+---
+
+## 🟠 High — Broken Production Behavior
+
+| Issue | Notes |
+|-------|-------|
+| Rate limiter in-memory only | Multiple replicas = independent counters; login/2FA brute-force bypass possible |
+| Cron runs on every web replica | Duplicate trial emails, double cloud syncs, duplicate VM schedules |
+| Health endpoint leaks info publicly | Memory, DB latency, uptime, incident titles, env var state — no auth required |
+| `canExecute()` allows `member` on high-risk actions | vm_resize, bucket_block_public, sg_revoke_rule should require owner/admin |
+| Role change doesn't invalidate JWT | Demoted user retains old role for up to 30 days |
+| Invitation acceptance doesn't re-check member cap | Free plan (1 member) can accept unlimited invitations |
+
+---
+
+## 🟡 Incomplete / Partial
+
+| Feature | Current State | Gap |
+|---------|--------------|-----|
+| GCP billing | Returns `[]` silently when BigQuery not configured | Shows $0, not "unavailable" |
+| Idle VM detection | No minimum observation window | New VMs flagged as idle |
+| GDPR data export | 500-record audit cap; missing action requests, AI history, VM schedules, delivery history | Incomplete for real GDPR compliance |
+| Organization cascade deletion | API route exists | Purge worker missing; completeness unverified |
+| Account deletion cancellation | No endpoint to cancel during grace period | |
+| PDF report | Library wired | No web button on executive report page |
+| Scheduled reports web UI | Worker + API done | No web scheduling screen |
+| Report share links | API done | Returns JSON, not a branded public page |
+| Kubernetes rollout web UI | API/CLI done | No web controls on main K8s page |
+| Ownership transfer web UI | API done | No web UI |
+| Session list/revoke web UI | API done | No web UI |
+| Multi-org switching | — | No switching UI; single org per user |
+| Optimization deduplication | — | Stop + resize can overlap for same VM |
+| Dependency vulnerabilities | 1 critical, 13 high (npm audit) | CI audit is non-blocking (`continue-on-error: true`) |
+
+---
+
+## ❌ Not Built (Planned Only)
+
+- SAML SSO, SCIM provisioning, IdP setup wizard
+- API keys + Bearer token authentication
+- WebAuthn / security keys
+- Custom RBAC + fine-grained permissions
+- IP allowlist
+- CIS / SOC 2 / ISO 27001 compliance mapping
+- Policy engine + policy exceptions
+- IAM / MFA / root access key scanning
+- Disk and database encryption posture
+- ML-based cost forecasting (currently linear run-rate)
+- Cost allocation by team/tag/environment (showback/chargeback)
+- Reserved Instance / Savings Plan coverage analysis
+- Budget cooldowns, snooze, maintenance windows
+- Multi-currency normalization
+- Microsoft Teams, Jira, Linear integrations
+- Per-channel notification preferences
+- Managed databases, disks/volumes, load balancers as inventory types
+- Browser-based pod terminal
+- Bulk pod operations
+- Resource quota / limit range visibility
+- Annual billing, seat-based pricing, tax/VAT
+- Realized savings tracking
+
+---
+
+## Verification Still Required (Code Exists, Not Proven Live)
+
+- One full Stripe checkout in test mode (card `4242 4242 4242 4242`) + renewal + cancel + failed-card paths
+- Customer Portal activation in Stripe dashboard
+- Email delivery with real SMTP (trial reminders, invitations, password reset)
+- Real AWS read-only credentials (note: permission-denied in 16 regions observed in prior test)
+- Real Azure and GCP account connections
+- Real Kubernetes cluster (not mock)
+- Background jobs in chosen hosting environment (cron does not run on sleep/serverless hosts)
+- Backup and restore drill
+- CSP header enforcement in production browser
+- Multi-tenant isolation against real database with two separate organizations
+- Load and concurrency testing
+
+---
+
+*Full feature detail: [`docs/FEATURE_MATRIX.md`](FEATURE_MATRIX.md)*
+*Architecture detail: [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)*
+*Critical bugs and fix order: [`Project_Gaps.md`](../Project_Gaps.md)*

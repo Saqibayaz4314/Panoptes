@@ -1,245 +1,226 @@
-# Panoptes — Enterprise Roadmap & Task Tracker
+# Panoptes — Roadmap & Task Tracker
 
-> **How to use:** Har session mein jo implement karo, usse `[x]` mark karo.
-> Status: `[ ]` Todo · `[/]` In Progress · `[x]` Done
+> **Last updated:** 2026-11-11 (Deep audit by senior developer review)
+> **Status legend:** `[x]` Done · `[~]` Partial / Needs work · `[ ]` Not started
 
 ---
 
-## ✅ PHASE 1 — Core Platform (COMPLETED)
+## ✅ PHASE 1 — Core Platform (DONE)
 
-- [x] Auth — Login / Register / NextAuth session
-- [x] 2FA — TOTP enroll / verify / disable (otplib)
-- [x] Cloud Account connect — AWS, GCP, Azure (AES-256 vault)
-- [x] Resource Inventory — VMs, Storage (sorted, filtered, paginated)
+- [x] Auth — Login / Register / NextAuth session / Google OAuth
+- [x] 2FA — TOTP enroll / verify / disable / replay protection (atomic lastTotpStep)
+- [x] Login lockout + rate limiting (per email+IP)
+- [x] Password reset (hashed token, 1hr expiry, single-use)
+- [x] Cloud Account connect — AWS, GCP, Azure (AES-256-GCM vault)
+- [x] Resource Inventory — VMs, Storage (sorted, filtered, paginated, CSV export)
 - [x] VM Start / Stop / Restart — real provider SDK calls + 2FA gate
 - [x] VM Auto-stop schedules — cron-based per-resource scheduler
-- [x] FinOps Optimization Engine — idle VMs, orphaned volumes, right-sizing
-- [x] Optimization Excel Export — VIP style .xml + .xlsx
+- [x] FinOps Optimization Engine — idle VMs, right-sizing, tag compliance (estimates only)
+- [x] Optimization Excel Export — VIP style XML spreadsheet
 - [x] IaC Drift Detection — Terraform .tfstate upload + diff engine
-- [x] Security Scanning — CSPM, 12+ rules, A-F grade
-- [x] Kubernetes Observability — EKS/GKE/AKS pods, nodes, logs, restart
-- [x] Billing API — cost summary, trend, by-service, CSV export
+- [x] Security Scanning — public buckets, SSH/RDP/MySQL/SQL Server world-open ports
+- [x] Kubernetes Observability — pods, nodes, namespaces, deployments, events, pod logs, pod restart, pod delete, deployment scale
+- [x] Kubernetes rollout history + rollback (API + engine — no full web UI yet)
+- [x] Billing API — cost summary, 6-month trend, by-service, run-rate forecast, CSV/XLSX export
+- [x] Anomaly Detection — rule-based monthly baseline (not ML)
 - [x] Alerts — budget threshold rules, CRUD, triggered state
-- [x] Anomaly Detection — auto cost spike detection after every sync
-- [x] Audit Log — every mutation logged, searchable + filterable
-- [x] Team Invitations — token generated, role assignment
-- [x] AI Copilot — Groq LLM, org-scoped context, streaming
-- [x] Search API — cross-resource full-text
-- [x] Background sync workers — node-cron, per-provider
-- [x] Performance — orgCache (30s TTL), MongoDB pool, Cache-Control headers
-- [x] Landing Page — professional SaaS design
-- [x] Docs Page — product user guide
-- [x] Seed script — demo data with 3 mock cloud accounts
+- [x] Audit Log — every mutation logged, searchable, filterable, plan-based retention
+- [x] Team Invitations — token, role assignment, manual link recovery
+- [x] AI Copilot — Groq LLM, org-scoped context, rate limited, prompt-injection tested
+- [x] Approval workflow — independent owner/admin approval, state machine, 2FA gate, atomic execution claim
+- [x] Webhooks — HMAC signed, retry with exponential backoff, dead-letter, delivery history, SSRF protection
+- [x] Slack notifications — webhook-based integration
+- [x] Email notifications — SMTP, HTML templates, invitation/welcome/alert/reset emails
+- [x] Executive report — spreadsheet export; PDF + scheduled delivery + share links in API/CLI
+- [x] Stripe billing — checkout, portal, webhook, 14-day Pro trial, plan enforcement on every route
+- [x] Background sync workers — node-cron, per-provider, security scan, VM schedules, trial lifecycle
+- [x] Health endpoint `/api/health` — DB ping, memory, env checks, active incidents
+- [x] Multi-tenant organization scoping — every query includes organizationId
+- [x] Role system — owner / admin / member / viewer with write/read enforcement
+- [x] Session tracking — sign-out-everywhere, sessionVersion invalidation
+- [x] Landing page, Docs page, Onboarding wizard, custom 404/500, sitemap, robots.txt
+- [x] Docker + docker-compose, structured logging, audit-log redaction, key-rotation script
 
 ---
 
-## 🔴 NOW — Fix Partial Features to 100% (NO PAYMENT)
+## 🔴 CRITICAL BUGS — Must Fix Before Any Customer Traffic
 
-> Yeh saari cheezein exist karti hain lekin gap hai. Pehle inhe complete karo.
+> These are confirmed broken behaviors found in the 2026-11-11 deep audit.
+> Some fixes are already applied (marked ✓). The rest need immediate attention.
 
-### Chunk A — Forgot Password + Reset Password
-> ~2-3 ghante | Critical — bina is ke real users stuck ho jaate hain
-
-- [x] `User` model mein `resetToken` + `resetTokenExpiry` fields
-- [x] `/api/auth/forgot-password` route — token generate + email bhejo
-- [x] `/api/auth/reset-password` route — token verify + password update
-- [x] `src/app/(auth)/forgot-password/page.tsx` — UI page
-- [x] `src/app/(auth)/reset-password/page.tsx` — reset link landing
-- [x] Login page par "Forgot password?" link add karo
-
-### Chunk B — Email HTML Templates
-> ~2-3 ghante | Required for real user experience
-
-- [x] `src/lib/notify/emailTemplates.ts` — HTML template builder (responsive)
-- [x] Invitation email template — join link + org name + role
-- [x] Welcome email template — sent on successful registration
-- [x] Password reset email template — secure link with expiry notice
-- [x] Alert triggered email template — threshold, provider, amount
-- [x] Invitation API mein actual email delivery wire karo
-- [x] Register route mein welcome email wire karo
-
-### Chunk C — Quick Polish Wins
-> ~1-2 ghante | Easy but big visual impact
-
-- [x] `src/app/not-found.tsx` — custom branded 404 page
-- [x] `src/app/error.tsx` — custom branded 500/error page
-- [x] `public/favicon.ico` + `public/favicon.svg` — Panoptes icon
-- [x] `public/robots.txt` — public pages allow, `/api` disallow
-- [x] `src/app/sitemap.ts` — auto-generated sitemap for SEO
-- [x] OpenGraph meta tags — landing, docs pages mein
-
-### Chunk D — Settings Page Completions
-> ~1-2 ghante | UX gap
-
-- [x] Settings → Plan section — hardcoded "Growth" hata ke `org.plan` se real plan dikhao
-- [x] Settings → Usage meters — cloud accounts count vs plan limit
-- [x] Invitation flow — email fail hone par manual link copy option add karo
-
-### Chunk E — Onboarding & Empty State Polish
-> ~1-2 ghante | First-run UX
-
-- [x] Dashboard — naye accounts ke liye first-time hints / empty chart states.
-- [x] Onboarding wizard — "Syncing in background" toast jab user wizard finish kare.
-- [x] VMs / Storage / K8s pages — agar resources 0 hain to "Connect account" ka bada CTA dikhao.
+- [x] ✓ **IaC drift export: cross-tenant data disclosure** — `DriftFinding.find({})` had no organizationId filter. Fixed 2026-11-11.
+- [x] ✓ **Account deletion model fields missing** — `deletionScheduledAt` / `deletionReason` added to User and Organization schemas. Fixed 2026-11-11.
+- [ ] **Account deletion: no purge worker** — DELETE endpoint schedules deletion but no background job actually purges data after 30 days. Privacy compliance gap.
+- [ ] **Account deletion: no cascade** — Organization deletion must cascade to CloudAccounts, Resources, CostRecords, Alerts, etc.
+- [ ] **`approvedBy` set on rejections** — PATCH `/api/action-requests/[id]` sets `approvedBy: session.userId` even when `newStatus === "rejected"`. Semantically wrong, audit log misleading.
+- [ ] **CSP never enforced** — `CSP_ENFORCE` env var is `false` everywhere. XSS protection is report-only only. Must set `CSP_ENFORCE=true` in production docker-compose.
+- [ ] **`next.config.mjs` CSP has `unsafe-eval` permanently** — Even if CSP were enforced, `script-src 'unsafe-inline' 'unsafe-eval'` nullifies all protection.
 
 ---
 
-## 🟡 NEXT — Integrations & Exports (PHASE 3)
+## 🟠 HIGH — Broken Production Behavior
 
-### Chunk F — Security/Drift Excel Export
-> ~2-3 ghante | Data extraction
-
-- [x] Security issues ke liye Excel export API route.
-- [x] Drift issues ke liye Excel export API route.
-- [x] Dono tables par "Export" button lagao jo Excel file download kare.
-- [ ] Audit log export — CSV download button on audit log page
-
-### Chunk G — Webhook System
-> ~4-5 ghante
-
-- [x] `Webhook` Mongoose model — url, events[], secret, active.
-- [x] UI for managing webhooks (Settings > Webhooks).
-- [x] Background job jo audit events listen kare aur webhooks par POST request bheje.
-- [x] Ping/Test webhook functionality (Test button in UI).
-- [ ] Retry with exponential backoff (3 attempts)
-- [ ] Triggers: anomaly detected, drift finding, security critical, sync complete
-- [ ] Webhooks UI page — list, add endpoint, test, delete
-
-### Chunk H — Slack notifications
-> ~2 ghante
-
-- [x] `SlackIntegration` Mongoose model — workspace, token, channelId.
-- [x] Slack Webhook setup instructions in UI.
-- [x] `src/lib/slack.ts` — chat.postMessage wrapper (or webhook push).
-- [x] Send alert to Slack when `severity === "critical"` security issue is found.
-
-### Chunk I — Health Check & Status Page
-> ~1 ghanta
-
-- [x] `/api/health` route — DB latency, Redis (if any), CPU load.
-- [x] UI page (`/status` ya `/health`) public-facing dashboard.
-- [x] Incident banner support (schema + UI).
+- [ ] **Rate limiter not safe across replicas** — in-memory Map; multiple containers = independent buckets. Login/2FA brute-force bypass possible. Replace with Redis-backed limiter.
+- [ ] **Cron runs on every web replica** — trial reminders send twice, cloud syncs double, VM schedules execute twice on scale-out. Add distributed locking or move to external scheduler.
+- [ ] **Health endpoint leaks operational details publicly** — returns memory, DB latency, incident titles, env var check results with no auth. Split into public liveness + authenticated readiness.
+- [ ] **`canExecute()` allows regular `member` role on high-risk actions** — vm_resize, bucket_block_public, sg_revoke_rule should require owner/admin only.
+- [ ] **Role changes don't invalidate JWT** — user demoted to viewer retains old role in JWT until expiry (~30 days). Must bump `sessionVersion` on role change.
+- [ ] **Invitation acceptance doesn't re-check member cap** — Free plan (1 member limit) can accept unlimited invitations without enforcement at acceptance time.
 
 ---
 
-## 🟠 THEN — Stripe Payments (DEFER)
+## 🟡 MEDIUM — Incomplete Features
 
-> Baad mein — pehle product 100% polish ho jaye
-
-- [ ] `npm install stripe @stripe/stripe-js`
-- [ ] `src/lib/stripe.ts` — Stripe SDK wrapper
-- [ ] Stripe mein 3 products (Starter/Pro/Enterprise)
-- [ ] `/api/billing/checkout` — Checkout session
-- [ ] `/api/billing/portal` — Customer Portal
-- [ ] `/api/billing/webhook` — subscription events
-- [ ] Organization model — `stripeCustomerId`, `planStatus`
-- [ ] Plan enforcement middleware
-- [ ] `/pricing` — standalone pricing page
-- [ ] Settings → Billing — plan info, invoices, upgrade button
+- [ ] **GCP billing shows $0 without warning** — when BigQuery export is not configured, provider returns `[]`. Dashboard shows $0 silently instead of "unavailable".
+- [ ] **No minimum observation window for idle recommendations** — a VM created 10 minutes ago can be flagged "idle". Add minimum age threshold.
+- [ ] **GDPR export incomplete** — audit log capped at 500 records; missing action requests, AI history, VM schedules, alert rules, delivery history created by user.
+- [ ] **Optimization: stop + resize recommendations can overlap for same VM** — deduplicate mutually exclusive recommendations.
+- [ ] **`ignoreDuringBuilds: true` in next.config.mjs** — `next build` silently skips ESLint. Remove or keep lint as explicit blocking step.
+- [ ] **Dependency vulnerabilities non-blocking in CI** — `continue-on-error: true` on audit job. Make critical/high severity failures blocking.
+- [ ] **Instrumentation has no error boundary** — if `registerCronJobs()` throws, server startup fails entirely. Wrap in try/catch.
+- [ ] **Other export routes need org-scoping audit** — `/api/billing/export`, `/api/audit-logs/export`, `/api/billing/forecast` should be verified against tenantIsolation tests.
 
 ---
 
-## 🟠 ENTERPRISE — Phase 4
+## 🔵 PHASE 2 — Features With Partial Implementation (Need Completion)
 
-### SSO & API Keys
-- [ ] SAML 2.0 (samlify) + `/api/auth/saml/*` routes
-- [ ] Okta / Azure AD setup wizard
-- [ ] `/api/api-keys` CRUD — create, list, revoke
-- [ ] API key Bearer token auth middleware
+### Reports (API/CLI done, Web UI incomplete)
+- [~] PDF executive report — library wired, needs web button on existing report page
+- [~] Scheduled report delivery — worker coded, no full web scheduling screen
+- [~] Report share links — API done, returns JSON (not a branded public webpage)
+- [ ] Audit log CSV export — button missing on audit log page
+
+### Organization & Team Management
+- [~] Org cascade deletion — API exists, cascade completeness unverified, no purge worker
+- [~] Ownership transfer — API exists, no web UI
+- [~] Session list / revoke — API exists, no web UI
+- [ ] Multi-org switching UI — users belong to exactly one org; no switching UI
+- [ ] Organization deletion cancellation during grace period
+
+### Approval Workflow (Engine solid, some gaps)
+- [~] vm_resize provider execution — wired for AWS only
+- [~] bucket_block_public — wired for AWS only
+- [~] sg_revoke_rule — wired for AWS only
+- [ ] Azure + GCP remediation actions
+- [ ] Recommendation → approval request creation from every recommendation card
+
+### Kubernetes
+- [ ] Browser-based pod terminal (xterm.js / WebSocket)
+- [ ] Full deployment management UI (rollout controls in main web page)
+- [ ] Historical CPU/memory charts
+- [ ] Rollout history web UI
+- [ ] Bulk pod operations
+- [ ] Resource quotas, limit ranges, network policy visibility
+
+---
+
+## 🟠 PHASE 3 — Not Started (Future)
+
+### Enterprise Identity
+- [ ] SAML SSO (samlify or passport-saml)
+- [ ] SCIM provisioning
+- [ ] Enterprise IdP setup wizard (Okta, Azure AD)
+- [ ] API keys and Bearer token auth
+- [ ] WebAuthn / security keys
 
 ### Advanced RBAC
 - [ ] Custom roles with fine-grained permissions
 - [ ] IP allowlist — restrict to specific CIDR ranges
-- [ ] Session management — list active sessions, force logout
+- [ ] BillingViewer / SecurityViewer dedicated roles
 
-### Compliance
-- [ ] CIS / SOC 2 / ISO 27001 control mapping
-- [ ] Compliance report page (pass/fail per framework with evidence)
-- [ ] Data retention policy + GDPR right-to-erasure
-
-### Self-Host
-- [ ] Dockerfile + docker-compose.yml
-- [ ] Complete `.env.example` documentation
-- [ ] Public `/status` page
-
----
-
-## 🟢 FUTURE — Phase 5
-
-- [ ] Budget forecasting (ML-based 30/90 day prediction)
+### Cost Intelligence
 - [ ] Cost allocation by tags/teams (showback/chargeback)
-- [ ] Reserved instance coverage analysis
-- [ ] GitHub App — PR cost/drift impact comments
-- [ ] Mobile responsive dashboard
-- [ ] Dark/light mode toggle
-- [ ] Cmd+K global search shortcut
-- [ ] Dashboard widget customization (drag-and-drop)
+- [ ] Reserved Instance / Savings Plan coverage analysis
+- [ ] ML-based 30/90-day cost forecasting (currently linear run-rate only)
+- [ ] Budget cooldowns, snooze, maintenance windows
+- [ ] Multi-currency normalization
+
+### Compliance & Security
+- [ ] CIS Benchmark mapping
+- [ ] SOC 2 control mapping
+- [ ] ISO 27001 control mapping
+- [ ] Compliance evidence collection
+- [ ] IAM / MFA / root access key scanning
+- [ ] Disk and database encryption posture
+- [ ] Policy engine and policy exceptions
+
+### Integrations
+- [ ] Microsoft Teams
+- [ ] Jira
+- [ ] Linear
+- [ ] Per-channel notification preferences
+- [ ] Notification acknowledgement / cooldown / maintenance windows
+
+### Inventory Gaps
+- [ ] Managed databases as first-class resource type
+- [ ] Disks / volumes inventory
+- [ ] Load balancers inventory
+- [ ] Public IPs as separate resource type
+- [ ] Owner/team/environment filter
+- [ ] Full tag-management workflow
+
+### Commercial
+- [ ] Annual billing
+- [ ] Seat-based pricing
+- [ ] Tax / VAT handling
+- [ ] Self-serve Enterprise (currently sales-led)
 
 ---
 
-## 🔑 ENV VARS NEEDED (before production)
+## 📋 Required Before Any Production Launch
 
-```env
-# Database
-MONGODB_URI=
-
-# Auth
-NEXTAUTH_SECRET=
-NEXTAUTH_URL=
-
-# AI Copilot
-GROQ_API_KEY=
-
-# Email (Chunk B — required for forgot password + invitations)
-SMTP_HOST=
-SMTP_PORT=587
-SMTP_USER=
-SMTP_PASS=
-SMTP_FROM=                         # "Panoptes <noreply@panoptes.software>"
-
-# Stripe (defer — implement baad mein)
-STRIPE_SECRET_KEY=
-STRIPE_WEBHOOK_SECRET=
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
-
-# Sync intervals
-SYNC_INTERVAL_MINUTES=30
-SECURITY_SCAN_INTERVAL_MINUTES=60
-
-# Encryption
-CREDENTIAL_ENCRYPTION_KEY=         # 64-char hex (already in .env.local)
-```
+| Checklist Item | Status |
+|---|---|
+| `npm run typecheck` passes | ✅ Passes |
+| `npm run lint` passes | ✅ Passes |
+| `npm test` passes (953 tests, 53 files) | ✅ Passes |
+| `npm run build` completes without error | ⚠️ Needs verification |
+| `npm audit --audit-level=high` has 0 high/critical | ❌ 1 critical, 13 high |
+| IaC drift export org-scoping fix applied | ✅ Fixed 2026-11-11 |
+| Account deletion model fields added | ✅ Fixed 2026-11-11 |
+| Account deletion purge worker implemented | ❌ Not done |
+| CSP_ENFORCE=true set in production | ❌ Not done |
+| One full Stripe test-mode checkout completed | ❌ Not verified |
+| Real AWS/Azure/GCP acceptance test | ❌ Not verified |
+| Real Kubernetes cluster connection test | ❌ Not verified |
+| Real SMTP email delivery test | ❌ Not verified |
+| Backup and restore drill | ❌ Not done |
 
 ---
 
-## 📊 Current Actual Status
+## 📊 Honest Status Summary (2026-11-11)
 
-| Area | Status | Next Action |
-|---|---|---|
-| Cloud Inventory (VM/Storage) | ✅ 100% | — |
-| Billing & Cost | ✅ 100% | — |
-| Security Scanning | ✅ 100% | — |
-| IaC Drift Detection | ✅ 100% | — |
-| Kubernetes | ✅ 100% | — |
-| AI Copilot | ✅ 100% | — |
-| Alerts & Anomalies | ✅ 100% | — |
-| Audit Log | ✅ 100% | — |
-| Team & RBAC | ✅ 100% | — |
-| VM Schedules | ✅ 100% | — |
-| Performance (cache + indexes) | ✅ 100% | — |
-| **Forgot Password** | ✅ 100% | — |
-| **HTML Email templates** | ✅ 100% | — |
-| **Custom 404/500 pages** | ✅ 100% | — |
-| **Favicon + robots.txt + sitemap** | ✅ 100% | — |
-| **Settings plan info** | ✅ 100% | — |
-| **Onboarding empty state** | ✅ 100% | — |
-| Security/Drift Excel export | ✅ 100% | — |
-| Webhooks | ✅ 100% | — |
-| Slack notifications | ✅ 100% | — |
-| Health check / status | ✅ 100% | — |
-| Stripe payments | ❌ Missing | Deferred |
-| SSO/SAML | ❌ Missing | Enterprise |
+| Area | Actual Status |
+|---|---|
+| Cloud Inventory (VM/Storage) | ✅ Working, partial coverage |
+| Cost Analysis | ✅ Working (GCP may show $0 silently) |
+| Security Scanning | ✅ Working, narrow rule set by design |
+| IaC Drift Detection | ✅ Working (tenant fix applied) |
+| Kubernetes (read) | ✅ Working |
+| Kubernetes (write / rollout) | ⚠️ API done, web UI incomplete |
+| AI Copilot | ✅ Working (requires GROQ_API_KEY) |
+| Alerts & Anomalies | ✅ Working |
+| Audit Log | ✅ Working |
+| Approval Workflow | ⚠️ Working for VM ops; has race + role bugs |
+| Team & RBAC | ⚠️ Working, but role change doesn't invalidate JWT |
+| VM Schedules | ✅ Working (unsafe with multi-replica cron) |
+| Webhooks / Slack | ✅ Working |
+| Email Notifications | ✅ Working (requires SMTP config) |
+| Executive Reports | ⚠️ Spreadsheet done; PDF/scheduled web UI missing |
+| Stripe Billing | ⚠️ Code done; needs test-mode verification |
+| Account Deletion | 🔴 Fields now in schema; purge worker missing |
+| Rate Limiting | 🔴 Single-process only; unsafe with replicas |
+| Cron Jobs | 🔴 Duplicate execution with multiple replicas |
+| CSP / Security Headers | 🔴 Report-only; never enforced |
+| SAML SSO | ❌ Not built |
+| SCIM | ❌ Not built |
+| API Keys | ❌ Not built |
+| Compliance Mapping | ❌ Not built |
+| ML Cost Forecasting | ❌ Linear only |
+| Pod Terminal | ❌ Not built |
+| Multi-org Switching | ❌ Not built |
 
 ---
 
-*Last updated: 2026-09-11*
+*This roadmap reflects actual code behavior as verified by deep source audit on 2026-11-11.
+It supersedes all previous "100%" completion claims in older roadmap versions.*

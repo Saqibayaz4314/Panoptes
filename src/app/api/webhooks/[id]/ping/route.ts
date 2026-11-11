@@ -6,6 +6,7 @@ import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/s
 import Webhook from "@/models/Webhook";
 import NotificationDelivery from "@/models/NotificationDelivery";
 import { attemptDelivery, enqueueDelivery, hostLabel } from "@/lib/notify/deliveryService";
+import { crossOriginGuard } from "@/lib/http";
 
 /**
  * Sends a signed test event. It goes through the delivery ledger (so it shows
@@ -13,6 +14,8 @@ import { attemptDelivery, enqueueDelivery, hostLabel } from "@/lib/notify/delive
  * immediate verdict, not a background retry schedule.
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

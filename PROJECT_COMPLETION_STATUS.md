@@ -1,159 +1,158 @@
-# Panoptes - Project Completion Status
+# Panoptes — Project Completion Status
 
-**Written:** 2026-10-23
-**Scope update:** 2026-10-26, `master` at `f6fe87b` plus the existing uncommitted API/CLI work in `D:/client/Panoptes`. See [the current feature/access matrix](docs/FEATURE_MATRIX.md) and [claim review](docs/CLAIMS_REVIEW_2026-10-26.md). These records describe this checkout, not a verified production release.
-**GCP billing update (27 October 2026):** Project-scoped Standard/Detailed BigQuery export ingestion is implemented, including credits and exported USD conversion. Real-account acceptance remains pending. See [GCP billing setup and validation](docs/GCP_BILLING_SETUP.md).
-**Question this answers:** Is the project 100% complete? If not, which features are still needed to finish it?
+**Last updated:** 2026-11-11 (Deep audit by senior developer — supersedes 2026-10-23 / 2026-10-26 versions)
 
-## Short answer
-
-**No, the project is not 100% complete.**
-
-The core product has substantial implementation across cloud visibility, costs, selected security and billing. New PDF/report-delivery, rollout, organization and session features now have API/CLI implementations. Several lack complete browser controls, and critical approval/coverage/lifecycle gaps plus real-integration acceptance remain. It is not feature-complete or production-certified.
-
-This file is the single place that says what is done and what is left. It is more current than
-`ROADMAP.md` (whose "100%" table is optimistic) and than the 2026-09-28 audit in
-`MISSING_AND_INCOMPLETE_FEATURES.md` (billing, plan enforcement and alert reliability have been
-finished since then).
+> **Short answer: No, the project is not production-ready.**
+> The core platform has substantial implementation, but several confirmed bugs (including a cross-tenant data disclosure), missing purge workers, CSP never enforced, and multi-replica operational gaps must be fixed before serving real customers.
 
 ---
 
-## Part 1 - What is done
+## What Is Verifiably Working
 
 | Area | State |
-| --- | --- |
-| Authentication: sign-up, login, password reset, lockout, rate limiting, optional Google OAuth, TOTP 2FA | Done |
-| Organizations and roles (owner, admin, member, viewer), invitations, tenant isolation | Done (see Part 2, feature 8 for what is missing) |
-| Cloud inventory for AWS, Azure, GCP (VMs and storage), filters, CSV export, freshness labels | Done |
-| Cost analysis: provider/service spend, 6-month trend, forecast (linear run-rate), anomaly detection | Done |
-| Savings recommendations: idle VMs, right-size, tag compliance (estimates), snooze, accept-risk | Done |
-| Security scan: public buckets, SSH/RDP/MySQL/SQL Server open to the internet; acknowledge, resolve, export | Done, narrow by design |
-| Terraform drift: state upload, unmanaged / missing / attribute mismatch | Done |
-| Kubernetes: connect cluster, nodes, pods, namespaces, deployments, events, metrics, pod logs, pod restart, pod delete, **scale deployment (0-20)** | Done, rollout/rollback missing (feature 7) |
-| AI Copilot (Groq, org-scoped context, rate limited) | Done |
-| Alerts: budget alerts, Slack, signed webhooks, retries with backoff, dead-letter, delivery history | Done |
-| Approvals: request, risk level, approve/reject, audit log, 2FA, VM start/stop/restart execution, vm_resize / bucket_block_public / sg_revoke_rule with dry-run preview + evidence + rollback guidance | Done |
-| Executive report | Spreadsheet UI; PDF, scheduled delivery and share links implemented in API/CLI. Shared links currently return JSON, not a branded webpage. Real delivery and complete browser controls remain to validate |
-| Audit log with search, filter, CSV export, plan-based retention | Done |
-| Billing: Stripe checkout and portal, 14-day Pro trial, webhooks, invoices, Free/Pro/Enterprise | Done in code, needs Stripe test-mode run (Part 4) |
-| Plan enforcement: every paid route returns 402, limits for accounts/members/resources/retention | Done, covered by a test that fails if a route loses its check |
-| Notification reliability (retries, SSRF protection, secret rotation, auto-disable) | Done |
-| Full UI refactor to the "Operations Atlas" design: light/dark/system, landing, auth, dashboard, docs, mobile | Done (typecheck, lint, 334 tests and production build pass) |
-| Production basics: Docker files, health endpoint, status page, structured logging, key-rotation script | Done |
+|------|-------|
+| Auth: register, login, password reset, lockout, rate limiting, Google OAuth | ✅ Done |
+| TOTP 2FA: enrollment, verification, replay protection | ✅ Done |
+| Organizations + roles (owner/admin/member/viewer), invitations, tenant isolation | ✅ Done |
+| Cloud inventory (AWS/Azure/GCP VMs + storage), filters, search, export, freshness | ✅ Done |
+| Cost analysis: provider/service spend, 6-month trend, run-rate forecast, anomaly detection | ✅ Done (GCP requires BigQuery config — see below) |
+| Security scan: public buckets, SSH/RDP/MySQL/SQL Server world-open ports | ✅ Done (narrow by design) |
+| IaC drift: state upload, diff engine, unmanaged/missing/attribute-mismatch | ✅ Done |
+| **IaC drift export: tenant scoping** | ✅ Fixed 2026-11-11 (was cross-tenant before) |
+| Kubernetes: cluster, nodes, pods, deployments, events, logs, restart, delete, scale | ✅ Done |
+| Kubernetes rollout history + rollback | ✅ API/CLI done (no web UI) |
+| AI Copilot (Groq, org-scoped, rate-limited, injection-tested) | ✅ Done (requires `GROQ_API_KEY`) |
+| Alerts: budget rules, email/Slack/webhook, retries, dead-letter, delivery history | ✅ Done |
+| Approval workflow: state machine, independent approval, 2FA gate, atomic execution | ✅ Done (has bugs — see below) |
+| Savings recommendations: idle VM, right-size, tag compliance, snooze, accept-risk | ✅ Done (estimates only, no utilization data) |
+| Executive report spreadsheet | ✅ Done (web button) |
+| PDF report + scheduled delivery + share links | ✅ API/CLI done (no web buttons) |
+| Audit log: search, filter, plan-based retention | ✅ Done |
+| Stripe billing: checkout, portal, webhook, 14-day trial, plan enforcement on every route | ✅ Code done (needs Stripe test-mode verification) |
+| **Account deletion schema fields** | ✅ Fixed 2026-11-11 (fields added to User + Organization models) |
+| Docker, health endpoint, structured logging, key rotation, CI pipeline | ✅ Done |
 
 ---
 
-## Part 2 - Historical feature checklist, superseded by the scope update above
+## Confirmed Broken — Must Fix Before Customer Traffic
 
-Features 4–8 now have source implementations recorded in `PROGRESS.md`. The original checklist below is retained as planning history; its old “missing” labels are not current status. Use `docs/FEATURE_MATRIX.md` for the distinction between web UI, API/CLI and remaining acceptance work.
+### 🔴 Critical
 
-These are the features that were being completed one by one. Features 1-3, 5 and 6 are finished; 4, 7 and 8 are
-what remains of that list. Live sub-task status is tracked in `PROGRESS.md` (the resume-after-interruption file).
+| Bug | Impact | Fixed? |
+|-----|--------|--------|
+| IaC drift export had no org filter — cross-tenant data disclosure | Any user could export all organizations' drift data | ✅ 2026-11-11 |
+| Account deletion model fields missing | DELETE endpoint returned success but data was never actually saved (Mongoose strict drop) | ✅ 2026-11-11 |
+| Account deletion purge worker missing | 30-day grace period succeeds but no job ever deletes the data | ❌ Pending |
+| CSP never enforced | `CSP_ENFORCE=false` by default everywhere — zero XSS protection | ❌ Pending |
+| `unsafe-eval` in production CSP (`next.config.mjs`) | Even if CSP were enforced, `script-src 'unsafe-inline' 'unsafe-eval'` nullifies it | ❌ Pending |
+| `approvedBy` written on rejections | PATCH approval route sets `approvedBy: session.userId` even when rejecting | ❌ Pending |
 
-### Feature 4 - Reports: PDF, scheduled email, share links
-- PDF version of the executive report.
-- Scheduled report email (weekly/monthly) with delivery history. The `scheduled_reports` feature
-  flag exists but has no route yet.
-- Shareable read-only report link with an expiry date.
-- Optional report branding.
+### 🟠 High (Broken Production Behavior)
 
-### Feature 5 - Recommendation snooze and risk acceptance ✅ Done (2026-10-24)
-- Snooze a recommendation until a date (`snoozed` status; the optimization scan re-opens it automatically on expiry).
-- "Accept risk" with a reason (recorded as `acceptedRiskAt` + `riskAcceptanceReason`, moves the recommendation to dismissed).
-- Dismissal reason shown in the UI.
-- Create an approval request straight from a recommendation (idle → `vm_stop`, right-size → `vm_resize`) via
-  `POST /api/optimization/recommendations/[id]/action-request`.
-- Covered by unit tests (`recommendationActions.test.ts`, 18 tests).
-
-### Feature 6 - Approval-based remediation (more action types) ✅ Done (2026-10-24)
-- `vm_resize`, `bucket_block_public`, `sg_revoke_rule` now execute through the approval workflow
-  (provider-backed, with dry-run preview, before/after evidence and rollback guidance).
-- New `POST /api/action-requests/[id]/dry-run` endpoint.
-- Covered by provider + engine + route tests.
-
-### Feature 7 - Kubernetes rollout and rollback ✅ Done (2026-10-25)
-- Deployment rollout status and history.
-- Rollback to a previous revision and "restart deployment", with approval, audit log and write-access check.
-- Not planned for this feature but still missing: browser pod terminal, historical CPU/memory charts, bulk pod operations.
-- Status: provider methods + model/engine wiring + routes + tests complete. See `PROGRESS.md`.
-
-### Feature 8 - Team and organization management
-- Switch between multiple organizations.
-- Delete an organization.
-- Transfer ownership.
-- Active session list and "sign out everywhere".
-- Clear invitation recovery when email is not configured.
-- Later: custom roles, BillingViewer / SecurityViewer, IP allowlist.
+| Bug | Impact |
+|-----|--------|
+| Rate limiter in-memory only | Multiple replicas bypass login/2FA brute-force protection |
+| Cron runs on every web replica | Duplicate trial emails, double syncs, double VM schedule execution |
+| Health endpoint leaks memory/DB info publicly | Reconnaissance data for attackers (unauthenticated) |
+| `canExecute()` allows any `member` on high-risk actions | Regular members can execute vm_resize, bucket exposure fixes, SG rule changes |
+| Role change doesn't invalidate JWT | Demoted user retains old role up to 30 days |
+| Invitation acceptance doesn't re-check member plan cap | Free plan limit bypassed |
 
 ---
 
-## Part 3 - Larger gaps beyond those five
+## Still Incomplete / Needs Web UI
 
-### Enterprise identity (Enterprise plan is marked "In development")
-- SAML SSO, SCIM provisioning, identity-provider setup wizard.
-- API keys and bearer-token API access.
-- Custom RBAC and a per-feature permission editor.
-- WebAuthn / security keys.
+These have API and CLI implementations but no web controls:
 
-### Security and compliance
-- Security checks are intentionally narrow. Missing: IAM/MFA checks, disk and database encryption, logging and monitoring posture, root access keys.
-- No policy engine, policy exceptions, or CIS / SOC 2 / ISO 27001 mapping, and no compliance evidence collection.
-- Terraform or CLI fix generation from a finding.
-- Panoptes must **not** be described as a compliance product or a full CSPM.
+- PDF report web button (executive report page)
+- Scheduled report scheduling screen
+- Kubernetes rollout controls in main web UI
+- Ownership transfer web UI
+- Session list / revoke web UI
+- Audit log CSV export button
 
-### Cost intelligence
-- Allocation by team, project, environment or tag (showback/chargeback).
-- Reserved Instance / Savings Plan coverage and commitment utilization.
-- ML-based 30/90-day forecast (current forecast is linear).
-- Budget cooldowns, snooze and maintenance windows.
-- No CPU or memory utilization is collected, so idle and right-size findings are estimates from status and instance type.
+---
 
-### Inventory
-- First-class managed databases, disks/volumes and load balancers.
-- Owner, team and environment filters; tag editing; a full resource detail drawer.
+## Larger Gaps (Not Started)
+
+### Enterprise Identity
+- SAML SSO, SCIM provisioning, IdP wizard
+- API keys + Bearer token authentication
+- WebAuthn / security keys
+- Custom RBAC, IP allowlist
+
+### Security & Compliance
+- IAM / MFA / root access key scanning
+- Disk and database encryption posture
+- CIS / SOC 2 / ISO 27001 mapping
+- Policy engine + exceptions
+
+### Cost Intelligence
+- Cost allocation by team/tag/environment
+- Reserved Instance / Savings Plan coverage
+- ML-based forecasting (currently linear)
+- Budget cooldowns, maintenance windows
+- Multi-currency normalization
 
 ### Integrations
-- Microsoft Teams, Jira, Linear.
-- Per-channel notification preferences and acknowledgement.
+- Microsoft Teams, Jira, Linear
+- Per-channel notification preferences
 
-### Commercial
-- Annual billing, seat-based pricing, tax/VAT handling.
-- Self-serve Enterprise purchase (sales-led by design).
-
----
-
-## Part 4 - Needs a human to verify (code exists, not proven live)
-
-- One full Stripe checkout in **test mode** (card 4242 4242 4242 4242), plus renewal, cancel and failed-card paths. Customer Portal must be activated once in the Stripe dashboard. See `docs/BILLING.md`.
-- Email delivery with real SMTP (trial reminders, invites, password reset).
-- Real AWS, Azure and GCP connections with real read-only credentials.
-- A real Kubernetes cluster connection.
-- Background jobs in the chosen host. Node cron does not run on hosts that sleep or scale to zero, so use an external scheduler there.
-- Backup and restore drill, CSP header check in production, load and concurrency testing, multi-tenant isolation against a real database.
+### Inventory
+- Managed databases, disks/volumes, load balancers
+- Owner/team/environment filter
 
 ---
 
-## Part 5 - Documentation cleanup
+## What Needs Human Verification Before Launch
 
-- `ROADMAP.md` shows many areas as "100%"; align it with this file.
-- Align `README.md`, `PROJECT_DOCUMENTATION.md`, `docs/FEATURE_MATRIX.md` and `PANOPTES_PRODUCT_OVERVIEW.md` with what the product actually does.
-- Make sure no page claims SOC 2, customer logos, testimonials or customer counts that cannot be verified.
-- Keep seeded accounts and clusters labelled as demo data.
-- Add a release checklist: typecheck, lint, tests, production build, manual smoke test.
+| Item | Notes |
+|------|-------|
+| Stripe test-mode full checkout | Card 4242 4242 4242 4242 + renewal + cancel + failed-card |
+| Stripe Customer Portal activation | Must be enabled once in Stripe dashboard |
+| Email delivery (real SMTP) | Trial reminders, invitations, password reset |
+| Real AWS connection | Note: permission-denied observed in 16 regions in prior test |
+| Real Azure + GCP connections | Demo accounts used previously |
+| Real Kubernetes cluster | Not mock |
+| Background cron in production host | Does not work on sleep/serverless hosts |
+| Backup + restore drill | |
+| CSP enforcement in browser | After setting `CSP_ENFORCE=true` |
+| Multi-tenant isolation against real DB | Two separate orgs |
 
 ---
 
-## Suggested order to finish
+## Definition of "Production Ready"
 
-1. **Verify what exists** (Part 4): Stripe test mode, SMTP, one real cloud account. Cheap, and it removes the biggest launch risk.
-2. **Feature 8** - team and organization management (sessions, ownership transfer, org deletion), because it affects trust and customer support.
-3. **Feature 6** - the remaining remediation actions, because approvals are only useful if more than VM power actions can run.
-4. **Feature 4** - PDF, scheduled and shared reports (what managers and finance ask for first).
-5. **Feature 5** - snooze and accept-risk (small and quick).
-6. **Feature 7** - Kubernetes rollout and rollback.
-7. Enterprise identity (SSO/SCIM/API keys) only when there is an Enterprise customer asking for it.
-8. Compliance mapping only if the target market needs it.
+✅ Zero critical bugs (tenant isolation, data integrity)  
+✅ CSP enforced (`CSP_ENFORCE=true`, `unsafe-eval` removed)  
+✅ Account deletion purge worker implemented  
+✅ `approvedBy` rejection bug fixed  
+✅ One successful Stripe test-mode checkout  
+✅ One real cloud account connected and synced  
+✅ SMTP email delivery tested  
+✅ `npm run typecheck` + `npm run lint` + `npm test` + `npm run build` all pass  
+✅ `npm audit --audit-level=high` = 0 (or documented exceptions with owners)  
+✅ Backup and restore tested  
 
-## Definition of "100% complete"
+---
 
-The project can be called complete when: features 4-8 are built and covered by tests; every item in Part 4 has been run once against real services; the typecheck, lint, test suite and production build pass on the release branch; and the docs in Part 5 no longer claim anything the product does not do.
+## Recommended Fix Order
+
+1. **Apply security fixes** (IaC drift export ✅ done; CSP enforcement, `approvedBy` bug, `unsafe-eval` removal)
+2. **Implement account deletion purge worker** (cascade delete after grace period)
+3. **Replace in-memory rate limiter** with Redis for multi-replica safety
+4. **Move cron to external scheduler** or add distributed locks
+5. **Split health endpoint** (public liveness only; authenticated for metrics)
+6. **Upgrade vulnerable dependencies** (`npm audit` — block high/critical in CI)
+7. **Restrict `canExecute()`** to owner/admin for high-risk action types
+8. **Bump `sessionVersion` on role change** to invalidate old JWTs
+9. **Re-check member cap on invitation acceptance**
+10. **Complete web UI** for PDF reports, scheduled reports, K8s rollout, session management
+11. **Verify** Stripe, SMTP, real cloud accounts, real Kubernetes
+12. **Document** what is and isn't included — no inflated claims
+
+---
+
+*For full feature details: [`docs/FEATURE_MATRIX.md`](docs/FEATURE_MATRIX.md)*
+*For architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)*
+*For original gap findings: [`Project_Gaps.md`](Project_Gaps.md)*
