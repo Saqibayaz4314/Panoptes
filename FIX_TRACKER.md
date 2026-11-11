@@ -132,6 +132,7 @@ These are larger features or external acceptance work, not automatically reprodu
 
 ## Checks
 
+- Final merged-tree pipeline (2026-11-11, after M01 integration): `npm test` → 85 files / 1307 tests passed (incl. teammate's kubeconfigSecurity + driftExport suites); `npm run cli:test` → 12/12; `npm run cli:build` → clean; `npm run typecheck` → passed; `npm run lint` → no warnings/errors; `npm run build` → compiled successfully. Pushed as merge commit b6267a6 to origin/master.
 - F01 targeted suite: 6 tests passed.
 - F02/F03/F04 command: `npx vitest run src/app/api/account/data/__tests__/deletion.route.test.ts src/lib/__tests__/syncCoverage.test.ts src/lib/__tests__/collectionHealth.test.ts src/lib/__tests__/approval.test.ts src/lib/__tests__/approvalRoutes.test.ts` — 77 passed.
 - Final sequential production pipeline (2026-11-11): `npm test` → 83 files / 1283 tests passed; `npm run cli:test` → 12/12; `npm run cli:build` → clean; `npm run typecheck` → passed; `npm run lint` → no warnings/errors; `npm run build` → compiled, 45/45 static pages, no dynamic-usage warnings, exit 0.
