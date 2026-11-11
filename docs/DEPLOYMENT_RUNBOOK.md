@@ -24,14 +24,14 @@ Copy `.env.example` to `.env.local` and fill every required value before deployi
 | `NEXTAUTH_SECRET` | ✅ | 32+ byte random secret (`openssl rand -hex 32`) |
 | `NEXTAUTH_URL` | ✅ | Full public URL, e.g. `https://app.panoptes.io` |
 | `NEXT_PUBLIC_APP_URL` | ✅ | Canonical public origin used in outbound links (emails, Stripe redirects, metadata). Never `localhost` |
-| `ENCRYPTION_KEY` | ✅ | 32-byte hex AES-256 key for credential vault |
-| `OPENROUTER_API_KEY` | AI features | OpenRouter key for AI Copilot |
+| `CREDENTIAL_ENCRYPTION_KEY` | ✅ | 32-byte hex AES-256 key for credential vault |
+| `GROQ_API_KEY` | AI features | Groq key for AI Copilot |
 | `STRIPE_WEBHOOK_SECRET` | Billing | Stripe endpoint signing secret |
 | `STRIPE_PRICE_STARTER` | Billing | Stripe price ID for Starter plan |
 | `STRIPE_PRICE_GROWTH` | Billing | Stripe price ID for Growth plan |
 | `STRIPE_PRICE_ENTERPRISE` | Billing | Stripe price ID for Enterprise plan |
-| `APP_VERSION` | Monitoring | Semantic version string shown in `/api/health` |
-| `CSP_ENFORCE` | Security | Set `true` to enforce CSP (default: report-only) |
+| `APP_VERSION` | Monitoring | Semantic version string (no longer exposed by the public `/api/health` response) |
+| `CSP_ENFORCE` | Security | CSP is enforced by default; explicit `false` switches to report-only diagnostics |
 | `LOG_LEVEL` | Observability | `debug` enables verbose logging (default: info) |
 
 ---
@@ -194,7 +194,7 @@ curl -s -H "Cookie: ..." https://your-domain.com/api/subscription | jq .plan
 - [ ] `NEXTAUTH_URL` matches actual deployment URL
 - [ ] MongoDB Atlas IP allowlist includes deployment IP range
 - [ ] Stripe webhook endpoint registered and secret copied
-- [ ] CSP_ENFORCE left `false` until zero violations confirmed in browser
+- [ ] CSP enforced (default); `CSP_ENFORCE=false` used only for temporary report-only diagnostics
 - [ ] Health endpoint returns 200
 - [ ] Test account login works end-to-end
-- [ ] AI Copilot returns response (if OPENROUTER_API_KEY set)
+- [ ] AI Copilot returns response (if GROQ_API_KEY set)

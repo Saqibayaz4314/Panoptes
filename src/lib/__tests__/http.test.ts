@@ -13,6 +13,8 @@ import {
   HttpError,
   JSON_BODY_LIMIT,
   assertSameOrigin,
+  clientIp,
+  clientIpFromHeaders,
   readJsonBody,
 } from "@/lib/http";
 
@@ -86,6 +88,30 @@ describe("readJsonBody", () => {
     await expect(readJsonBody(req, JSON_BODY_LIMIT)).resolves.toMatchObject({
       pad: "x".repeat(padLen),
     });
+  });
+});
+
+describe("explicit proxy IP trust", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("ignores caller-supplied IP headers by default", () => {
+    vi.stubEnv("TRUST_PROXY_HEADERS", "");
+    for (const ip of ["192.0.2.1", "198.51.100.1", "2001:db8::1"]) {
+      expect(clientIp(makeRequest({ headers: { "x-forwarded-for": ip, "x-real-ip": ip } }))).toBe("unknown");
+    }
+  });
+  it("accepts sanitized single IPs only after explicit opt-in", () => {
+    vi.stubEnv("TRUST_PROXY_HEADERS", "true");
+    expect(clientIpFromHeaders(new Headers({ "x-forwarded-for": "192.0.2.1" }))).toBe("192.0.2.1");
+    expect(clientIpFromHeaders(new Headers({ "x-real-ip": "192.0.2.2" }))).toBe("192.0.2.2");
+    expect(clientIpFromHeaders(new Headers({ "x-forwarded-for": "2001:0DB8:0000:0000:0000:0000:0000:0001" }))).toBe("2001:db8::1");
+  });
+  it.each(["spoofed-value", "192.0.2.1, 192.0.2.2", "127.0.0.1:1234", "fe80::1%eth0", ""]) ("rejects invalid or chained address %s", (ip) => {
+    vi.stubEnv("TRUST_PROXY_HEADERS", "true");
+    expect(clientIpFromHeaders(new Headers({ "x-forwarded-for": ip, "x-real-ip": "192.0.2.3" }))).toBe("unknown");
+  });
+  it("does not enable trust for truthy strings other than true", () => {
+    vi.stubEnv("TRUST_PROXY_HEADERS", "1");
+    expect(clientIpFromHeaders(new Headers({ "x-real-ip": "192.0.2.1" }))).toBe("unknown");
   });
 });
 

@@ -7,6 +7,8 @@ import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import AuditLog from "@/models/AuditLog";
 import { logAudit } from "@/lib/audit";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const session = await requireSession();

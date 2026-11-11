@@ -11,6 +11,7 @@
 
 # next.js
 /.next/
+/.next-dev/
 /out/
 
 MISSING_AND_INCOMPLETE_FEATURES.md
@@ -39,6 +40,9 @@ yarn-error.log*
 # agent / IDE workspace artifacts
 .aicoding-chat-workspace
 .qoder/
+
+# local browser/debug scratch artifacts (profiles, screenshots, probes)
+/scratch/
 
 # typescript
 *.tsbuildinfo

@@ -2,15 +2,12 @@
  * Customer data export + deletion — Phase 12 (Production Readiness / GDPR).
  *
  * GET  /api/account/data — export all personal data for the requesting user.
- * DELETE /api/account/data — initiate soft-delete with 30-day grace period.
+ * DELETE /api/account/data — reserved for a durable personal deletion workflow.
  *
- * Design:
- *  - Users can only request their own data (session-scoped).
- *  - Admins can trigger deletion of the whole organization via body scope="organization".
- *  - Deletion is SOFT (sets deletionScheduledAt) — a background job purges after 30 days.
- *  - Both operations are audit-logged.
- *  - Export response is structured JSON for GDPR portability.
- *  - Rate-limited: 1 export/hour, 1 deletion/org/day.
+ * There is no purge worker or cancellation flow yet. Return an explicit 501
+ * rather than claim that undeclared schema fields scheduled a deletion.
+ * Organization deletion has a separate owner-only, confirmed cascade endpoint.
+ * Exports are session-scoped, audit-logged and limited to one per user/hour.
  *
  * No personal data from other organizations is ever returned.
  */
@@ -23,7 +20,7 @@ import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
 import { rateLimit } from "@/lib/rateLimit";
-import { readJsonBody } from "@/lib/http";
+import { crossOriginGuard, readJsonBody, toHttpErrorResponse } from "@/lib/http";
 import { logAudit } from "@/lib/audit";
 import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
@@ -133,6 +130,8 @@ const deleteBodySchema = z.object({
 });
 
 export async function DELETE(req: NextRequest) {
+  const blocked = crossOriginGuard(req);
+  if (blocked) return blocked;
   try {
     const session = await requireSession();
 
@@ -143,23 +142,11 @@ export async function DELETE(req: NextRequest) {
     );
     if (twoFaBlock) return twoFaBlock;
 
-    const rl = rateLimit(
-      `gdpr-delete:${String(session.organizationId)}`,
-      1,
-      86_400_000
-    );
-    if (rl.limited) {
-      return NextResponse.json(
-        { error: "One deletion request is allowed per day." },
-        { status: 429 }
-      );
-    }
-
     let body: unknown;
     try {
       body = await readJsonBody(req, 4096);
     } catch (err) {
-      return NextResponse.json({ error: String(err) }, { status: 400 });
+      return toHttpErrorResponse(err);
     }
 
     const parsed = deleteBodySchema.safeParse(body);
@@ -173,69 +160,23 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const { reason, scope } = parsed.data;
-
-    if (scope === "organization" && session.role !== "admin") {
+    const { scope } = parsed.data;
+    if (scope === "organization" && session.role !== "owner") {
       return NextResponse.json(
-        { error: "Organization deletion requires admin role" },
+        { error: "Organization deletion requires owner role" },
         { status: 403 }
       );
     }
 
-    await connectDB();
-
-    const gracePeriodDays = 30;
-    const deletionScheduledFor = new Date(
-      Date.now() + gracePeriodDays * 86_400_000
-    );
-
-    if (scope === "user") {
-      await User.findByIdAndUpdate(session.userId, {
-        $set: {
-          deletionScheduledAt: deletionScheduledFor,
-          deletionReason: reason,
-        },
-      });
-
-      void logAudit(
-        String(session.userId),
-        "gdpr_user_deletion_scheduled",
-        { scope: "user", deletionScheduledFor: deletionScheduledFor.toISOString(), reason }
-      ).catch(() => {});
-
-      return NextResponse.json({
-        success: true,
-        scope: "user",
-        message: `Your account has been scheduled for deletion in ${gracePeriodDays} days. Contact support before ${deletionScheduledFor.toDateString()} to cancel.`,
-        deletionScheduledFor: deletionScheduledFor.toISOString(),
-      });
-    }
-
-    // Organization scope
-    await Organization.findByIdAndUpdate(session.organizationId, {
-      $set: {
-        deletionScheduledAt: deletionScheduledFor,
-        deletionReason: reason,
-      },
-    });
-
-    void logAudit(
-      String(session.userId),
-      "gdpr_organization_deletion_scheduled",
-      {
-        scope: "organization",
-        organizationId: String(session.organizationId),
-        deletionScheduledFor: deletionScheduledFor.toISOString(),
-        reason,
-      }
-    ).catch(() => {});
-
+    // Do not write a fictitious schedule or emit a successful-deletion audit.
+    // The owner-only /api/organizations flow separately requires confirmation.
     return NextResponse.json({
-      success: true,
-      scope: "organization",
-      message: `Organization has been scheduled for deletion in ${gracePeriodDays} days. All data will be permanently removed. Contact support to cancel.`,
-      deletionScheduledFor: deletionScheduledFor.toISOString(),
-    });
+      error: scope === "organization"
+        ? "Scheduled organization deletion is not available. Use the confirmed owner-only organization deletion workflow instead. No deletion has been scheduled."
+        : "Automatic personal-account deletion is not available yet. Contact support to request deletion. No deletion has been scheduled.",
+      code: "deletion_not_available",
+      scope,
+    }, { status: 501, headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return toAuthErrorResponse(err);
   }

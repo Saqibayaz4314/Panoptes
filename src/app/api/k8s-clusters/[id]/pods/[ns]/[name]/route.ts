@@ -21,7 +21,7 @@ import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { requireTwoFactorForDestructive } from "@/lib/twoFactor";
 import { requireFeature } from "@/lib/billing/gate";
 import { rateLimit } from "@/lib/rateLimit";
-import { readJsonBody } from "@/lib/http";
+import { crossOriginGuard, readJsonBody } from "@/lib/http";
 import { getK8sProvider } from "@/lib/k8s/provider";
 import AuditLog from "@/models/AuditLog";
 import K8sCluster from "@/models/K8sCluster";
@@ -39,6 +39,9 @@ const deleteBodySchema = z.object({
 });
 
 export async function DELETE(req: NextRequest, context: RouteContext) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     const gated = await requireFeature(session, "kubernetes");

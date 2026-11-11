@@ -7,9 +7,8 @@
  *     request header (server components can read it) and inside the CSP
  *     response header. Next.js 14 picks the nonce up automatically and
  *     applies it to framework-injected <script> tags.
- *  2. Ship a strict Content-Security-Policy in REPORT-ONLY mode while we
- *     verify zero violations in the browser. Flip to enforcing by setting
- *     CSP_ENFORCE=true (see .env.example).
+ *  2. Enforce a strict Content-Security-Policy by default. An explicit
+ *     CSP_ENFORCE=false permits report-only diagnostics (not production hardening).
  *  3. Attach the remaining hardening headers (nosniff, referrer policy,
  *     frame denial, permissions policy) and HSTS — but only when the app
  *     is actually served over https (NEXTAUTH_URL starts with https://).
@@ -25,7 +24,8 @@ export function middleware(req: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
 
   const isDev = process.env.NODE_ENV === "development";
-  const enforce = process.env.CSP_ENFORCE === "true";
+  const enforce = process.env.CSP_ENFORCE !== "false";
+  const isHttps = (process.env.NEXTAUTH_URL ?? "").startsWith("https://");
   const cspHeaderName = enforce
     ? "Content-Security-Policy"
     : "Content-Security-Policy-Report-Only";
@@ -47,7 +47,7 @@ export function middleware(req: NextRequest): NextResponse {
     "form-action 'self'",
     "frame-ancestors 'none'",
     // Dev intentionally serves plain http — upgrading there breaks HMR.
-    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+    ...(!isDev && isHttps ? ["upgrade-insecure-requests"] : []),
   ];
   const cspValue = directives.join("; ");
 
@@ -56,7 +56,10 @@ export function middleware(req: NextRequest): NextResponse {
   // injected scripts.
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
-  requestHeaders.set(cspHeaderName, cspValue);
+  // Next extracts script nonces from this request header even when the
+  // response is report-only. Never forward a client-supplied policy.
+  requestHeaders.set("Content-Security-Policy", cspValue);
+  requestHeaders.delete("Content-Security-Policy-Report-Only");
 
   const res = NextResponse.next({
     request: { headers: requestHeaders },
@@ -68,12 +71,11 @@ export function middleware(req: NextRequest): NextResponse {
   res.headers.set("X-Frame-Options", "DENY");
   res.headers.set(
     "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=()"
+    "camera=(), microphone=(), geolocation=(), payment=()"
   );
 
   // HSTS only makes sense (and is only safe) behind real TLS.
-  const baseUrl = process.env.NEXTAUTH_URL ?? "";
-  if (baseUrl.startsWith("https://")) {
+  if (isHttps) {
     res.headers.set(
       "Strict-Transport-Security",
       "max-age=63072000; includeSubDomains"

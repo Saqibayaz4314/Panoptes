@@ -2,6 +2,7 @@ import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
+import { crossOriginGuard } from "@/lib/http";
 import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import SlackIntegration from "@/models/SlackIntegration";
 import NotificationDelivery from "@/models/NotificationDelivery";
@@ -10,6 +11,9 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);
@@ -49,6 +53,9 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);

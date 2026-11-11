@@ -35,7 +35,7 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 ### Released
 - `panoptes-cli@0.1.0` published to the npm registry (2026-10-25): `npm install -g panoptes-cli`. Verified against live production — `pnpt status` returns healthy (exit 0).
 - `panoptes-cli@0.1.1` (2026-10-25): new-user onboarding (register guidance, login signup hint, register link on failed login), already-signed-in detection for login, clean no-session logout, README quick-start now uses the production URL (no more `localhost` examples). CLI tests 12/12.
-- `panoptes-cli@0.1.2` (2026-10-25): removed the private GitHub repository/bugs links from npm package metadata so the npm page no longer reveals the repo name or owner.
+- Local-only `panoptes-cli@0.1.2`: removed the private GitHub repository/bugs links from npm package metadata so the npm page no longer reveals the repo name or owner. Not verified as published — npm registry latest is `0.1.1` (checked 2026-11-11); publish 0.1.2 explicitly if this change should reach users.
 
 ## [Unreleased] — UI redesign ("Operations Atlas")
 

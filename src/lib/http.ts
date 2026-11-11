@@ -5,6 +5,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { isIP } from "node:net";
 
 // ---------------------------------------------------------------------------
 // Body-size budgets (defense against oversized-payload abuse)
@@ -154,17 +155,22 @@ export function crossOriginGuard(req: Request): NextResponse | null {
 // ---------------------------------------------------------------------------
 
 /**
- * Best-effort client IP for rate-limit keying (falls back to "local").
- * When deployed behind a reverse proxy, the proxy MUST sanitize/rewrite
- * X-Forwarded-For (see README deployment notes: Nginx set_real_ip_from).
+ * Forwarded headers are attacker-controlled unless the deployment explicitly
+ * trusts a sanitizing proxy. That proxy must overwrite (not append) both IP
+ * headers and the app must not be directly reachable around it.
+ * Without that guarantee, share a conservative fallback rate-limit bucket.
  */
+export function clientIpFromHeaders(requestHeaders: Pick<Headers, "get">): string {
+  if (process.env.TRUST_PROXY_HEADERS !== "true") return "unknown";
+  const forwarded = requestHeaders.get("x-forwarded-for");
+  const candidate = (forwarded ?? requestHeaders.get("x-real-ip"))?.trim();
+  // A chain is not a sanitized single-client address; reject rather than pick
+  // an untrusted hop. Normalize IPv6 spelling so casing cannot evade a limit.
+  const family = candidate ? isIP(candidate) : 0;
+  if (!family || !candidate || candidate.includes("%")) return "unknown";
+  return family === 6 ? new URL(`http://[${candidate}]/`).hostname.slice(1, -1) : candidate;
+}
+
 export function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = req.headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  return "local";
+  return clientIpFromHeaders(req.headers);
 }

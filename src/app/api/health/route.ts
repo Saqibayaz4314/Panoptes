@@ -17,11 +17,11 @@
  *   2. Environment sanity (required env vars present)
  *   3. Memory usage (heap < 85% of rss = healthy)
  *   4. Active incidents (from SystemIncident model)
- *   5. App version + uptime
  *
  * No auth required — intentionally public so load balancers and uptime
- * monitors can reach it without credentials. Sensitive internal details
- * (connection strings, stack traces) are NEVER included in the response.
+ * monitors can reach it without credentials. Only availability and public
+ * incident summaries are returned; versions, uptime, environment, numeric
+ * metrics, configuration checks, connection strings and stack traces stay private.
  */
 
 import { NextResponse } from "next/server";
@@ -40,20 +40,10 @@ type SubsystemStatus = "healthy" | "degraded" | "offline";
 
 interface HealthResponse {
   status: "healthy" | "degraded" | "unhealthy";
-  version: string;
-  uptime: number;
   timestamp: string;
-  environment: string;
   subsystems: {
     database: SubsystemStatus;
     memory: SubsystemStatus;
-  };
-  metrics: {
-    dbLatencyMs: number | null;
-    memoryHeapMb: number;
-    memoryRssMb: number;
-    memoryHeapRatio: number;
-    processingTimeMs: number;
   };
   incidents: Array<{
     id: string;
@@ -61,10 +51,6 @@ interface HealthResponse {
     status: string;
     startedAt: string;
   }>;
-  checks: {
-    envVarsPresent: boolean;
-    dbReachable: boolean;
-  };
 }
 
 function requiredEnvVarsMissing(): string[] {
@@ -78,8 +64,6 @@ function requiredEnvVarsMissing(): string[] {
 }
 
 export async function GET(): Promise<NextResponse> {
-  const startMs = performance.now();
-
   let dbStatus: SubsystemStatus = "offline";
   let dbLatencyMs: number | null = null;
   let activeIncidents: HealthResponse["incidents"] = [];
@@ -87,7 +71,9 @@ export async function GET(): Promise<NextResponse> {
   try {
     await connectDB();
     const pingStart = performance.now();
-    await mongoose.connection.db?.command({ ping: 1 });
+    const db = mongoose.connection.db;
+    if (!db) throw new Error("Database unavailable");
+    await db.command({ ping: 1 });
     dbLatencyMs = Math.round(performance.now() - pingStart);
 
     dbStatus =
@@ -114,9 +100,7 @@ export async function GET(): Promise<NextResponse> {
   }
 
   const mem = process.memoryUsage();
-  const heapMb = Math.round(mem.heapUsed / 1024 / 1024);
-  const rssMb = Math.round(mem.rss / 1024 / 1024);
-  const heapRatio = rssMb > 0 ? parseFloat((mem.heapUsed / mem.rss).toFixed(3)) : 0;
+  const heapRatio = mem.rss > 0 ? mem.heapUsed / mem.rss : 0;
   const memStatus: SubsystemStatus =
     heapRatio < MEMORY_HEAP_WARN_RATIO ? "healthy" : "degraded";
 
@@ -135,32 +119,15 @@ export async function GET(): Promise<NextResponse> {
 
   const payload: HealthResponse = {
     status: overallStatus,
-    version:
-      process.env.APP_VERSION ??
-      process.env.npm_package_version ??
-      "unknown",
-    uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV ?? "unknown",
     subsystems: { database: dbStatus, memory: memStatus },
-    metrics: {
-      dbLatencyMs,
-      memoryHeapMb: heapMb,
-      memoryRssMb: rssMb,
-      memoryHeapRatio: heapRatio,
-      processingTimeMs: Math.round(performance.now() - startMs),
-    },
     incidents: activeIncidents,
-    checks: {
-      envVarsPresent,
-      dbReachable: dbStatus !== "offline",
-    },
   };
 
   return NextResponse.json(payload, {
     status: httpStatus,
     headers: {
-      "Cache-Control": "public, max-age=10, stale-while-revalidate=5",
+      "Cache-Control": "no-store",
     },
   });
 }

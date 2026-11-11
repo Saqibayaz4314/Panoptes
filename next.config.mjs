@@ -2,17 +2,14 @@
 
 // ---------------------------------------------------------------------------
 // Security headers applied to every response.
-// CSP notes:
-//   - script-src 'self' only — no eval, no inline scripts.
-//   - style-src 'unsafe-inline' needed for Tailwind / Radix runtime style injection.
-//   - img-src data: for chart base-64 images; blob: for client-side CSV export anchors.
-//   - connect-src 'self' — all API calls are same-origin.
-//   - font-src allows Google Fonts CDN (Inter, Space Grotesk, JetBrains Mono).
+// Page CSP is generated once in middleware with a per-request nonce. Do not
+// add a second static page policy here: it either weakens fallback behavior
+// or blocks the nonce-approved framework scripts. APIs retain hardening headers.
 // ---------------------------------------------------------------------------
 const securityHeaders = [
   {
     key: "X-Frame-Options",
-    value: "SAMEORIGIN",
+    value: "DENY",
   },
   {
     key: "X-Content-Type-Options",
@@ -26,26 +23,15 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), payment=()",
   },
-  {
-    key: "Content-Security-Policy",
-    value: [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: blob:",
-      "connect-src 'self'",
-      "frame-ancestors 'self'",
-      "base-uri 'self'",
-      "form-action 'self'",
-    ].join("; "),
-  },
 ];
 
 const nextConfig = {
+  // Local preview tools may start dev while a production preview is running.
+  // Keep their generated manifests/chunks separate so neither overwrites the other.
+  distDir: process.env.NODE_ENV === 'development' ? '.next-dev' : '.next',
   output: 'standalone',
   eslint: {
-    ignoreDuringBuilds: true,
+    ignoreDuringBuilds: false,
   },
   async headers() {
     return [

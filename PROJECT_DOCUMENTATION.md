@@ -272,10 +272,10 @@ favicon):
   applies it to framework-injected scripts.
 - Strict CSP: `default-src 'self'`, nonce + `strict-dynamic` script-src,
   `object-src 'none'`, `frame-ancestors 'none'`, `form-action 'self'`,
-  `base-uri 'self'`, `upgrade-insecure-requests` (prod). `'unsafe-eval'`
+  `base-uri 'self'`, `upgrade-insecure-requests` (prod over https). `'unsafe-eval'`
   is dev-only (webpack HMR).
-- Ships as **Report-Only** by default; `CSP_ENFORCE=true` switches to
-  enforcing `Content-Security-Policy`.
+- **Enforced by default**; explicit `CSP_ENFORCE=false` switches to
+  report-only diagnostics.
 - Additional headers: `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`,
   `X-Frame-Options: DENY` (always, non-configurable),
@@ -373,9 +373,9 @@ route — only metadata and whitelisted extracts leave the server.
 
 The limiter is an in-memory fixed-window counter stashed on `globalThis`
 (survives Next.js dev hot-reloads; single-instance only — see §11).
-Behind a reverse proxy, real client IPs require Nginx
-`set_real_ip_from` + `real_ip_header X-Forwarded-For`
-(`nginx.conf.example`).
+Forwarded client-IP headers are ignored unless `TRUST_PROXY_HEADERS=true`;
+enable that only behind a proxy that overwrites identity headers with one
+validated client IP (`nginx.conf.example`) and blocks direct access to Node.
 
 ---
 
@@ -799,7 +799,7 @@ app instance per database (or disable cron and sync externally).
 | `CREDENTIAL_ENCRYPTION_KEY` | yes | — | Vault primary key — 32 bytes as 64 hex chars |
 | `CREDENTIAL_ENCRYPTION_KEYS` | no | blank | Colon-separated retired keys, newest first |
 | `PREVIOUS_CREDENTIAL_ENCRYPTION_KEY` | no | blank | Single retired-key convenience slot |
-| `CSP_ENFORCE` | no | unset = Report-Only | `true` enforces the CSP header |
+| `CSP_ENFORCE` | no | unset = enforced | `false` switches to report-only diagnostics |
 | `SYNC_INTERVAL_MINUTES` | no | `10` | Cloud + K8s sync cadence (clamped 1–59) |
 | `SECURITY_SCAN_INTERVAL_MINUTES` | no | `30` | Security scan cadence (clamped 1–59) |
 | `ANOMALY_THRESHOLD_PERCENT` | no | `40` | Upward deviation % for anomalies (invalid → default) |

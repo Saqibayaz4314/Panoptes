@@ -29,14 +29,14 @@ cp .env.example .env.local
 | `MONGODB_URI` | MongoDB connection string | `mongodb://localhost:27017/panoptes` |
 | `NEXTAUTH_URL` | Full app URL (must match browser URL) | `http://localhost:3000` |
 | `NEXTAUTH_SECRET` | Random 32+ char secret | `openssl rand -base64 32` |
-| `ENCRYPTION_KEY` | 64-char hex key for AES-256-GCM | `openssl rand -hex 32` |
-| `NEXT_PUBLIC_APP_URL` | Same as NEXTAUTH_URL | `http://localhost:3000` |
+| `CREDENTIAL_ENCRYPTION_KEY` | 64-char hex key for AES-256-GCM | `openssl rand -hex 32` |
+| `NEXT_PUBLIC_APP_URL` | Canonical public origin for outbound links and metadata | `https://www.panoptes.software` |
 
 ### Optional Variables
 
 | Variable | Description |
 |----------|-------------|
-| `OPENAI_API_KEY` | Enables AI Copilot |
+| `GROQ_API_KEY` | Enables AI Copilot through the Groq endpoint |
 | `GOOGLE_CLIENT_ID` | Google OAuth login |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth login |
 | `SMTP_HOST` | Email notifications |
@@ -51,17 +51,30 @@ cp .env.example .env.local
 # NEXTAUTH_SECRET
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
-# ENCRYPTION_KEY
+# CREDENTIAL_ENCRYPTION_KEY
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
 ## 4. Seed Demo Data (Optional)
 
+**Destructive:** the seed script deletes existing data from multiple collections. Use only a disposable local database with no real cloud credentials. Do not reseed an existing workspace just to change its plan; stop the app before seeding. The script's database-name check is not a backup or production safeguard.
+
 ```bash
+# Only after confirming that MONGODB_URI targets a disposable database:
 npm run seed
 ```
 
-This creates a demo organization with mock cloud data so you can explore the UI without real cloud credentials.
+This creates mock cloud data and three demo users. Although the organization's legacy `plan` field says `growth`, seed does not create a Subscription: enforced access is **Free**, so Pro gates are expected.
+
+For an existing seeded demo, explicitly preview and then grant permanent local Pro access without reseeding:
+
+```bash
+npm run grant-demo-pro -- --dry-run
+# Optional local demo write; run only against your disposable demo database:
+npm run grant-demo-pro
+```
+
+This sets the demo organization's subscription to `growth / active` without charging Stripe. It is a local maintenance tool, not a production billing workflow. New customer registrations instead receive the normal time-limited trial.
 
 ## 5. Run Development Server
 
@@ -81,7 +94,7 @@ Open http://localhost:3000
 npm test
 ```
 
-Expected: all 355+ tests pass.
+Expected: every discovered test passes; use the current runner summary rather than a fixed historical test count.
 
 ## 7. Type Check
 
@@ -131,6 +144,7 @@ npm run migrate-resource-indexes
 ## Production Notes
 
 - Set `NEXTAUTH_URL` to your `https://` production URL
-- Use a secrets manager for `ENCRYPTION_KEY` in production
-- Configure Nginx/reverse proxy to set `X-Forwarded-For` correctly
+- Use a secrets manager for `CREDENTIAL_ENCRYPTION_KEY` in production
+- CSP is enforced by default; `CSP_ENFORCE=false` is only for report-only diagnostics
+- Leave `TRUST_PROXY_HEADERS=false` unless the proxy overwrites identity headers with a single validated client IP and direct access to Node is blocked
 - See `nginx.conf.example` for the recommended proxy configuration

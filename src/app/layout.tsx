@@ -3,7 +3,6 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
-import { Analytics } from "@vercel/analytics/react";
 import { DEFAULT_APP_URL } from "@/lib/appUrl";
 import "./globals.css";
 
@@ -74,10 +73,10 @@ export default function RootLayout({
         <ThemeProvider nonce={nonce}>
           {children}
           <Toaster position="bottom-right" richColors />
-          <Analytics />
         </ThemeProvider>
         {/* Structured Data for SEO / AI Search Engines */}
         <script
+          nonce={nonce}
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({

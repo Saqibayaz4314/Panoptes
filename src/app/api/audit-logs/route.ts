@@ -22,6 +22,8 @@ import { getPlanLimits } from "@/lib/billing/entitlements";
 import { clampToRetention } from "@/lib/billing/retention";
 import AuditLog, { type AuditLogDoc } from "@/models/AuditLog";
 
+export const dynamic = "force-dynamic";
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

@@ -80,7 +80,7 @@ git log --oneline -10
 
 ### P1 — Possible data breach / unauthorized access
 
-1. **Immediately:** rotate `NEXTAUTH_SECRET` and `ENCRYPTION_KEY` (forces all sessions to expire).
+1. **Immediately:** rotate `NEXTAUTH_SECRET` and `CREDENTIAL_ENCRYPTION_KEY` (forces all sessions to expire).
 2. Revoke Stripe webhook secret.
 3. Change MongoDB Atlas password.
 4. Enable Atlas IP allowlist if not already.
@@ -98,7 +98,7 @@ git log --oneline -10
 
 ### P2 — AI Copilot returning errors
 
-1. Check `OPENROUTER_API_KEY` is set and has quota remaining.
+1. Check `GROQ_API_KEY` is set and has quota remaining.
 2. Check OpenRouter status page.
 3. Verify `/api/ai/query` is not rate-limited for the affected org.
 4. AI features are non-critical — no customer escalation needed unless paid plan.

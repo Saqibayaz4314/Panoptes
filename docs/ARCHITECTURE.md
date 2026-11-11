@@ -103,7 +103,7 @@ src/
 ## Security model
 
 ### Credential encryption
-Cloud provider credentials and kubeconfigs are encrypted at rest using AES-256-GCM (`lib/crypto.ts`). The encryption key is stored in `ENCRYPTION_KEY` env var — never in the database or source code. Decryption happens in-memory in the provider layer only.
+Cloud provider credentials and kubeconfigs are encrypted at rest using AES-256-GCM (`lib/crypto.ts`). The encryption key is stored in `CREDENTIAL_ENCRYPTION_KEY` env var — never in the database or source code. Decryption happens in-memory in the provider layer only.
 
 ### Authentication
 NextAuth.js JWT sessions. Tokens are signed with `NEXTAUTH_SECRET`. Session contains `userId`, `organizationId`, and `role` (`admin` | `viewer`). Every protected API route calls `requireSession()` which throws with a 401 HTTP error if the session is absent or expired.
@@ -183,6 +183,6 @@ See [DEPLOYMENT_RUNBOOK.md](./DEPLOYMENT_RUNBOOK.md) for the complete list.
 |----------|---------|
 | `MONGODB_URI` | Database connection |
 | `NEXTAUTH_SECRET` | JWT signing |
-| `ENCRYPTION_KEY` | Credential vault key |
-| `OPENROUTER_API_KEY` | AI Copilot |
+| `CREDENTIAL_ENCRYPTION_KEY` | Credential vault key |
+| `GROQ_API_KEY` | AI Copilot |
 | `STRIPE_WEBHOOK_SECRET` | Billing webhook HMAC |

@@ -7,6 +7,7 @@ import GoogleProvider from "next-auth/providers/google";
 import { connectDB } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { loginRateLimit } from "@/lib/rateLimit";
+import { clientIpFromHeaders } from "@/lib/http";
 import {
   applyFailedLogin,
   clearedLoginState,
@@ -24,7 +25,8 @@ import {
 import mongoose from "mongoose";
 import Organization from "@/models/Organization";
 import OrgMembership from "@/models/OrgMembership";
-import Subscription from "@/models/Subscription";
+import { startTrial } from "@/lib/billing/subscriptionService";
+import { redact } from "@/lib/redact";
 import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
 
 /**
@@ -35,14 +37,7 @@ import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
  */
 function requestClientIp(): string {
   try {
-    const h = headers();
-    const forwarded = h.get("x-forwarded-for");
-    if (forwarded) {
-      const first = forwarded.split(",")[0]?.trim();
-      if (first) return first;
-    }
-    const realIp = h.get("x-real-ip");
-    if (realIp) return realIp.trim();
+    return clientIpFromHeaders(headers());
   } catch {
     // Outside a request scope (shouldn't happen for login) — fall through.
   }
@@ -222,18 +217,21 @@ export const authOptions: NextAuthOptions = {
     },
   },
   callbacks: {
-    // Google sign-in is gated: only emails that already exist as Panoptes
-    // users may log in. We also replace the Google `sub` with the Mongo
-    // ObjectId and carry the DB role so the jwt callback stores our identity.
-    async signIn({ user, account }) {
+    // Google supports self-signup, like credentials registration. New
+    // organizations receive the same trial; existing users keep their plan.
+    // Replace the provider identity with our Mongo ID and current DB role.
+    async signIn({ user, account, profile }) {
       if (account?.provider !== "google") {
         return true; // credentials flow already validated against the DB
       }
+      const email = user.email?.toLowerCase().trim();
+      const googleProfile = profile as { email_verified?: boolean; email?: string } | undefined;
+      if (!email || !googleProfile?.email_verified || googleProfile.email?.toLowerCase().trim() !== email) {
+        return false;
+      }
       try {
         await connectDB();
-        let dbUser = await User.findOne({
-          email: user.email?.toLowerCase().trim(),
-        });
+        let dbUser = await User.findOne({ email });
         if (!dbUser) {
           // Unknown Google account — auto-register them
           const userId = new mongoose.Types.ObjectId();
@@ -244,16 +242,10 @@ export const authOptions: NextAuthOptions = {
           
           const org = await Organization.create({ name: orgName, slug, ownerId: userId });
           
-          await Subscription.create({
-            organizationId: org._id,
-            plan: "free",
-            status: "active",
-          });
-          
           dbUser = await User.create({
             _id: userId,
             name,
-            email: user.email?.toLowerCase().trim(),
+            email,
             role: "owner",
             organizationId: org._id,
             authProvider: "google",
@@ -265,6 +257,13 @@ export const authOptions: NextAuthOptions = {
             organizationId: org._id,
             role: "owner",
           });
+          // Same failure policy as /api/auth/register: signup remains usable
+          // on Free if trial provisioning is temporarily unavailable.
+          try {
+            await startTrial(String(org._id));
+          } catch (trialErr) {
+            console.error("[auth] could not start Google signup trial (ignored):", redact(trialErr));
+          }
         }
         user.id = String(dbUser._id);
         user.role = dbUser.role;
@@ -273,9 +272,9 @@ export const authOptions: NextAuthOptions = {
         user.sessionVersion = dbUser.sessionVersion ?? 0;
         return true;
       } catch (err) {
-        console.error("[auth] Google sign-in error:", err);
-        // Return error message so NextAuth shows it (instead of "Access Denied")
-        return `/login?error=${encodeURIComponent(err instanceof Error ? err.message : "google_signin_failed")}`;
+        console.error("[auth] Google sign-in error:", redact(err));
+        // Never put raw database/provider errors into a public redirect URL.
+        return "/login?error=google_signin_failed";
       }
     },
     async jwt({ token, user }) {

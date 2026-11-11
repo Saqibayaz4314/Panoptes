@@ -1,6 +1,7 @@
 import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { crossOriginGuard } from "@/lib/http";
 import { requireSession, requireWriteAccess, toAuthErrorResponse } from "@/lib/session";
 import Webhook from "@/models/Webhook";
 import crypto from "crypto";
@@ -34,6 +35,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const originViolation = crossOriginGuard(req);
+  if (originViolation) return originViolation;
+
   try {
     const session = await requireSession();
     requireWriteAccess(session, req.method);
