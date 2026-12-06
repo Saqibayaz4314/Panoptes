@@ -21,7 +21,8 @@ const defaultSession = {
   userId: "user-owner",
   organizationId: "507f1f77bcf86cd799439011",
   role: "owner",
-  email: "owner@acme.io",
+  // Founder account — the only email allowed by the default admin gate.
+  email: "saqibdev24@gmail.com",
 };
 
 const { FakeAuthError } = vi.hoisted(() => ({
@@ -92,6 +93,7 @@ vi.mock("@/models/PromoLink", () => ({
 import { GET, POST } from "@/app/api/settings/promo-links/route";
 
 const linkDoc = (over: Record<string, unknown> = {}) => ({
+  _id: "507f1f77bcf86cd799439099",
   token: "tok_ABC123XYZ4567890abcdef",
   trialDays: 60,
   noAi: true,
@@ -112,6 +114,7 @@ function makePostReq(body: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  delete process.env.PROMO_LINK_ADMIN_EMAILS;
   mockRequireSession.mockResolvedValue({ ...defaultSession });
   mockRequireOwner.mockImplementation(() => undefined);
   mockRateLimit.mockReturnValue({ limited: false, retryAfterSec: 0 });
@@ -129,6 +132,7 @@ describe("GET /api/settings/promo-links", () => {
 
     const body = await res.json();
     expect(body.links).toHaveLength(1);
+    expect(body.links[0].id).toBe("507f1f77bcf86cd799439099");
     expect(body.links[0].token).toBe("tok_ABC123XYZ4567890abcdef");
     expect(body.links[0].trialDays).toBe(60);
     expect(body.links[0].noAi).toBe(true);
@@ -154,6 +158,28 @@ describe("GET /api/settings/promo-links", () => {
     });
     const res = await GET();
     expect(res.status).toBe(403);
+  });
+
+  it("returns 403 for an owner who is not a designated promo admin", async () => {
+    mockRequireSession.mockResolvedValue({
+      ...defaultSession,
+      email: "random-owner@acme.io",
+    });
+    const res = await GET();
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe("promo_link_forbidden");
+    expect(mockLean).not.toHaveBeenCalled();
+  });
+
+  it("lets PROMO_LINK_ADMIN_EMAILS grant another owner", async () => {
+    process.env.PROMO_LINK_ADMIN_EMAILS = "marketing@acme.io";
+    mockRequireSession.mockResolvedValue({
+      ...defaultSession,
+      email: "marketing@acme.io",
+    });
+    const res = await GET();
+    expect(res.status).toBe(200);
   });
 });
 
@@ -209,6 +235,29 @@ describe("POST /api/settings/promo-links", () => {
     expect(created).toMatchObject({ trialDays: 30, noAi: false, maxUses: 5 });
   });
 
+  it("honours a custom validity window (expiresInDays)", async () => {
+    const res = await POST(makePostReq({ expiresInDays: 3 }));
+    expect(res.status).toBe(201);
+
+    const created = mockCreate.mock.calls[0][0] as { expiresAt: Date };
+    expect(
+      Math.abs(created.expiresAt.getTime() - (Date.now() + 3 * 86_400_000))
+    ).toBeLessThan(5_000);
+    expect(mockLogAudit).toHaveBeenCalledWith(
+      defaultSession.userId,
+      "promo_link_created",
+      expect.objectContaining({ expiresInDays: 3 })
+    );
+  });
+
+  it("rejects an expiry outside 1–30 days", async () => {
+    let res = await POST(makePostReq({ expiresInDays: 0 }));
+    expect(res.status).toBe(400);
+    res = await POST(makePostReq({ expiresInDays: 31 }));
+    expect(res.status).toBe(400);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
   it("returns 400 for an invalid body", async () => {
     const res = await POST(makePostReq({ trialDays: 0 }));
     expect(res.status).toBe(400);
@@ -238,6 +287,20 @@ describe("POST /api/settings/promo-links", () => {
     const res = await POST(makePostReq({}));
     expect(res.status).toBe(403);
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 for an owner who is not a designated promo admin", async () => {
+    mockRequireSession.mockResolvedValue({
+      ...defaultSession,
+      email: "random-owner@acme.io",
+    });
+    const res = await POST(makePostReq({}));
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe("promo_link_forbidden");
+    expect(mockCreate).not.toHaveBeenCalled();
+    // The gate fires before the rate-limit budget is consumed.
+    expect(mockRateLimit).not.toHaveBeenCalled();
   });
 
   it("rejects cross-origin requests before auth", async () => {

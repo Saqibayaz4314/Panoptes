@@ -38,6 +38,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import {
+  apiDelete,
   apiGet,
   apiPostJSON,
   ApiClientError,
@@ -2408,6 +2409,7 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
  * ------------------------------------------------------------------------- */
 
 interface PromoLinkItem {
+  id: string;
   token: string;
   url: string;
   expiresAt: string;
@@ -2422,6 +2424,10 @@ function PromoLinksSection() {
   const [links, setLinks] = React.useState<PromoLinkItem[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
+  const [expiryDays, setExpiryDays] = React.useState(10);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  // Non-designated owners get 403 from the API — hide the section entirely.
+  const [forbidden, setForbidden] = React.useState(false);
 
   const loadLinks = React.useCallback(async () => {
     try {
@@ -2431,6 +2437,10 @@ function PromoLinksSection() {
       );
       setLinks(res.links);
     } catch (err) {
+      if (err instanceof ApiClientError && err.status === 403) {
+        setForbidden(true);
+        return;
+      }
       setError(
         err instanceof ApiClientError ? err.message : "Failed to load promo links"
       );
@@ -2441,16 +2451,18 @@ function PromoLinksSection() {
     void loadLinks();
   }, [loadLinks]);
 
+  if (forbidden) return null;
+
   async function handleCreate() {
     setCreating(true);
     try {
       const res = await apiPostJSON<{ link: PromoLinkItem }>(
         "/api/settings/promo-links",
-        {}
+        { expiresInDays: expiryDays }
       );
       setLinks((prev) => [res.link, ...(prev ?? [])]);
       toast.success("Promo link created", {
-        description: "It's valid for 10 days — anyone can use it once to sign up.",
+        description: `Valid for ${expiryDays} day${expiryDays === 1 ? "" : "s"} — anyone can use it to sign up.`,
       });
     } catch (err) {
       toast.error("Couldn't create the promo link", {
@@ -2459,6 +2471,28 @@ function PromoLinksSection() {
       });
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleDelete(link: PromoLinkItem) {
+    const confirmed = window.confirm(
+      "Delete this promo link? Signups with it will get the standard 14-day trial instead of the promo trial."
+    );
+    if (!confirmed) return;
+    setDeletingId(link.id);
+    try {
+      await apiDelete(`/api/settings/promo-links/${link.id}`);
+      setLinks((prev) => (prev ?? []).filter((l) => l.id !== link.id));
+      toast.success("Promo link deleted", {
+        description: "It no longer works — signups get the standard trial.",
+      });
+    } catch (err) {
+      toast.error("Couldn't delete the promo link", {
+        description:
+          err instanceof ApiClientError ? err.message : "Please try again.",
+      });
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -2484,18 +2518,39 @@ function PromoLinksSection() {
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             A shareable signup link that gives new accounts a 2-month Pro
-            trial (AI Copilot stays off for them). Each link expires after
-            10 days.
+            trial (AI Copilot stays off for them). You choose how long each
+            link stays valid — deleting it stops it instantly.
           </p>
         </div>
-        <Button onClick={() => void handleCreate()} disabled={creating}>
-          {creating ? (
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-          ) : (
-            <Plus aria-hidden="true" className="h-4 w-4" />
-          )}
-          Create link
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="flex items-center gap-2">
+            <Label htmlFor="promo-expiry-days" className="text-xs text-muted-foreground">
+              Valid for
+            </Label>
+            <Input
+              id="promo-expiry-days"
+              type="number"
+              min={1}
+              max={30}
+              value={expiryDays}
+              onChange={(e) => {
+                const n = Number.parseInt(e.target.value, 10);
+                setExpiryDays(Number.isNaN(n) ? 10 : Math.min(30, Math.max(1, n)));
+              }}
+              className="h-8 w-16"
+              aria-label="Link validity in days"
+            />
+            <span className="text-xs text-muted-foreground">days</span>
+          </div>
+          <Button onClick={() => void handleCreate()} disabled={creating}>
+            {creating ? (
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+            ) : (
+              <Plus aria-hidden="true" className="h-4 w-4" />
+            )}
+            Create link
+          </Button>
+        </div>
       </div>
 
       {error ? (
@@ -2526,15 +2581,31 @@ function PromoLinksSection() {
                     {relativeTime(link.expiresAt)}
                   </p>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => void copyLink(link)}
-                >
-                  <Copy aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
-                  Copy link
-                </Button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => void copyLink(link)}
+                  >
+                    <Copy aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
+                    Copy link
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0 text-error hover:text-error"
+                    onClick={() => void handleDelete(link)}
+                    disabled={deletingId === link.id}
+                  >
+                    {deletingId === link.id ? (
+                      <Loader2 aria-hidden="true" className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    Delete
+                  </Button>
+                </div>
               </div>
             </li>
           ))}
