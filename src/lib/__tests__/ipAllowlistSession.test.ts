@@ -52,6 +52,9 @@ function validToken(userId: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Exercise the REAL clientIpFromHeaders path (auth.ts) — it only trusts
+  // proxy headers when explicitly enabled (spoofing protection).
+  process.env.TRUST_PROXY_HEADERS = "true";
   hoisted.connect.mockResolvedValue(undefined);
   hoisted.userLean.mockResolvedValue({ role: "owner", organizationId: "org-ip", sessionVersion: 1 });
   hoisted.rowLean.mockResolvedValue({ sessionVersion: 1, revokedAt: null, lastSeenAt: new Date() });
