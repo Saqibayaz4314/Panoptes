@@ -1,9 +1,0 @@
-{"name":"kubeconfig_exec_accepted","actual":{"ok":true,"problems":[],"server":"https://127.0.0.1:1"}}
-{"name":"k8s_client_basePath","actual":{"value":null}}
-{"name":"cpu_250000000n_millicores_expected_250","actual":250000000000}
-{"name":"owner_can_approve","actual":false}
-{"name":"admin_can_self_approve","actual":true}
-{"name":"fresh_vm_idle_evidence","actual":[{"title":"VM \"just-started-vm\" may be idle","idleDays":7}]}
-{"name":"User_deletion_schema","actual":{"deletionScheduledAt":false,"deletionReason":false}}
-{"name":"Organization_deletion_schema","actual":{"deletionScheduledAt":false,"deletionReason":false}}
-{"name":"unsupported_or_data_resources_drift","actual":[{"resourceExternalId":"ami-data-source","driftType":"missing_in_cloud","details":{"resourceType":"aws_ami"}},{"resourceExternalId":"vpc-not-in-inventory","driftType":"missing_in_cloud","details":{"resourceType":"aws_vpc"}}]}

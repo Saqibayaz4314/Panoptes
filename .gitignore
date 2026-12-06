@@ -14,9 +14,26 @@
 /.next-dev/
 /out/
 
+# internal planning, audit, and spec docs (kept locally, not pushed to GitHub)
+FIX_TRACKER.md
 MISSING_AND_INCOMPLETE_FEATURES.md
+PANOPTES_BUILD_PLAN.MD
+PANOPTES_COMPETITIVE_ANALYSIS.md
+PANOPTES_COMPLETE_PROJECT_GUIDE.md
+PANOPTES_PRODUCT_OVERVIEW.md
+PRODUCT_EXECUTION_BLUEPRINT.md
+PROGRESS.md
+PROJECT_COMPLETION_STATUS.md
+PROJECT_DOCUMENTATION.md
+Project_Gaps.md
+ROADMAP.md
 Redemtion_plan.md
 Report.md
+UI-REDESIGN-PROGRESS.md
+UI-UX-DESIGN.md
+panoptes-cli.md
+/docs/
+/opspilot/
 
 # production
 /build
