@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   beginDeallocate: vi.fn(),
   beginRestart: vi.fn(),
   storageList: vi.fn(),
+  nsgListAll: vi.fn(),
   usageList: vi.fn(),
 }));
 
@@ -73,6 +74,19 @@ vi.mock("@azure/arm-storage", () => {
   return { StorageManagementClient };
 });
 
+vi.mock("@azure/arm-network", () => {
+  class NetworkManagementClient {
+    networkSecurityGroups = {
+      listAll: (...args: unknown[]) => mocks.nsgListAll(...args),
+    };
+    constructor(
+      public credential: unknown,
+      public subscriptionId: string
+    ) {}
+  }
+  return { NetworkManagementClient };
+});
+
 vi.mock("@azure/arm-consumption", () => {
   class ConsumptionManagementClient {
     usageDetails = {
@@ -92,6 +106,47 @@ import {
   parseAzureVmId,
 } from "@/lib/providers/azure";
 import type { CloudAccountContext } from "@/lib/providers/types";
+
+describe("AzureProvider.scanSecurity", () => {
+  it("flags insecure-transport storage accounts alongside public access", async () => {
+    mocks.storageList.mockReturnValue(
+      (async function* () {
+        yield {
+          name: "stpub",
+          allowBlobPublicAccess: true,
+          enableHttpsTrafficOnly: true,
+        };
+        yield {
+          name: "sthttp",
+          allowBlobPublicAccess: false,
+          enableHttpsTrafficOnly: false,
+        };
+        yield {
+          name: "stok",
+          allowBlobPublicAccess: false,
+          enableHttpsTrafficOnly: true,
+        };
+      })()
+    );
+    mocks.nsgListAll.mockReturnValue(
+      (async function* () {})()
+    );
+
+    const findings = await new AzureProvider(makeCtx()).scanSecurity();
+
+    expect(findings).toContainEqual(
+      expect.objectContaining({ findingType: "public_bucket", externalId: "stpub" })
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        findingType: "insecure_transport",
+        externalId: "sthttp",
+        severity: "medium",
+      })
+    );
+    expect(findings.filter((f) => f.externalId === "stok")).toHaveLength(0);
+  });
+});
 
 function makeCtx(): CloudAccountContext {
   return {

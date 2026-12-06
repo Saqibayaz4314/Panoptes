@@ -30,6 +30,7 @@ import {
 } from "@/lib/security/rules";
 import { redact } from "@/lib/redact";
 import { emitCriticalFindings } from "@/lib/notify/emitters";
+import { logSecurityEvent } from "@/lib/security/events";
 
 /** bulkWrite batch size — keeps individual op payloads bounded. */
 const BULK_CHUNK = 500;
@@ -192,6 +193,19 @@ async function runScan(
         resourceExternalId: f.externalId,
       }))
     );
+    // Security event log (Slice B): one row per NEW critical finding —
+    // re-detected findings do not re-log.
+    for (const f of newCritical) {
+      void logSecurityEvent(String(account.organizationId), {
+        type: "finding_critical",
+        details: {
+          provider: account.provider,
+          findingType: f.findingType,
+          externalId: f.externalId,
+          description: f.description,
+        },
+      });
+    }
   }
 
   // 2) Convergence sweep over everything stored for this account.

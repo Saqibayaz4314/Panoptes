@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   ArrowRight, Check, ChevronDown, Menu, X, Lock, KeyRound, ScrollText, Users,
   Eye, ShieldCheck, GitCompareArrows, TrendingDown, Boxes, Bot, Webhook, Mail, Minus,
+  Fingerprint, FileKey, GlobeLock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
@@ -545,9 +546,12 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
             <div className="mt-12 grid gap-x-12 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
               {[
                 { I: KeyRound, t: "Two-factor authentication", d: "TOTP 2FA for accounts, and as an extra gate on risky operations." },
+                { I: Fingerprint, t: "Passkeys", d: "Sign in with your device's passkey (WebAuthn) instead of a password; TOTP stays available." },
                 { I: Users, t: "Role-based access", d: "Owner, admin, member and viewer roles; viewers are read-only for everything that mutates." },
                 { I: ScrollText, t: "Audit log", d: "Sensitive actions are recorded — who, what and when — and exportable." },
                 { I: ShieldCheck, t: "Brute-force protection", d: "Login rate limiting and account lockout, same-origin checks on every mutating route." },
+                { I: GlobeLock, t: "IP allowlist", d: "Owners can restrict organization sign-in to approved IP ranges, with a lockout-risk guard on changes." },
+                { I: FileKey, t: "Scoped API keys", d: "Read-only server keys for a limited set of endpoints, revocable and audit-logged." },
                 { I: Lock, t: "Organization scope", d: "Session and membership checks scope supported data access. Automated tests do not replace full tenant-boundary and provider acceptance checks." },
                 { I: Webhook, t: "Signed webhooks", d: "Outbound webhooks carry an HMAC signature so receivers can verify them." },
               ].map(({ I, t, d }, i) => (
@@ -714,14 +718,11 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 <span className="text-[17px] font-semibold tracking-tight">Panoptes</span>
               </Link>
               <p className="mt-4 max-w-sm text-[15px] leading-relaxed text-muted-foreground">One calm view of your AWS, Azure, Google Cloud and Kubernetes — spend, exposure and drift.</p>
-              <Link href="/status" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
-                <ScrollText className="h-4 w-4" aria-hidden /> System status
-              </Link>
             </div>
             <nav aria-label="Footer" className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:col-span-7">
               {[
                 { title: "Product", links: [{ l: "Overview", h: "#product" }, { l: "Security", h: "#security" }, { l: "Pricing", h: "#pricing" }, { l: "FAQ", h: "#faq" }] },
-                { title: "Developers", links: [{ l: "Documentation", h: "/docs" }, { l: "System status", h: "/status" }] },
+                { title: "Developers", links: [{ l: "Documentation", h: "/docs" }] },
                 { title: "Company", links: [{ l: "Sign in", h: "/login" }, { l: "Create account", h: "/register" }, { l: "Contact", h: `mailto:${SUPPORT_EMAIL}` }] },
               ].map((col) => (
                 <div key={col.title}>

@@ -75,6 +75,17 @@ vi.mock("@/models/Invitation", () => ({
   default: { findOne: (...a: unknown[]) => inviteFindOne(...a) },
 }));
 
+const promoFindOneLean = vi.fn();
+const promoUpdateOne = vi.fn();
+vi.mock("@/models/PromoLink", () => ({
+  default: {
+    findOne: (...a: unknown[]) => ({
+      lean: async () => promoFindOneLean(...a),
+    }),
+    updateOne: (...a: unknown[]) => promoUpdateOne(...a),
+  },
+}));
+
 const ensureMembership = vi.fn();
 vi.mock("@/lib/memberships", () => ({
   ensureMembership: (...a: unknown[]) => ensureMembership(...a),
@@ -104,6 +115,17 @@ const inviteDoc = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const promoDoc = (over: Record<string, unknown> = {}) => ({
+  _id: "507f1f77bcf86cd799439055",
+  token: "promo-token-123",
+  trialDays: 60,
+  noAi: true,
+  maxUses: null,
+  uses: 0,
+  expiresAt: new Date(Date.now() + 5 * 86_400_000),
+  ...over,
+});
+
 beforeEach(() => {
   userFindOne.mockReset();
   userCreate.mockReset();
@@ -112,11 +134,15 @@ beforeEach(() => {
   orgDeleteOne.mockReset();
   orgFindByIdLean.mockReset();
   inviteFindOne.mockReset();
+  promoFindOneLean.mockReset();
+  promoUpdateOne.mockReset();
   ensureMembership.mockReset();
   validateEmailDeliverability.mockReset();
+  vi.mocked(startTrial).mockReset();
   userDeleteOne.mockResolvedValue({});
   orgDeleteOne.mockResolvedValue({});
   orgFindByIdLean.mockResolvedValue({ name: "Acme" });
+  promoUpdateOne.mockResolvedValue({});
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -227,7 +253,161 @@ describe("POST /api/auth/register — Feature 8 membership wiring", () => {
       "507f1f77bcf86cd799439033",
       "owner"
     );
-    expect(startTrial).toHaveBeenCalledWith("507f1f77bcf86cd799439033");
+    // Standard new-org signup: 14-day trial.
+    expect(startTrial).toHaveBeenCalledWith(
+      "507f1f77bcf86cd799439033",
+      expect.any(Date),
+      14
+    );
+  });
+
+  it("promo signup: applies the extended trial, flags promoNoAi and counts the use", async () => {
+    userFindOne.mockResolvedValue(null);
+    validateEmailDeliverability.mockResolvedValue({ allowed: true });
+    promoFindOneLean.mockResolvedValue(promoDoc());
+    orgCreate.mockResolvedValue({ _id: "507f1f77bcf86cd799439033", name: "Acme" });
+    userCreate.mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Owner",
+      email: "owner@acme.io",
+      role: "owner",
+      promoNoAi: true,
+    });
+    ensureMembership.mockResolvedValue(undefined);
+
+    const res = await POST(
+      req({
+        name: "Owner",
+        email: "owner@acme.io",
+        password: "password123",
+        organizationName: "Acme",
+        promoToken: "promo-token-123",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.promoApplied).toBe(true);
+    expect(body.trialDays).toBe(60);
+
+    expect(userCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ promoNoAi: true, role: "owner" })
+    );
+    expect(startTrial).toHaveBeenCalledWith(
+      "507f1f77bcf86cd799439033",
+      expect.any(Date),
+      60
+    );
+    expect(promoUpdateOne).toHaveBeenCalledWith(
+      { _id: "507f1f77bcf86cd799439055" },
+      { $inc: { uses: 1 } }
+    );
+  });
+
+  it("promo signup: unknown token silently falls back to the standard trial", async () => {
+    userFindOne.mockResolvedValue(null);
+    validateEmailDeliverability.mockResolvedValue({ allowed: true });
+    promoFindOneLean.mockResolvedValue(null);
+    orgCreate.mockResolvedValue({ _id: "507f1f77bcf86cd799439033", name: "Acme" });
+    userCreate.mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Owner",
+      email: "owner@acme.io",
+      role: "owner",
+    });
+    ensureMembership.mockResolvedValue(undefined);
+
+    const res = await POST(
+      req({
+        name: "Owner",
+        email: "owner@acme.io",
+        password: "password123",
+        organizationName: "Acme",
+        promoToken: "expired-or-bogus-token",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.promoApplied).toBe(false);
+    expect(body.trialDays).toBe(14);
+
+    expect(userCreate).toHaveBeenCalledWith(
+      expect.not.objectContaining({ promoNoAi: true })
+    );
+    expect(startTrial).toHaveBeenCalledWith(
+      "507f1f77bcf86cd799439033",
+      expect.any(Date),
+      14
+    );
+    expect(promoUpdateOne).not.toHaveBeenCalled();
+  });
+
+  it("promo signup: exhausted maxUses falls back to the standard trial", async () => {
+    userFindOne.mockResolvedValue(null);
+    validateEmailDeliverability.mockResolvedValue({ allowed: true });
+    promoFindOneLean.mockResolvedValue(promoDoc({ maxUses: 5, uses: 5 }));
+    orgCreate.mockResolvedValue({ _id: "507f1f77bcf86cd799439033", name: "Acme" });
+    userCreate.mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Owner",
+      email: "owner@acme.io",
+      role: "owner",
+    });
+    ensureMembership.mockResolvedValue(undefined);
+
+    const res = await POST(
+      req({
+        name: "Owner",
+        email: "owner@acme.io",
+        password: "password123",
+        organizationName: "Acme",
+        promoToken: "promo-token-123",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.promoApplied).toBe(false);
+    expect(body.trialDays).toBe(14);
+    expect(startTrial).toHaveBeenCalledWith(
+      "507f1f77bcf86cd799439033",
+      expect.any(Date),
+      14
+    );
+    expect(promoUpdateOne).not.toHaveBeenCalled();
+  });
+
+  it("promo signup: a promo lookup failure never blocks registration", async () => {
+    userFindOne.mockResolvedValue(null);
+    validateEmailDeliverability.mockResolvedValue({ allowed: true });
+    promoFindOneLean.mockRejectedValue(new Error("db down"));
+    orgCreate.mockResolvedValue({ _id: "507f1f77bcf86cd799439033", name: "Acme" });
+    userCreate.mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Owner",
+      email: "owner@acme.io",
+      role: "owner",
+    });
+    ensureMembership.mockResolvedValue(undefined);
+
+    const res = await POST(
+      req({
+        name: "Owner",
+        email: "owner@acme.io",
+        password: "password123",
+        organizationName: "Acme",
+        promoToken: "promo-token-123",
+      })
+    );
+
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.promoApplied).toBe(false);
+    expect(body.trialDays).toBe(14);
+    expect(userCreate).toHaveBeenCalledWith(
+      expect.not.objectContaining({ promoNoAi: true })
+    );
   });
 
   it("Path B: membership failure rolls back user AND org", async () => {

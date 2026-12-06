@@ -14,7 +14,7 @@
 import { requireFeature } from "@/lib/billing/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { requireSessionOrApiKey, toAuthErrorResponse } from "@/lib/session";
 import SecurityFinding, {
   FINDING_SEVERITIES,
   FINDING_STATUSES,
@@ -34,7 +34,7 @@ const SEVERITY_RANK: Record<string, number> = {
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await requireSession();
+    const session = await requireSessionOrApiKey(req, "security:read");
     const gated = await requireFeature(session, "security_scanning");
     if (gated) return gated;
     await connectDB();

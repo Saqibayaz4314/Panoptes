@@ -19,7 +19,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { requireSessionOrApiKey, toAuthErrorResponse } from "@/lib/session";
 import { CLOUD_PROVIDERS } from "@/models/CloudAccount";
 import { buildResourceFilter } from "./_lib/filter";
 import { getOrgAccountIds, getOrgClusterIds } from "@/lib/orgCache";
@@ -84,7 +84,7 @@ function serializeResource(
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await requireSession();
+    const session = await requireSessionOrApiKey(req, "resources:read");
     await connectDB();
 
     const params = req.nextUrl.searchParams;

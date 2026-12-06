@@ -48,6 +48,13 @@ export async function GET() {
 
     const ent = deriveEntitlement(sub);
     const config = getPlanConfig(ent.effectiveTier);
+    const features = getFeatureMap(ent.effectiveTier);
+    // Promo signups get the full Pro feature set EXCEPT AI Copilot — the
+    // feature map drives the sidebar lock icons and the route gate, while
+    // /api/ai/query independently enforces the same rule.
+    if (session.promoNoAi) {
+      features.ai_copilot = false;
+    }
 
     return NextResponse.json({
       plan: ent.plan,
@@ -67,7 +74,7 @@ export async function GET() {
       trialDays: TRIAL_DAYS,
       // Has this organization ever had a trial? (the UI must not promise a second one)
       hadTrial: Boolean(sub?.trialStartedAt),
-      features: getFeatureMap(ent.effectiveTier),
+      features,
       limits: getPlanLimits(ent.effectiveTier),
       usage: {
         cloudAccounts: accountIds.length,
@@ -80,6 +87,7 @@ export async function GET() {
         hasCustomer: Boolean(sub?.stripeCustomerId),
         hasSubscription: ent.hasStripeSubscription,
       },
+      promoNoAi: session.promoNoAi,
     });
   } catch (err) {
     return toAuthErrorResponse(err);

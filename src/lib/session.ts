@@ -1,6 +1,9 @@
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 import { authOptions } from "@/lib/auth";
+import { connectDB } from "@/lib/db";
+import { parseBearerApiKey, verifyApiKeySecret } from "@/lib/apiKeys";
+import ApiKey, { type ApiKeyScope } from "@/models/ApiKey";
 import { MEMBER_MANAGER_ROLES, type UserRole } from "@/lib/roles";
 import { isPlanRequiredError } from "@/lib/billing/planError";
 // Side effect: registers the Kubernetes plan guard for every API route.
@@ -17,6 +20,8 @@ export interface SessionUser {
    * ("" for pre-tracking legacy sessions).
    */
   sessionId: string;
+  /** Promo signups: AI Copilot stays off while they are on the promo trial. */
+  promoNoAi: boolean;
 }
 
 /**
@@ -62,6 +67,7 @@ export async function requireSession(): Promise<SessionUser> {
     role: session.user.role,
     email: session.user.email ?? "",
     sessionId: session.user.sessionId ?? "",
+    promoNoAi: session.user.promoNoAi === true,
   };
 }
 
@@ -111,6 +117,20 @@ export function requireManageMembers(session: SessionUser): void {
 }
 
 /**
+ * Owner-only gate (Slice E). Org-level security settings that could lock
+ * the whole organization out (IP allowlist) are restricted to the owner —
+ * a hijacked admin session must not be able to.
+ */
+export function requireOwner(session: SessionUser): void {
+  if (session.role !== "owner") {
+    throw new AuthApiError(
+      "Only the organization owner can change this setting.",
+      403
+    );
+  }
+}
+
+/**
  * RBAC gate for billing (checkout, customer portal, invoices). Only the
  * organization owner qualifies — see roles.ts ("Full control including billing").
  */
@@ -138,4 +158,73 @@ export function toAuthErrorResponse(err: unknown): NextResponse {
     { error: "Internal server error" },
     { status: 500 }
   );
+}
+
+/**
+ * Authenticate a request by cookie session OR by scoped API key
+ * (Slice D). Cookie flows are unchanged: a valid session always wins and
+ * skips any key work. Without a session, a well-formed Bearer key is
+ * resolved to its org/user; the resulting identity is read-only
+ * (`viewer`), so fail-closed rules (requireWriteAccess) keep applying.
+ *
+ * Throws AuthApiError: 401 for missing/invalid/revoked/expired keys,
+ * 403 for a valid key whose scopes do not include `scope`.
+ */
+export async function requireSessionOrApiKey(
+  req: Request,
+  scope: ApiKeyScope
+): Promise<SessionUser> {
+  const session = await getServerSession(authOptions);
+  if (session?.user?.userId && session.user.organizationId) {
+    return {
+      userId: session.user.userId,
+      organizationId: session.user.organizationId,
+      role: session.user.role,
+      email: session.user.email ?? "",
+      sessionId: session.user.sessionId ?? "",
+      promoNoAi: session.user.promoNoAi === true,
+    };
+  }
+
+  const parsed = parseBearerApiKey(req.headers.get("authorization"));
+  if (!parsed) {
+    throw new AuthApiError("Authentication required", 401);
+  }
+
+  await connectDB();
+
+  const key = await ApiKey.findOne({ keyId: parsed.keyId })
+    .select("+keyHash")
+    .lean();
+  if (
+    !key ||
+    !key.keyHash ||
+    !verifyApiKeySecret(parsed.secret, key.keyHash)
+  ) {
+    throw new AuthApiError("Invalid API key", 401);
+  }
+  if (key.revokedAt) {
+    throw new AuthApiError("API key has been revoked", 401);
+  }
+  if (key.expiresAt && new Date(key.expiresAt).getTime() <= Date.now()) {
+    throw new AuthApiError("API key has expired", 401);
+  }
+  if (!Array.isArray(key.scopes) || !key.scopes.includes(scope)) {
+    throw new AuthApiError(
+      `This API key lacks the "${scope}" scope`,
+      403
+    );
+  }
+
+  // Fire-and-forget last-used touch — must never fail the request.
+  void ApiKey.updateOne({ _id: key._id }, { $set: { lastUsedAt: new Date() } });
+
+  return {
+    userId: String(key.userId),
+    organizationId: String(key.organizationId),
+    role: "viewer",
+    email: "",
+    sessionId: "",
+    promoNoAi: false,
+  };
 }

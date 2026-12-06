@@ -352,7 +352,6 @@ export default function DocsClient() {
           <span className="hidden h-5 w-px bg-border sm:block" aria-hidden />
           <span className="hidden text-sm font-medium text-muted-foreground sm:block">Documentation</span>
           <div className="ml-auto flex items-center gap-2">
-            <Link href="/status" className="hidden rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground md:block">Status</Link>
             <ThemeToggle compact />
             <Link href="/login" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden sm:inline-flex")}>Sign in</Link>
             <Link href="/register" className={buttonVariants({ size: "sm" })}>Start free</Link>

@@ -17,6 +17,10 @@ const logAudit = vi.fn();
 vi.mock("@/lib/audit", () => ({
   logAudit: (...a: unknown[]) => logAudit(...a),
 }));
+const logSecurityEvent = vi.fn();
+vi.mock("@/lib/security/events", () => ({
+  logSecurityEvent: (...a: unknown[]) => logSecurityEvent(...a),
+}));
 const rateLimitMock = vi.fn();
 vi.mock("@/lib/rateLimit", () => ({
   rateLimit: (...a: unknown[]) => rateLimitMock(...a),

@@ -31,6 +31,7 @@ import {
 import { buildContext, type AiContextData } from "@/lib/ai/context";
 import AiQueryLog from "@/models/AiQueryLog";
 import { requireFeature } from "@/lib/billing/gate";
+import { getOrgEntitlement } from "@/lib/billing/subscriptionService";
 
 export const dynamic = "force-dynamic";
 
@@ -191,6 +192,23 @@ export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
     await connectDB();
+
+    // Promo accounts (extended-trial marketing signups) get the full Pro
+    // feature set EXCEPT AI Copilot — until they subscribe with a card.
+    if (session.promoNoAi) {
+      const ent = await getOrgEntitlement(session.organizationId);
+      const paid = ent.hasStripeSubscription && ent.status !== "trialing";
+      if (!paid) {
+        return NextResponse.json(
+          {
+            error:
+              "AI Copilot is not included in this promotional plan. Subscribe to unlock it.",
+            code: "promo_ai_disabled",
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     // Enforce AI Copilot feature entitlement (402 + upgrade payload).
     const gated = await requireFeature(session, "ai_copilot");

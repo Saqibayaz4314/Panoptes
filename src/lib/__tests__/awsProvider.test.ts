@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   ec2Send: vi.fn(),
   s3Send: vi.fn(),
   ceSend: vi.fn(),
+  iamSend: vi.fn(),
 }));
 
 vi.mock("@aws-sdk/client-ec2", () => {
@@ -64,6 +65,12 @@ vi.mock("@aws-sdk/client-ec2", () => {
       this.input = input;
     }
   }
+  class DescribeVolumesCommand {
+    input: { NextToken?: string };
+    constructor(input: { NextToken?: string }) {
+      this.input = input;
+    }
+  }
   class ModifyInstanceAttributeCommand {
     input: { InstanceId: string; InstanceType?: { Value: string } };
     constructor(input: { InstanceId: string; InstanceType?: { Value: string } }) {
@@ -81,6 +88,7 @@ vi.mock("@aws-sdk/client-ec2", () => {
     DescribeRegionsCommand,
     DescribeInstancesCommand,
     DescribeSecurityGroupsCommand,
+    DescribeVolumesCommand,
     StartInstancesCommand,
     StopInstancesCommand,
     RebootInstancesCommand,
@@ -130,6 +138,18 @@ vi.mock("@aws-sdk/client-s3", () => {
       this.input = input;
     }
   }
+  class GetBucketLoggingCommand {
+    input: { Bucket: string };
+    constructor(input: { Bucket: string }) {
+      this.input = input;
+    }
+  }
+  class GetBucketVersioningCommand {
+    input: { Bucket: string };
+    constructor(input: { Bucket: string }) {
+      this.input = input;
+    }
+  }
   return {
     S3Client,
     ListBucketsCommand,
@@ -138,6 +158,8 @@ vi.mock("@aws-sdk/client-s3", () => {
     PutPublicAccessBlockCommand,
     GetPublicAccessBlockCommand,
     GetBucketPolicyStatusCommand,
+    GetBucketLoggingCommand,
+    GetBucketVersioningCommand,
   };
 });
 
@@ -158,6 +180,42 @@ vi.mock("@aws-sdk/client-cost-explorer", () => {
     }
   }
   return { CostExplorerClient, GetCostAndUsageCommand };
+});
+
+vi.mock("@aws-sdk/client-iam", () => {
+  class IAMClient {
+    config: Record<string, unknown>;
+    constructor(config: Record<string, unknown>) {
+      this.config = config;
+    }
+    send(...args: unknown[]) {
+      return mocks.iamSend(...args);
+    }
+  }
+  class GetAccountSummaryCommand {
+    input: unknown;
+    constructor(input: unknown) {
+      this.input = input;
+    }
+  }
+  class ListUsersCommand {
+    input: unknown;
+    constructor(input: unknown) {
+      this.input = input;
+    }
+  }
+  class ListMFADevicesCommand {
+    input: { UserName?: string };
+    constructor(input: { UserName?: string }) {
+      this.input = input;
+    }
+  }
+  return {
+    IAMClient,
+    GetAccountSummaryCommand,
+    ListUsersCommand,
+    ListMFADevicesCommand,
+  };
 });
 
 import { AwsProvider, clearAwsRegionCache } from "@/lib/providers/aws";
@@ -224,6 +282,7 @@ beforeEach(() => {
   mocks.ec2Send.mockReset();
   mocks.s3Send.mockReset();
   mocks.ceSend.mockReset();
+  mocks.iamSend.mockReset();
 });
 
 describe("AwsProvider.listVMs", () => {
@@ -598,6 +657,122 @@ describe("AwsProvider remediation actions (Phase 8)", () => {
     expect(preview.currentState.policyIsPublic).toBe(true);
     expect(preview.currentState.publicAccessBlock).toBeNull();
     expect(preview.changes).toMatchObject({ blocksAllPublicAccess: true });
+  });
+});
+
+describe("AwsProvider.scanSecurity", () => {
+  it("flags the root account and console users without MFA", async () => {
+    mocks.ec2Send.mockImplementation(
+      async (cmd: { constructor: { name: string } }) => {
+        if (cmd.constructor.name === "DescribeRegionsCommand") return regionsResponse();
+        if (cmd.constructor.name === "DescribeSecurityGroupsCommand") {
+          return { SecurityGroups: [] };
+        }
+        if (cmd.constructor.name === "DescribeVolumesCommand") return { Volumes: [] };
+        throw new Error("unexpected ec2 command");
+      }
+    );
+    mocks.s3Send.mockResolvedValue({ Buckets: [] });
+    mocks.iamSend.mockImplementation(
+      async (cmd: { constructor: { name: string } }) => {
+        const name = cmd.constructor.name;
+        if (name === "GetAccountSummaryCommand") {
+          return { SummaryMap: { AccountMFAEnabled: 0, AccountAccessKeysPresent: 1 } };
+        }
+        if (name === "ListUsersCommand") {
+          return {
+            Users: [
+              { UserName: "alice", PasswordLastUsed: new Date() },
+              { UserName: "svc-bot" }, // programmatic-only — no PasswordLastUsed
+            ],
+          };
+        }
+        if (name === "ListMFADevicesCommand") return { MFADevices: [] };
+        throw new Error("unexpected iam command");
+      }
+    );
+
+    const findings = await makeProvider("acc-iam").scanSecurity();
+
+    const root = findings.find(
+      (f) => f.findingType === "no_mfa" && f.externalId === "iam:root"
+    );
+    expect(root).toBeDefined();
+    expect(root?.severity).toBe("critical");
+    expect(root?.description).toMatch(/access keys present/);
+
+    const alice = findings.find((f) => f.externalId === "iam:alice");
+    expect(alice).toBeDefined();
+    expect(alice?.severity).toBe("high");
+
+    expect(findings.find((f) => f.externalId === "iam:svc-bot")).toBeUndefined();
+  });
+
+  it("flags buckets without logging/versioning and unencrypted volumes", async () => {
+    mocks.ec2Send.mockImplementation(
+      async (cmd: { constructor: { name: string } }) => {
+        if (cmd.constructor.name === "DescribeRegionsCommand") return regionsResponse();
+        if (cmd.constructor.name === "DescribeSecurityGroupsCommand") {
+          return { SecurityGroups: [] };
+        }
+        if (cmd.constructor.name === "DescribeVolumesCommand") {
+          return {
+            Volumes: [
+              { VolumeId: "vol-enc", Encrypted: true },
+              {
+                VolumeId: "vol-plain",
+                Encrypted: false,
+                Tags: [{ Key: "Name", Value: "db" }],
+              },
+            ],
+          };
+        }
+        throw new Error("unexpected ec2 command");
+      }
+    );
+    mocks.s3Send.mockImplementation(
+      async (cmd: { constructor: { name: string } }) => {
+        const name = cmd.constructor.name;
+        if (name === "ListBucketsCommand") return { Buckets: [{ Name: "data" }] };
+        if (name === "GetBucketPolicyStatusCommand") {
+          throw Object.assign(new Error("denied"), { name: "AccessDenied" });
+        }
+        if (name === "GetPublicAccessBlockCommand") {
+          return { PublicAccessBlockConfiguration: {} };
+        }
+        if (name === "GetBucketLoggingCommand") return {};
+        if (name === "GetBucketVersioningCommand") return { Status: "Suspended" };
+        throw new Error(`unexpected s3 command ${name}`);
+      }
+    );
+    mocks.iamSend.mockResolvedValue({
+      SummaryMap: { AccountMFAEnabled: 1 },
+      Users: [],
+    });
+
+    const findings = await makeProvider("acc-config").scanSecurity();
+
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        findingType: "storage_logging_disabled",
+        externalId: "data",
+        severity: "low",
+      })
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        findingType: "storage_versioning_disabled",
+        externalId: "data",
+      })
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        findingType: "unencrypted_storage",
+        externalId: "vol-plain",
+        severity: "medium",
+      })
+    );
+    expect(findings.some((f) => f.externalId === "vol-enc")).toBe(false);
   });
 });
 

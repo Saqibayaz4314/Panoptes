@@ -24,8 +24,12 @@ import type {
   RemediationActionType,
 } from "./types";
 import {
+  buildNoMfaFinding,
   buildOpenPortFinding,
   buildPublicBucketFinding,
+  buildStorageLoggingDisabledFinding,
+  buildStorageVersioningDisabledFinding,
+  buildUnencryptedStorageFinding,
 } from "@/lib/security/rules";
 
 // ---------------------------------------------------------------------------
@@ -432,8 +436,7 @@ export class MockProvider implements CloudProvider {
    * Deterministic by construction (no PRNG jitter): the same account always
    * reports the same findings, which keeps the convergence sweep stable.
    * The public-bucket finding references the account's first generated
-   * bucket so the UI ties back to the mock fleet. IAM no-MFA check:
-   * intentionally SKIPPED in v1 (documented deviation from spec §4).
+   * bucket so the UI ties back to the mock fleet.
    *
    * Severities are curated to cover the full ladder (critical/high/medium/
    * low) — the hand-crafted low finding is mock-only storytelling, not a
@@ -480,6 +483,17 @@ export class MockProvider implements CloudProvider {
           resourceName: "internal-shared",
         },
       },
+      // high — console user without MFA
+      buildNoMfaFinding("mock-console-user", "user"),
+      // medium — unencrypted EBS volume
+      buildUnencryptedStorageFinding("vol-mock-00000001", {
+        resourceName: "app-data",
+        resourceType: "EBS volume",
+      }),
+      // low — bucket logging off
+      buildStorageLoggingDisabledFinding(publicBucket),
+      // low — bucket versioning off
+      buildStorageVersioningDisabledFinding(publicBucket),
     ];
   }
 

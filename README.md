@@ -20,6 +20,7 @@ Website: [panoptes.software](https://panoptes.software). User instructions: [/do
 | Provider remediation and Kubernetes rollout | API/CLI implementations with previews/request/evidence paths. Main web controls and security/provider acceptance remain incomplete |
 | Reports | Existing spreadsheet button; new PDF, scheduled email/history and expiring JSON share-link APIs/CLI |
 | Organizations and sessions | Existing invitation/role UI plus new membership switching, ownership, cascade deletion and session APIs/CLI. Not all have web controls |
+| Security hardening | Deep CSPM checks with CIS mapping, org security event log + CSP violation intake, Terraform-state secrets scan, scoped API keys (Bearer subset), org IP allowlist, and WebAuthn passkeys — all unit/route tested. Passkey enrollment needs a live-browser acceptance pass; see [implementation status](docs/IMPLEMENTATION_STATUS.md) |
 | Commercial lifecycle | Canonical plans/trial plus Stripe checkout/portal/webhook code. Configuration and real Stripe test-mode acceptance remain required |
 
 Source evidence and remaining gaps: [feature matrix](docs/FEATURE_MATRIX.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), [claim review](docs/CLAIMS_REVIEW_2026-10-26.md), [detailed feature history](PROGRESS.md).
@@ -38,7 +39,7 @@ npm run cli -- vm list
 npm run cli -- --help
 ```
 
-For a local server, pass its exact URL: `npm run cli -- login --server http://127.0.0.1:3107`. A globally installed client can lag behind this checkout. See [CLI guide](packages/cli/README.md) for profiles, exports, confirmation, TOTP and current command help. The CLI uses cookie sessions; scoped API-key/Bearer tokens are future scope.
+For a local server, pass its exact URL: `npm run cli -- login --server http://127.0.0.1:3107`. A globally installed client can lag behind this checkout. See [CLI guide](packages/cli/README.md) for profiles, exports, confirmation, TOTP and current command help. The CLI uses cookie sessions; scoped API keys exist for a Bearer subset of server APIs (findings, summary, resources, billing summary) and are managed in Settings, not via the CLI.
 
 ## Local development
 

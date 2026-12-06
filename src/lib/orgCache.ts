@@ -15,6 +15,7 @@
 
 import CloudAccount from "@/models/CloudAccount";
 import K8sCluster from "@/models/K8sCluster";
+import Organization from "@/models/Organization";
 import type { Types } from "mongoose";
 
 const CACHE_TTL_MS = 30_000; // 30 seconds
@@ -26,6 +27,7 @@ interface CacheEntry<T> {
 
 const accountCache = new Map<string, CacheEntry<Types.ObjectId[]>>();
 const clusterCache = new Map<string, CacheEntry<Types.ObjectId[]>>();
+const ipAllowlistCache = new Map<string, CacheEntry<string[]>>();
 
 /** Returns cached accountIds for the given org, refreshing after 30s. */
 export async function getOrgAccountIds(
@@ -64,10 +66,35 @@ export async function getOrgClusterIds(
 }
 
 /**
+ * Slice E: cached org IP allowlist — read on EVERY session resolution
+ * (NextAuth session callback), so it gets the same 30s treatment as
+ * account/cluster ids. Empty array = feature disabled.
+ */
+export async function getOrgIpAllowlist(organizationId: string): Promise<string[]> {
+  const now = Date.now();
+  const cached = ipAllowlistCache.get(organizationId);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
+  const org = await Organization.findById(organizationId)
+    .select("allowedIpCidrs")
+    .lean();
+  const cidrs = org?.allowedIpCidrs ?? [];
+  ipAllowlistCache.set(organizationId, { value: cidrs, expiresAt: now + CACHE_TTL_MS });
+  return cidrs;
+}
+
+/**
  * Invalidate org caches immediately — call this after adding/removing a cloud
  * account or cluster so the next request gets fresh data.
  */
 export function invalidateOrgCache(organizationId: string): void {
   accountCache.delete(organizationId);
   clusterCache.delete(organizationId);
+}
+
+/** Invalidate only the IP allowlist cache (settings route add/remove). */
+export function invalidateIpAllowlistCache(organizationId: string): void {
+  ipAllowlistCache.delete(organizationId);
 }

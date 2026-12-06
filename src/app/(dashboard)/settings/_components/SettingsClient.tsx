@@ -14,6 +14,7 @@
 import * as React from "react";
 import { signOut } from "next-auth/react";
 import { QRCodeSVG } from "qrcode.react";
+import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -21,15 +22,18 @@ import {
   CircleCheck,
   Cloud,
   Copy,
+  Fingerprint,
   KeyRound,
   Loader2,
   Lock,
+  Network,
   Plus,
   RefreshCw,
   ShieldCheck,
   ShieldOff,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -113,6 +117,22 @@ interface PendingInvite {
   inviteLink: string;
   createdAt: string | null;
   expiresAt: string | null;
+}
+
+/** Scope a script/CI key may carry — mirrors API_KEY_SCOPES on the server. */
+type ApiKeyScope = "security:read" | "resources:read" | "billing:read";
+
+/** One row of /api/settings/api-keys — the secret is never returned. */
+interface ApiKeyItem {
+  id: string;
+  keyId: string;
+  name: string;
+  scopes: ApiKeyScope[];
+  last4: string;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
 }
 
 interface SettingsClientProps {
@@ -946,6 +966,922 @@ function TwoFactorSection() {
 }
 
 /* ---------------------------------------------------------------------------
+ * Section — API keys (Slice D)
+ * ------------------------------------------------------------------------- */
+
+const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
+  "security:read": "Security",
+  "resources:read": "Resources",
+  "billing:read": "Billing",
+};
+
+const API_KEY_SCOPE_DESCRIPTIONS: Record<ApiKeyScope, string> = {
+  "security:read": "Read security findings and posture summaries",
+  "resources:read": "List and filter cloud resources",
+  "billing:read": "Read cost totals and billing summaries",
+};
+
+function ApiKeysSection({ canWrite }: { canWrite: boolean }) {
+  const [keys, setKeys] = React.useState<ApiKeyItem[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [name, setName] = React.useState("");
+  const [scopes, setScopes] = React.useState<Set<ApiKeyScope>>(
+    new Set(["resources:read"])
+  );
+  const [creating, setCreating] = React.useState(false);
+  // Non-null only while the plaintext-once dialog is showing the new key.
+  const [createdKey, setCreatedKey] = React.useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = React.useState<ApiKeyItem | null>(null);
+  const [revoking, setRevoking] = React.useState(false);
+
+  const loadKeys = React.useCallback(async () => {
+    try {
+      setError(null);
+      const res = await apiGet<{ keys: ApiKeyItem[] }>("/api/settings/api-keys");
+      setKeys(res.keys);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load API keys");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadKeys();
+  }, [loadKeys]);
+
+  function resetDialog() {
+    setCreateOpen(false);
+    setName("");
+    setScopes(new Set(["resources:read"]));
+    setCreatedKey(null);
+  }
+
+  function toggleScope(scope: ApiKeyScope) {
+    setScopes((prev) => {
+      const next = new Set(prev);
+      if (next.has(scope)) next.delete(scope);
+      else next.add(scope);
+      return next;
+    });
+  }
+
+  async function handleCreate() {
+    if (name.trim().length === 0 || scopes.size === 0) return;
+    setCreating(true);
+    try {
+      const res = await apiPostJSON<{ key: string }>("/api/settings/api-keys", {
+        name: name.trim(),
+        scopes: Array.from(scopes),
+      });
+      setCreatedKey(res.key);
+      await loadKeys();
+    } catch (err) {
+      toast.error("Couldn't create the API key", {
+        description:
+          err instanceof ApiClientError ? err.message : "Please try again.",
+      });
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function copyPlaintext() {
+    if (!createdKey) return;
+    try {
+      await navigator.clipboard.writeText(createdKey);
+      toast.success("API key copied");
+    } catch {
+      toast.info("Copy the key manually", { description: createdKey });
+    }
+  }
+
+  async function handleRevoke() {
+    if (!revokeTarget) return;
+    setRevoking(true);
+    try {
+      const res = await fetch(`/api/settings/api-keys/${revokeTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const message =
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Revoke failed (${res.status})`;
+        toast.error(`Couldn't revoke ${revokeTarget.name}`, { description: message });
+        return;
+      }
+      toast.success(`${revokeTarget.name} revoked`, {
+        description: "Requests with this key are now rejected.",
+      });
+      setRevokeTarget(null);
+      await loadKeys();
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="settings-api-keys" className="space-y-4">
+      <SectionHeading
+        icon={KeyRound}
+        title="API keys"
+        description="Scoped read-only keys for scripts and CI. Secrets are stored as hashes and shown exactly once."
+        right={
+          canWrite ? (
+            <Button
+              onClick={() => setCreateOpen(true)}
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              Create API key
+            </Button>
+          ) : (
+            <p className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-muted-foreground">
+              Read-only access
+            </p>
+          )
+        }
+      />
+
+      {keys === null && !error ? (
+        <SkeletonLoader variant="table" count={2} />
+      ) : error ? (
+        <EmptyState icon={AlertTriangle} title="Couldn't load API keys" description={error} />
+      ) : keys !== null && keys.length === 0 ? (
+        <EmptyState
+          icon={KeyRound}
+          title="No API keys yet"
+          description={
+            canWrite
+              ? "Create a scoped key for your scripts, CI pipelines or dashboards."
+              : "No organization API keys have been created yet."
+          }
+        />
+      ) : keys !== null ? (
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[680px] text-left">
+            <thead>
+              <tr className="border-b border-border bg-surface-hover/50">
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                  Name
+                </th>
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                  Scopes
+                </th>
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                  Created
+                </th>
+                <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                  Last used
+                </th>
+                {canWrite ? (
+                  <th className="px-4 py-2.5 text-right text-xs font-medium text-muted-foreground">
+                    Actions
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {keys.map((key) => (
+                <tr
+                  key={key.id}
+                  className="border-b border-border transition-colors last:border-b-0 hover:bg-surface-hover/30"
+                >
+                  <td className="px-4 py-3">
+                    <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+                      {key.name}
+                      {key.revokedAt ? (
+                        <span className="rounded-full border border-accent-error/25 bg-accent-error/10 px-1.5 py-px text-[10px] font-semibold text-accent-error">
+                          Revoked
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                      {key.keyId.slice(0, 14)}…{key.last4}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {key.scopes.map((scope) => (
+                        <span
+                          key={scope}
+                          title={API_KEY_SCOPE_DESCRIPTIONS[scope]}
+                          className="rounded-full border border-border bg-surface-hover/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                        >
+                          {API_KEY_SCOPE_LABELS[scope] ?? scope}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">
+                    {relativeTime(key.createdAt)}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">
+                    {key.lastUsedAt ? relativeTime(key.lastUsedAt) : "Never"}
+                  </td>
+                  {canWrite ? (
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setRevokeTarget(key)}
+                          disabled={key.revokedAt !== null}
+                          aria-label={`Revoke ${key.name}`}
+                          className="text-accent-error hover:bg-accent-error/10 hover:text-accent-error"
+                        >
+                          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {/* Create dialog — switches to the plaintext-once view on success */}
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open) resetDialog();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {createdKey ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>API key created</DialogTitle>
+                <DialogDescription>
+                  This is the only time the full key is shown. Store it somewhere
+                  safe — it can never be recovered.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-muted p-3">
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                  />
+                  <code className="min-w-0 flex-1 select-all break-all font-mono text-xs text-foreground">
+                    {createdKey}
+                  </code>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void copyPlaintext()}
+                    aria-label="Copy API key"
+                    className="shrink-0"
+                  >
+                    <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                    Copy
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Use it as{" "}
+                  <code className="font-mono">Authorization: Bearer &lt;key&gt;</code>.
+                  Treat it like a password.
+                </p>
+              </div>
+              <DialogFooter>
+                <Button
+                  onClick={resetDialog}
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover"
+                >
+                  I&apos;ve saved the key
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>Create API key</DialogTitle>
+                <DialogDescription>
+                  A read-only key for scripts and CI. Pick the data it may access.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="api-key-name">Name</Label>
+                  <Input
+                    id="api-key-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="CI pipeline"
+                    maxLength={80}
+                    autoFocus
+                    disabled={creating}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Scopes</Label>
+                  <div className="space-y-2.5 rounded-lg border border-border p-3">
+                    {(Object.keys(API_KEY_SCOPE_LABELS) as ApiKeyScope[]).map(
+                      (scope) => (
+                        <label
+                          key={scope}
+                          className="flex cursor-pointer items-start gap-2.5"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={scopes.has(scope)}
+                            onChange={() => toggleScope(scope)}
+                            disabled={creating}
+                            className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+                          />
+                          <span className="text-sm">
+                            <span className="block font-medium text-foreground">
+                              {API_KEY_SCOPE_LABELS[scope]}
+                            </span>
+                            <span className="block text-xs text-muted-foreground">
+                              {API_KEY_SCOPE_DESCRIPTIONS[scope]}
+                            </span>
+                          </span>
+                        </label>
+                      )
+                    )}
+                  </div>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="ghost" onClick={resetDialog} disabled={creating}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => void handleCreate()}
+                  disabled={creating || name.trim().length === 0 || scopes.size === 0}
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover"
+                >
+                  {creating ? (
+                    <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <KeyRound aria-hidden="true" className="h-4 w-4" />
+                  )}
+                  Create key
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Revoke confirmation */}
+      <Dialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRevokeTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Revoke {revokeTarget?.name}?</DialogTitle>
+            <DialogDescription>
+              Requests using this key will be rejected immediately. This cannot
+              be undone — create a new key if you still need one.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setRevokeTarget(null)}
+              disabled={revoking}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void handleRevoke()}
+              disabled={revoking}
+            >
+              {revoking ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+              )}
+              Revoke key
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Section — Passkeys (Slice F)
+ * ------------------------------------------------------------------------- */
+
+/** One row of /api/auth/passkeys — credential metadata only, never keys. */
+interface PasskeyItem {
+  id: string;
+  deviceLabel: string;
+  transports: string[];
+  counter: number;
+  createdAt: string | null;
+}
+
+/**
+ * Self-service WebAuthn enrollment + removal. Available to every signed-in
+ * user (it manages their OWN credentials — the API scopes by userId).
+ * Enrollment runs navigator.credentials.create() via @simplewebauthn/browser
+ * inside the dialog button's user gesture.
+ */
+function PasskeysSection() {
+  const [passkeys, setPasskeys] = React.useState<PasskeyItem[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [enrollOpen, setEnrollOpen] = React.useState(false);
+  const [deviceLabel, setDeviceLabel] = React.useState("");
+  const [enrolling, setEnrolling] = React.useState(false);
+  const [removeTarget, setRemoveTarget] = React.useState<PasskeyItem | null>(null);
+  const [removing, setRemoving] = React.useState(false);
+  const [supported] = React.useState(() => browserSupportsWebAuthn());
+
+  const loadPasskeys = React.useCallback(async () => {
+    try {
+      setError(null);
+      const res = await apiGet<{ passkeys: PasskeyItem[] }>("/api/auth/passkeys");
+      setPasskeys(res.passkeys);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to load passkeys"
+      );
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadPasskeys();
+  }, [loadPasskeys]);
+
+  async function handleEnroll() {
+    setEnrolling(true);
+    try {
+      const beginRes = await fetch("/api/auth/passkeys/register/begin", {
+        cache: "no-store",
+      });
+      if (!beginRes.ok) {
+        const body = await beginRes.json().catch(() => null);
+        throw new Error(
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : "Couldn't start enrollment"
+        );
+      }
+      const { options } = (await beginRes.json()) as {
+        options: Parameters<typeof startRegistration>[0]["optionsJSON"];
+      };
+
+      let registration: Awaited<ReturnType<typeof startRegistration>>;
+      try {
+        registration = await startRegistration({ optionsJSON: options });
+      } catch {
+        // User cancelled the authenticator dialog — quietly reset.
+        setEnrolling(false);
+        return;
+      }
+
+      const verifyRes = await fetch("/api/auth/passkeys/register/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          response: registration,
+          deviceLabel: deviceLabel.trim(),
+        }),
+      });
+      if (!verifyRes.ok) {
+        const body = await verifyRes.json().catch(() => null);
+        throw new Error(
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : "Enrollment failed"
+        );
+      }
+
+      toast.success("Passkey enrolled", {
+        description:
+          "You can now sign in with this device instead of your password.",
+      });
+      setEnrollOpen(false);
+      setDeviceLabel("");
+      await loadPasskeys();
+    } catch (err) {
+      toast.error("Couldn't enroll the passkey", {
+        description: err instanceof Error ? err.message : "Please try again.",
+      });
+    } finally {
+      setEnrolling(false);
+    }
+  }
+
+  async function handleRemove() {
+    if (!removeTarget) return;
+    setRemoving(true);
+    try {
+      const res = await fetch(`/api/auth/passkeys/${removeTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const message =
+          body && typeof body === "object" && "error" in body
+            ? String((body as { error: unknown }).error)
+            : `Remove failed (${res.status})`;
+        toast.error("Couldn't remove the passkey", { description: message });
+        return;
+      }
+      toast.success("Passkey removed");
+      setRemoveTarget(null);
+      await loadPasskeys();
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="settings-passkeys" className="space-y-4">
+      <SectionHeading
+        icon={Fingerprint}
+        title="Passkeys"
+        description="Phishing-resistant sign-in with a fingerprint, face scan or hardware key."
+        right={
+          supported ? (
+            <Button
+              onClick={() => setEnrollOpen(true)}
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              Add passkey
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {!supported ? (
+        <div className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">
+          This browser doesn&apos;t support WebAuthn passkeys. Use a current
+          version of Chrome, Safari, Edge or Firefox.
+        </div>
+      ) : passkeys === null && !error ? (
+        <SkeletonLoader variant="table" count={2} />
+      ) : error ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Couldn't load passkeys"
+          description={error}
+        />
+      ) : passkeys !== null && passkeys.length === 0 ? (
+        <EmptyState
+          icon={Fingerprint}
+          title="No passkeys yet"
+          description="Add one to sign in with your device instead of a password. Once a passkey is enrolled, sign-in always asks for it."
+        />
+      ) : passkeys !== null ? (
+        <div className="rounded-lg border border-border bg-surface">
+          <ul>
+            {passkeys.map((pk) => (
+              <li
+                key={pk.id}
+                className="flex flex-wrap items-center justify-between gap-4 border-b border-border p-4 text-sm last:border-b-0"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-accent-primary/30 bg-accent-primary/10 text-accent-primary">
+                    <Fingerprint aria-hidden="true" className="h-4 w-4" />
+                  </span>
+                  <div className="leading-tight">
+                    <p className="font-medium text-foreground">
+                      {pk.deviceLabel || "Unnamed passkey"}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Added {relativeTime(pk.createdAt)}
+                      {pk.transports.length > 0
+                        ? ` • ${pk.transports.join(", ")}`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setRemoveTarget(pk)}
+                  disabled={removing}
+                  aria-label={`Remove ${pk.deviceLabel || "passkey"}`}
+                  className="text-accent-error hover:bg-accent-error/10 hover:text-accent-error"
+                >
+                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {/* Enroll dialog — the browser prompt fires from the button click */}
+      <Dialog
+        open={enrollOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEnrollOpen(false);
+            setDeviceLabel("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add a passkey</DialogTitle>
+            <DialogDescription>
+              Your browser will ask for a fingerprint, face scan, PIN or
+              hardware key. The credential stays on your device — only a
+              non-secret public key is stored in Panoptes.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="passkey-label">Device name (optional)</Label>
+            <Input
+              id="passkey-label"
+              value={deviceLabel}
+              onChange={(e) => setDeviceLabel(e.target.value)}
+              placeholder="Work MacBook"
+              maxLength={80}
+              disabled={enrolling}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setEnrollOpen(false);
+                setDeviceLabel("");
+              }}
+              disabled={enrolling}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void handleEnroll()}
+              disabled={enrolling}
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
+            >
+              {enrolling ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <Fingerprint aria-hidden="true" className="h-4 w-4" />
+              )}
+              Create passkey
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove confirmation */}
+      <Dialog
+        open={removeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Remove {removeTarget?.deviceLabel || "this passkey"}?
+            </DialogTitle>
+            <DialogDescription>
+              This device will no longer sign you in. If it was your only
+              passkey, you&apos;ll go back to password-only sign-in.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setRemoveTarget(null)}
+              disabled={removing}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void handleRemove()}
+              disabled={removing}
+            >
+              {removing ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+              )}
+              Remove passkey
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Section — IP allowlist (Slice E, owner only)
+ * ------------------------------------------------------------------------- */
+
+function IpAllowlistSection() {
+  const [entries, setEntries] = React.useState<string[] | null>(null);
+  const [currentIp, setCurrentIp] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [cidrInput, setCidrInput] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  // A change the server refused because it would lock the owner out —
+  // resubmitting requires explicit confirmation.
+  const [pendingLockout, setPendingLockout] = React.useState<{
+    action: "add" | "remove";
+    cidr: string;
+  } | null>(null);
+
+  const load = React.useCallback(async () => {
+    try {
+      setError(null);
+      const res = await apiGet<{ allowedIpCidrs: string[]; currentIp: string }>(
+        "/api/settings/ip-allowlist"
+      );
+      setEntries(res.allowedIpCidrs);
+      setCurrentIp(res.currentIp);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to load the allowlist"
+      );
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function submit(
+    action: "add" | "remove",
+    cidr: string,
+    confirmLockout = false
+  ) {
+    setBusy(true);
+    try {
+      const res = await apiPostJSON<{
+        allowedIpCidrs: string[];
+        currentIp: string;
+      }>("/api/settings/ip-allowlist", { action, cidr, confirmLockout });
+      setEntries(res.allowedIpCidrs);
+      setCurrentIp(res.currentIp);
+      setCidrInput("");
+      toast.success(action === "add" ? "IP range added" : "IP range removed");
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === "lockout_risk") {
+        setPendingLockout({ action, cidr });
+        return;
+      }
+      toast.error(
+        action === "add" ? "Couldn't add the IP range" : "Couldn't remove the IP range",
+        {
+          description:
+            err instanceof ApiClientError ? err.message : "Please try again.",
+        }
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="settings-ip-allowlist" className="space-y-4">
+      <SectionHeading
+        icon={Network}
+        title="IP allowlist"
+        description="Restrict sign-ins to specific IP ranges. An empty list means any IP may sign in."
+      />
+
+      <div className="space-y-3 rounded-lg border border-border bg-surface p-4">
+        {entries === null && !error ? (
+          <SkeletonLoader variant="table" count={1} />
+        ) : error ? (
+          <p role="alert" className="text-sm text-accent-error">
+            {error}
+          </p>
+        ) : entries !== null ? (
+          <>
+            {entries.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No restrictions — members can sign in from any IP.
+              </p>
+            ) : (
+              <>
+                <p className="flex items-center gap-1.5 text-xs font-medium text-warning">
+                  <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  Active — sign-ins are only allowed from the ranges below.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {entries.map((cidr) => (
+                    <span
+                      key={cidr}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-hover/60 px-2.5 py-1 font-mono text-xs text-foreground"
+                    >
+                      {cidr}
+                      <button
+                        type="button"
+                        onClick={() => void submit("remove", cidr)}
+                        disabled={busy}
+                        aria-label={`Remove ${cidr}`}
+                        className="text-muted-foreground transition-colors hover:text-accent-error"
+                      >
+                        <X aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              <Label htmlFor="ip-allowlist-cidr" className="sr-only">
+                CIDR range
+              </Label>
+              <Input
+                id="ip-allowlist-cidr"
+                value={cidrInput}
+                onChange={(e) => setCidrInput(e.target.value)}
+                placeholder="e.g. 203.0.113.0/24 or 2001:db8::/32"
+                disabled={busy}
+                className="max-w-xs font-mono"
+              />
+              <Button
+                onClick={() => void submit("add", cidrInput.trim())}
+                disabled={busy || cidrInput.trim().length === 0}
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
+              >
+                {busy ? (
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                )}
+                Add range
+              </Button>
+            </div>
+
+            {currentIp && currentIp !== "unknown" ? (
+              <p className="text-xs text-muted-foreground">
+                Your current IP: <span className="font-mono">{currentIp}</span>.
+                Removing the only range that covers it signs every member out.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      {/* Lockout confirmation — the server refused without confirmLockout */}
+      <Dialog
+        open={pendingLockout !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLockout(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>This change blocks your current IP</DialogTitle>
+            <DialogDescription>
+              After this change, sessions from{" "}
+              <span className="font-mono">{currentIp ?? "your IP"}</span> will be
+              rejected. You would be signed out and unable to sign back in until
+              support lifts the restriction.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setPendingLockout(null)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={() => {
+                const pending = pendingLockout;
+                if (!pending) return;
+                setPendingLockout(null);
+                void submit(pending.action, pending.cidr, true);
+              }}
+            >
+              {busy ? (
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              ) : (
+                <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+              )}
+              Block my IP too
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
  * Section 2 — Profile + password change
  * ------------------------------------------------------------------------- */
 
@@ -1468,6 +2404,147 @@ function TeamSection({ currentUserEmail }: { currentUserEmail: string }) {
 }
 
 /* ---------------------------------------------------------------------------
+ * Promo links (owner only)
+ * ------------------------------------------------------------------------- */
+
+interface PromoLinkItem {
+  token: string;
+  url: string;
+  expiresAt: string;
+  trialDays: number;
+  noAi: boolean;
+  maxUses: number | null;
+  uses: number;
+  createdAt: string | null;
+}
+
+function PromoLinksSection() {
+  const [links, setLinks] = React.useState<PromoLinkItem[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [creating, setCreating] = React.useState(false);
+
+  const loadLinks = React.useCallback(async () => {
+    try {
+      setError(null);
+      const res = await apiGet<{ links: PromoLinkItem[] }>(
+        "/api/settings/promo-links"
+      );
+      setLinks(res.links);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to load promo links"
+      );
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadLinks();
+  }, [loadLinks]);
+
+  async function handleCreate() {
+    setCreating(true);
+    try {
+      const res = await apiPostJSON<{ link: PromoLinkItem }>(
+        "/api/settings/promo-links",
+        {}
+      );
+      setLinks((prev) => [res.link, ...(prev ?? [])]);
+      toast.success("Promo link created", {
+        description: "It's valid for 10 days — anyone can use it once to sign up.",
+      });
+    } catch (err) {
+      toast.error("Couldn't create the promo link", {
+        description:
+          err instanceof ApiClientError ? err.message : "Please try again.",
+      });
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function copyLink(link: PromoLinkItem) {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      toast.success("Link copied", { description: "Paste it anywhere." });
+    } catch {
+      toast.error("Couldn't copy — select the link text manually");
+    }
+  }
+
+  const activeLinks = (links ?? []).filter(
+    (l) => new Date(l.expiresAt).getTime() > Date.now()
+  );
+
+  return (
+    <section aria-labelledby="promo-links-h">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="promo-links-h" className="text-base font-semibold text-foreground">
+            Promo links
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            A shareable signup link that gives new accounts a 2-month Pro
+            trial (AI Copilot stays off for them). Each link expires after
+            10 days.
+          </p>
+        </div>
+        <Button onClick={() => void handleCreate()} disabled={creating}>
+          {creating ? (
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          ) : (
+            <Plus aria-hidden="true" className="h-4 w-4" />
+          )}
+          Create link
+        </Button>
+      </div>
+
+      {error ? (
+        <p className="mt-4 text-sm text-error">{error}</p>
+      ) : null}
+
+      {links === null ? (
+        <SkeletonLoader className="mt-4 h-24 w-full rounded-lg" />
+      ) : activeLinks.length === 0 ? (
+        <p className="mt-4 text-sm text-muted-foreground">
+          No active promo links. Create one and share it with your network.
+        </p>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {activeLinks.map((link) => (
+            <li
+              key={link.token}
+              className="rounded-lg border border-border bg-card p-4"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="truncate font-mono text-xs text-muted-foreground">
+                    {link.url}
+                  </p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {link.trialDays}-day Pro trial · AI Copilot off ·{" "}
+                    {link.uses} signup{link.uses === 1 ? "" : "s"} · expires{" "}
+                    {relativeTime(link.expiresAt)}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => void copyLink(link)}
+                >
+                  <Copy aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
+                  Copy link
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------------------
  * Page shell
  * ------------------------------------------------------------------------- */
 
@@ -1496,6 +2573,10 @@ export default function SettingsClient({
       <BillingSection />
       <AccountsSection canWrite={canWrite} />
       <TwoFactorSection />
+      <PasskeysSection />
+      <ApiKeysSection canWrite={canWrite} />
+      {role === "owner" ? <IpAllowlistSection /> : null}
+      {role === "owner" ? <PromoLinksSection /> : null}
       <PlanLocked feature="webhook_alerts" title="Webhooks" description="Send signed events to your own endpoints.">
         <WebhooksSection canWrite={canWrite} />
       </PlanLocked>

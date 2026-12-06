@@ -32,6 +32,11 @@ export interface SubscriptionDto {
     aiQueriesPerDay: number | null;
   };
   usage: { cloudAccounts: number; resources: number; members: number };
+  /**
+   * Promo signups: true while the account is on its extended promotional
+   * trial (ai_copilot is already forced off in `features` above).
+   */
+  promoNoAi: boolean;
   billing: {
     /** Is the caller the organization owner? */
     canManage: boolean;

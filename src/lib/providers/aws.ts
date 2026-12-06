@@ -25,6 +25,7 @@ import {
   DescribeInstancesCommand,
   DescribeRegionsCommand,
   DescribeSecurityGroupsCommand,
+  DescribeVolumesCommand,
   EC2Client,
   ModifyInstanceAttributeCommand,
   RebootInstancesCommand,
@@ -37,7 +38,9 @@ import {
 } from "@aws-sdk/client-ec2";
 import {
   GetBucketLocationCommand,
+  GetBucketLoggingCommand,
   GetBucketPolicyStatusCommand,
+  GetBucketVersioningCommand,
   GetPublicAccessBlockCommand,
   ListBucketsCommand,
   PutBucketAclCommand,
@@ -49,11 +52,22 @@ import {
   CostExplorerClient,
   GetCostAndUsageCommand,
 } from "@aws-sdk/client-cost-explorer";
+import {
+  GetAccountSummaryCommand,
+  IAMClient,
+  ListMFADevicesCommand,
+  ListUsersCommand,
+  type User,
+} from "@aws-sdk/client-iam";
 
 import {
   awsProtocolExposesPorts,
+  buildNoMfaFinding,
   buildOpenPortFinding,
   buildPublicBucketFinding,
+  buildStorageLoggingDisabledFinding,
+  buildStorageVersioningDisabledFinding,
+  buildUnencryptedStorageFinding,
   isWorldCidr,
   riskyPortsInSpec,
 } from "@/lib/security/rules";
@@ -486,28 +500,32 @@ export class AwsProvider implements CloudProvider {
 
   // -------------------------------------------------------------------------
   // Security posture scan (Module D) — read-only checks only.
-  // IAM no-MFA check: intentionally SKIPPED in v1 (documented deviation).
+  // IAM no-MFA: root account (GetAccountSummary) + console-capable users
+  // (ListUsers + ListMFADevices).
   //
-  // ONE S3 client and ONE EC2 client per region are constructed for the
-  // whole scan and reused across every check — never per finding.
+  // ONE SDK client per service is constructed for the whole scan and reused
+  // across every check — never per finding.
   // -------------------------------------------------------------------------
 
   async scanSecurity(): Promise<NormalizedSecurityFinding[]> {
     const findings: NormalizedSecurityFinding[] = [];
 
-    // Both halves are independent; a failure in one half is tolerated
+    // All halves are independent; a failure in one half is tolerated
     // per-resource below and must never fail the account scan wholesale.
     await Promise.all([
-      this.scanPublicS3Buckets(findings),
+      this.scanS3Buckets(findings),
       this.scanOpenSecurityGroupPorts(findings),
+      this.scanIamMfa(findings),
+      this.scanEbsEncryption(findings),
     ]);
 
     return findings;
   }
 
   /** S3: flag buckets whose policy status reports them public (or whose
-   * public-access block is entirely disabled). */
-  private async scanPublicS3Buckets(
+   * public-access block is entirely disabled), plus buckets without access
+   * logging or object versioning. */
+  private async scanS3Buckets(
     findings: NormalizedSecurityFinding[]
   ): Promise<void> {
     // ListBuckets must be issued against us-east-1 (same as listStorage).
@@ -567,6 +585,28 @@ export class AwsProvider implements CloudProvider {
         }
       } catch {
         // Insufficient permissions on this bucket — skip it quietly.
+      }
+
+      try {
+        const logging = await client.send(
+          new GetBucketLoggingCommand({ Bucket: name })
+        );
+        if (!logging.LoggingEnabled) {
+          findings.push(buildStorageLoggingDisabledFinding(name));
+        }
+      } catch {
+        // AccessDenied on logging config — skip quietly.
+      }
+
+      try {
+        const versioning = await client.send(
+          new GetBucketVersioningCommand({ Bucket: name })
+        );
+        if (versioning.Status !== "Enabled") {
+          findings.push(buildStorageVersioningDisabledFinding(name));
+        }
+      } catch {
+        // AccessDenied on versioning config — skip quietly.
       }
     });
   }
@@ -642,6 +682,100 @@ export class AwsProvider implements CloudProvider {
         );
       }
     }
+  }
+
+  /** IAM: flag the root account and console-capable users without MFA. */
+  private async scanIamMfa(findings: NormalizedSecurityFinding[]): Promise<void> {
+    // IAM is global — one client serves the whole account.
+    const client = new IAMClient({
+      region: FALLBACK_REGION,
+      credentials: {
+        accessKeyId: this.creds.accessKeyId,
+        secretAccessKey: this.creds.secretAccessKey,
+      },
+    });
+
+    try {
+      const summary = await client.send(new GetAccountSummaryCommand({}));
+      const map = summary.SummaryMap ?? {};
+      if (map.AccountMFAEnabled === 0) {
+        const finding = buildNoMfaFinding("root", "root");
+        if ((map.AccountAccessKeysPresent ?? 0) > 0) {
+          finding.description =
+            "The AWS root account has no MFA device enabled and still has access keys present.";
+          finding.recommendation =
+            "Enable a hardware MFA device on the root account immediately, then delete or rotate the root access keys.";
+        }
+        findings.push(finding);
+      }
+    } catch (err) {
+      console.warn(
+        `[aws][security] GetAccountSummary failed for account ${this.ctx.accountId} (skipping IAM root check): ${errorMessage(err)}`
+      );
+      return;
+    }
+
+    let users: User[];
+    try {
+      users = (await client.send(new ListUsersCommand({}))).Users ?? [];
+    } catch (err) {
+      console.warn(
+        `[aws][security] ListUsers failed for account ${this.ctx.accountId} (skipping IAM user checks): ${errorMessage(err)}`
+      );
+      return;
+    }
+
+    await mapWithConcurrencyLimit(users, REGION_CONCURRENCY, async (user) => {
+      const name = user.UserName ?? user.Arn ?? user.UserId ?? "";
+      // PasswordLastUsed is only present for users with console access —
+      // programmatic-only users don't need console MFA.
+      if (user.PasswordLastUsed === undefined) return;
+      try {
+        const devices = await client.send(
+          new ListMFADevicesCommand({ UserName: user.UserName })
+        );
+        if ((devices.MFADevices ?? []).length === 0) {
+          findings.push(buildNoMfaFinding(name, "user"));
+        }
+      } catch {
+        // Inconsistent permissions — skip this user quietly.
+      }
+    });
+  }
+
+  /** EC2: flag EBS volumes that are not encrypted at rest. */
+  private async scanEbsEncryption(
+    findings: NormalizedSecurityFinding[]
+  ): Promise<void> {
+    const regions = await this.getRegions();
+
+    await mapWithConcurrencyLimit(regions, REGION_CONCURRENCY, async (region) => {
+      const client = this.ec2(region);
+      try {
+        let nextToken: string | undefined;
+        do {
+          const res = await client.send(
+            new DescribeVolumesCommand({ NextToken: nextToken })
+          );
+          for (const volume of res.Volumes ?? []) {
+            if (!volume.VolumeId || volume.Encrypted !== false) continue;
+            findings.push(
+              buildUnencryptedStorageFinding(volume.VolumeId, {
+                resourceName: (volume.Tags ?? []).find((t) => t.Key === "Name")
+                  ?.Value,
+                resourceType: "EBS volume",
+              })
+            );
+          }
+          nextToken = res.NextToken;
+        } while (nextToken);
+      } catch (err) {
+        // Partial-failure tolerance: one bad region never kills the scan.
+        console.warn(
+          `[aws][security] skipping region ${region} during EBS encryption scan: ${errorMessage(err)}`
+        );
+      }
+    });
   }
 
   async startVM(externalId: string, region?: string): Promise<void> {

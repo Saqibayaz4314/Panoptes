@@ -10,8 +10,14 @@ import type { CloudAccountContext } from "@/lib/providers/types";
 import {
   awsProtocolExposesPorts,
   azureProtocolExposesPorts,
+  buildInsecureTransportFinding,
+  buildNoMfaFinding,
   buildOpenPortFinding,
   buildPublicBucketFinding,
+  buildStorageLoggingDisabledFinding,
+  buildStorageVersioningDisabledFinding,
+  buildUnencryptedStorageFinding,
+  cisBenchmarksFor,
   computeReopenIds,
   computeResolvedIds,
   findingKey,
@@ -25,6 +31,7 @@ import {
   riskyPortsInSpec,
   type StoredFindingLite,
 } from "@/lib/security/rules";
+import type { SecurityFindingType } from "@/lib/providers/types";
 
 // ---------------------------------------------------------------------------
 // Port + CIDR rules
@@ -320,7 +327,15 @@ function makeCtx(): CloudAccountContext {
   };
 }
 
-const VALID_TYPES = ["public_bucket", "open_port", "no_mfa"];
+const VALID_TYPES = [
+  "public_bucket",
+  "open_port",
+  "no_mfa",
+  "unencrypted_storage",
+  "storage_logging_disabled",
+  "storage_versioning_disabled",
+  "insecure_transport",
+] as const;
 const VALID_SEVERITIES = ["low", "medium", "high", "critical"];
 
 describe("MockProvider.scanSecurity", () => {
@@ -328,8 +343,7 @@ describe("MockProvider.scanSecurity", () => {
     const a = await new MockProvider(makeCtx()).scanSecurity();
     const b = await new MockProvider(makeCtx()).scanSecurity();
 
-    expect(a.length).toBeGreaterThanOrEqual(3);
-    expect(a.length).toBeLessThanOrEqual(5);
+    expect(a.length).toBe(8);
     expect(b).toEqual(a);
 
     for (const f of a) {
@@ -345,15 +359,75 @@ describe("MockProvider.scanSecurity", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("covers both finding families and a severity mix", async () => {
+  it("covers all finding families and a severity mix", async () => {
     const findings = await new MockProvider(makeCtx()).scanSecurity();
     const types = new Set(findings.map((f) => f.findingType));
     expect(types).toContain("public_bucket");
     expect(types).toContain("open_port");
+    expect(types).toContain("no_mfa");
+    expect(types).toContain("unencrypted_storage");
+    expect(types).toContain("storage_logging_disabled");
+    expect(types).toContain("storage_versioning_disabled");
 
     const severities = new Set(findings.map((f) => f.severity));
     expect(severities).toContain("critical");
     expect(severities).toContain("high");
-    expect(severities.size).toBeGreaterThanOrEqual(3);
+    expect(severities).toContain("medium");
+    expect(severities).toContain("low");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Slice A CSPM builders + CIS mapping
+// ---------------------------------------------------------------------------
+
+describe("CSPM check builders", () => {
+  it("buildNoMfaFinding flags root as critical and users as high", () => {
+    const root = buildNoMfaFinding("root", "root");
+    expect(root.findingType).toBe("no_mfa");
+    expect(root.severity).toBe("critical");
+    expect(root.externalId).toBe("iam:root");
+    expect(root.details).toEqual({ target: "root" });
+
+    const user = buildNoMfaFinding("alice", "user");
+    expect(user.severity).toBe("high");
+    expect(user.externalId).toBe("iam:alice");
+    expect(user.details).toEqual({ target: "user" });
+  });
+
+  it("buildUnencryptedStorageFinding is medium and names the resource", () => {
+    const f = buildUnencryptedStorageFinding("vol-123", {
+      resourceName: "app-data",
+      resourceType: "EBS volume",
+    });
+    expect(f.findingType).toBe("unencrypted_storage");
+    expect(f.severity).toBe("medium");
+    expect(f.externalId).toBe("vol-123");
+    expect(f.description).toContain("app-data");
+  });
+
+  it("storage logging/versioning findings are low severity", () => {
+    const logging = buildStorageLoggingDisabledFinding("b1");
+    expect(logging.findingType).toBe("storage_logging_disabled");
+    expect(logging.severity).toBe("low");
+
+    const versioning = buildStorageVersioningDisabledFinding("b1");
+    expect(versioning.findingType).toBe("storage_versioning_disabled");
+    expect(versioning.severity).toBe("low");
+  });
+
+  it("buildInsecureTransportFinding is medium", () => {
+    const f = buildInsecureTransportFinding("acct1");
+    expect(f.findingType).toBe("insecure_transport");
+    expect(f.severity).toBe("medium");
+  });
+
+  it("CIS map covers every finding type with informative references", () => {
+    for (const type of VALID_TYPES) {
+      const refs = cisBenchmarksFor(type as SecurityFindingType);
+      expect(Array.isArray(refs)).toBe(true);
+      expect(refs.length).toBeGreaterThan(0);
+      expect(refs.join(" ")).toContain("CIS");
+    }
   });
 });

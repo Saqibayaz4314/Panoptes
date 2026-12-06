@@ -5,9 +5,9 @@
  */
 
 import { requireFeature } from "@/lib/billing/gate";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { requireSessionOrApiKey, toAuthErrorResponse } from "@/lib/session";
 import { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
 import CostRecord from "@/models/CostRecord";
 import { getOrgAccountIds } from "@/lib/orgCache";
@@ -20,9 +20,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const session = await requireSession();
+    const session = await requireSessionOrApiKey(req, "billing:read");
     const gated = await requireFeature(session, "cost_analytics");
     if (gated) return gated;
     await connectDB();

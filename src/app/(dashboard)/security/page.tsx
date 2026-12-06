@@ -34,6 +34,7 @@ import {
   type SecuritySummary,
 } from "@/lib/api";
 import { canWrite as roleCanWrite, isReadOnly, type RoleState } from "@/lib/roles";
+import { cisBenchmarksFor } from "@/lib/security/rules";
 import { cn } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
@@ -73,7 +74,24 @@ const FINDING_TYPE_LABEL: Record<FindingType, string> = {
   public_bucket: "Public bucket",
   open_port: "Open port",
   no_mfa: "No MFA",
+  unencrypted_storage: "Unencrypted storage",
+  storage_logging_disabled: "Storage logging off",
+  storage_versioning_disabled: "Storage versioning off",
+  insecure_transport: "Insecure transport",
 };
+
+function CisLine({ type }: { type: FindingType }) {
+  const refs = cisBenchmarksFor(type);
+  if (refs.length === 0) return null;
+  return (
+    <p
+      className="mt-1 text-[10px] font-medium uppercase tracking-wide text-accent-primary/70"
+      title={refs.join(" · ")}
+    >
+      CIS: {refs.join(" · ")}
+    </p>
+  );
+}
 
 function StatusChip({ status }: { status: FindingStatus }) {
   if (status === "open") {
@@ -439,6 +457,7 @@ export default function SecurityPage() {
                             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                               {item.description}
                             </p>
+                            <CisLine type={item.findingType} />
                           </TableCell>
                           <TableCell className="max-w-[280px] text-xs leading-relaxed text-muted-foreground">
                             {item.recommendation}

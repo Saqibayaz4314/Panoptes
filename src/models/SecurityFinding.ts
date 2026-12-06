@@ -1,7 +1,15 @@
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "mongoose";
 import { CLOUD_PROVIDERS } from "./CloudAccount";
 
-export const FINDING_TYPES = ["public_bucket", "open_port", "no_mfa"] as const;
+export const FINDING_TYPES = [
+  "public_bucket",
+  "open_port",
+  "no_mfa",
+  "unencrypted_storage",
+  "storage_logging_disabled",
+  "storage_versioning_disabled",
+  "insecure_transport",
+] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 
 export const FINDING_SEVERITIES = ["low", "medium", "high", "critical"] as const;
@@ -15,9 +23,8 @@ export type FindingStatus = (typeof FINDING_STATUSES)[number];
  * provider-layer `scanSecurity()` implementations and upsert-deduped by the
  * security scan job (src/lib/sync/securityScan.ts).
  *
- * NOTE: the `no_mfa` finding type is reserved for forward compatibility but
- * the IAM no-MFA check is intentionally SKIPPED in v1 (documented deviation
- * from spec §4).
+ * NOTE: `no_mfa` is emitted by the AWS adapter (root + console-capable
+ * users); GCP/Azure MFA posture is not covered by the current adapters.
  */
 const securityFindingSchema = new Schema(
   {

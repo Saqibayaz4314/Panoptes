@@ -71,7 +71,6 @@ export default function PublicShell({ children, width = "narrow", className }: P
           <nav aria-label="Legal" className="flex items-center gap-4">
             <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
             <Link href="/terms" className="hover:text-foreground">Terms</Link>
-            <Link href="/status" className="hover:text-foreground">Status</Link>
           </nav>
         </div>
       </footer>

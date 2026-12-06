@@ -7,11 +7,13 @@
  *  - SSH (22) or RDP (3389) open to the world → critical
  *  - other risky ports (DBs) open to the world → medium
  *
- * The IAM no-MFA check is intentionally SKIPPED in v1 (documented deviation).
+ * IAM no-MFA is emitted by the AWS adapter (root + console-capable users);
+ * GCP/Azure MFA posture is not covered by the current adapters.
  */
 
 import type {
   NormalizedSecurityFinding,
+  SecurityFindingType,
   SecuritySeverity,
 } from "@/lib/providers/types";
 
@@ -190,6 +192,110 @@ export function buildPublicBucketFinding(
       "Remove public access: enable the block-public-access settings (or remove the allUsers/public policy) so only authenticated principals can read this bucket.",
     details: { reason },
   };
+}
+
+/** Build the normalized finding for an account or user without MFA. */
+export function buildNoMfaFinding(
+  subject: string,
+  target: "root" | "user"
+): NormalizedSecurityFinding {
+  const isRoot = target === "root";
+  return {
+    externalId: `iam:${subject}`,
+    findingType: "no_mfa",
+    severity: isRoot ? "critical" : "high",
+    description: isRoot
+      ? "The AWS root account has no MFA device enabled."
+      : `IAM user "${subject}" can sign in to the console but has no MFA device.`,
+    recommendation: isRoot
+      ? "Enable a hardware MFA device on the root account immediately and store the recovery codes offline."
+      : "Require MFA for all IAM users with console access (ideally via an IAM policy condition), or deactivate their login profile.",
+    details: { target },
+  };
+}
+
+/** Build the normalized finding for storage that is not encrypted at rest. */
+export function buildUnencryptedStorageFinding(
+  resourceExternalId: string,
+  context: { resourceName?: string; resourceType?: string }
+): NormalizedSecurityFinding {
+  return {
+    externalId: resourceExternalId,
+    findingType: "unencrypted_storage",
+    severity: "medium",
+    description: `${context.resourceType ?? "Storage volume"} "${
+      context.resourceName ?? resourceExternalId
+    }" is not encrypted at rest.`,
+    recommendation:
+      "Enable encryption at rest (e.g. AWS EBS encryption by default) so new volumes cannot be created unencrypted, then migrate existing ones.",
+    details: { resourceName: context.resourceName ?? null },
+  };
+}
+
+/** Build the normalized finding for a bucket/container without access logs. */
+export function buildStorageLoggingDisabledFinding(
+  bucketName: string
+): NormalizedSecurityFinding {
+  return {
+    externalId: bucketName,
+    findingType: "storage_logging_disabled",
+    severity: "low",
+    description: `Storage "${bucketName}" has access logging disabled.`,
+    recommendation:
+      "Enable access logging (S3 server-access logging / GCS access logs) so reads and writes to this bucket are auditable.",
+    details: {},
+  };
+}
+
+/** Build the normalized finding for a bucket/container without versioning. */
+export function buildStorageVersioningDisabledFinding(
+  bucketName: string
+): NormalizedSecurityFinding {
+  return {
+    externalId: bucketName,
+    findingType: "storage_versioning_disabled",
+    severity: "low",
+    description: `Storage "${bucketName}" has object versioning disabled.`,
+    recommendation:
+      "Enable versioning so accidental overwrites or deletions can be recovered — important for buckets holding state, backups or production data.",
+    details: {},
+  };
+}
+
+/** Build the normalized finding for a storage account allowing plain HTTP. */
+export function buildInsecureTransportFinding(
+  storageAccountName: string
+): NormalizedSecurityFinding {
+  return {
+    externalId: storageAccountName,
+    findingType: "insecure_transport",
+    severity: "medium",
+    description: `Storage account "${storageAccountName}" allows plain-HTTP access (secure transfer is not required).`,
+    recommendation:
+      'Set "Secure transfer required" (enableHttpsTrafficOnly) on the storage account so all requests are forced to HTTPS.',
+    details: {},
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CIS benchmark mapping — static reference IDs shown next to findings so
+// teams can line Panoptes results up with the CIS benchmarks they audit
+// against (AWS CIS 1.4 / GCP CIS / Azure CIS). Informational only.
+// ---------------------------------------------------------------------------
+
+export const CIS_BENCHMARKS: Record<SecurityFindingType, readonly string[]> = {
+  public_bucket: ["AWS CIS 1.4 §2.1.5", "GCP CIS §5.1", "Azure CIS §3.8"],
+  open_port: ["AWS CIS 1.4 §5.2", "GCP CIS §3.6", "Azure CIS §6.1"],
+  no_mfa: ["AWS CIS 1.4 §1.5", "AWS CIS 1.4 §1.10"],
+  unencrypted_storage: ["AWS CIS 1.4 §2.2.1"],
+  storage_logging_disabled: ["AWS CIS 1.4 §3.9", "GCP CIS §5.3"],
+  storage_versioning_disabled: ["AWS CIS 1.4 §2.1.5", "GCP CIS §5.1"],
+  insecure_transport: ["Azure CIS §3.1"],
+};
+
+/** CIS benchmark reference IDs for a finding type (empty when unmapped). */
+export function cisBenchmarksFor(findingType: SecurityFindingType): string[] {
+  return [...(CIS_BENCHMARKS[findingType] ?? [])];
 }
 
 // ---------------------------------------------------------------------------

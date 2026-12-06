@@ -19,6 +19,7 @@ function makeSession(role: SessionUser["role"]): SessionUser {
     role,
     email: `${role}@demo.local`,
     sessionId: "sess-1",
+    promoNoAi: false,
   };
 }
 

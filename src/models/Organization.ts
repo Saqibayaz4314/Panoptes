@@ -33,6 +33,10 @@ const organizationSchema = new Schema(
       trim: true,
     },
     plan: { type: String, enum: ORG_PLANS, default: "free" },
+    // Slice E: optional sign-in IP allowlist. Empty = feature disabled;
+    // non-empty fails the NextAuth session callback closed for IPs outside
+    // the list (see lib/security/ipAllowlist.ts).
+    allowedIpCidrs: { type: [String], default: [] },
     // The user who created the organization. Not a security boundary on its
     // own (role on the User doc is), but used for "the owner cannot be
     // removed / demoted by others" guards and for display.

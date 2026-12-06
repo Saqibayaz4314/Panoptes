@@ -46,6 +46,8 @@ export function middleware(req: NextRequest): NextResponse {
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    // Browser CSP violations land in the security event log (Slice B).
+    "report-uri /api/security/csp-report",
     // Dev intentionally serves plain http — upgrading there breaks HMR.
     ...(!isDev && isHttps ? ["upgrade-insecure-requests"] : []),
   ];

@@ -109,3 +109,13 @@ export function twoFactorVerifyRateLimit(userId: string): RateLimitResult {
 export function loginRateLimit(email: string, ip: string): RateLimitResult {
   return rateLimit(`login:${email}:${ip}`, 5, 10 * 60_000);
 }
+
+/**
+ * Passkey login (Slice F): assertion verification + token exchange share
+ * ONE per-email+IP budget — 5 attempts per 60 seconds. The assertion is
+ * cryptographically verified before the limit is charged on success paths,
+ * but a tight budget blunts challenge-guessing entirely.
+ */
+export function passkeyLoginRateLimit(email: string, ip: string): RateLimitResult {
+  return rateLimit(`passkey-login:${email}:${ip}`, 5, 60_000);
+}

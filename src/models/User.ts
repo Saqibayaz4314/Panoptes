@@ -77,6 +77,19 @@ const userSchema = new Schema(
     resetToken: { type: String, select: false },
     resetTokenExpiry: { type: Date, select: false },
     resetTokenUsed: { type: Boolean, select: false, default: false },
+    // Passkey login (Slice F): the WebAuthn challenge issued after a valid
+    // password sign-in when the user has enrolled passkeys. Single-use —
+    // consumed atomically by /api/auth/passkeys/auth/verify, which then
+    // issues the short-lived login token below. Both select:false.
+    passkeyChallenge: { type: String, select: false, default: null },
+    passkeyChallengeExpiresAt: { type: Date, select: false, default: null },
+    // SHA-256 hash of the one-time token that completes passkey login via
+    // the credentials provider (authorize compares in constant time).
+    passkeyLoginTokenHash: { type: String, select: false, default: null },
+    passkeyLoginTokenExpiresAt: { type: Date, select: false, default: null },
+    // Promotional signups (see src/lib/promo.ts): such accounts get an
+    // extended trial but no AI Copilot access while they are on it.
+    promoNoAi: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
     // GDPR / account deletion (Phase 12):
     // Soft-delete — a background purge job removes all data after the grace period.

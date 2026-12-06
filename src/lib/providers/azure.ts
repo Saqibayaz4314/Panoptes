@@ -47,6 +47,7 @@ import {
 
 import {
   azureProtocolExposesPorts,
+  buildInsecureTransportFinding,
   buildOpenPortFinding,
   buildPublicBucketFinding,
   isAzureWorldSource,
@@ -537,7 +538,7 @@ export class AzureProvider implements CloudProvider {
 
   // -------------------------------------------------------------------------
   // Security posture scan (Module D) — read-only checks only.
-  // IAM no-MFA check: intentionally SKIPPED in v1 (documented deviation).
+  // IAM no-MFA: not exposed by the Azure adapter (Graph API based) — skipped.
   //
   // ONE storage client and ONE network client are constructed for the whole
   // scan and reused across every check — never per finding.
@@ -554,7 +555,8 @@ export class AzureProvider implements CloudProvider {
     return findings;
   }
 
-  /** Storage: flag accounts with anonymous blob access enabled. */
+  /** Storage: flag accounts with anonymous blob access enabled or with
+   * plain-HTTP (non-secure) transfer still allowed. */
   private async scanPublicStorageAccounts(
     findings: NormalizedSecurityFinding[]
   ): Promise<void> {
@@ -563,13 +565,17 @@ export class AzureProvider implements CloudProvider {
 
     try {
       for await (const account of client.storageAccounts.list()) {
+        const accountName = account.name ?? account.id ?? "unknown";
         if (account.allowBlobPublicAccess === true) {
           findings.push(
             buildPublicBucketFinding(
-              account.name ?? account.id ?? "unknown",
+              accountName,
               "allowBlobPublicAccess is enabled, so containers can be made anonymously readable"
             )
           );
+        }
+        if (account.enableHttpsTrafficOnly === false) {
+          findings.push(buildInsecureTransportFinding(accountName));
         }
       }
     } catch (err) {

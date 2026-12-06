@@ -37,6 +37,11 @@ import {
 } from "@/lib/http";
 import { parseTfState } from "@/lib/drift/parser";
 import { serializeDriftFinding, serializeIacState } from "@/lib/drift/serialize";
+import {
+  labelForSecretType,
+  secretTypesInTfState,
+} from "@/lib/security/secretScan";
+import { logSecurityEvent } from "@/lib/security/events";
 import CloudAccount from "@/models/CloudAccount";
 import IacState from "@/models/IacState";
 import DriftFinding from "@/models/DriftFinding";
@@ -217,6 +222,51 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Invalid Terraform state file", details: state.problems },
         { status: 400 }
+      );
+    }
+
+    // Secrets gate (Slice C): reject the upload when the state carries
+    // anything that looks like a live credential. The state is a common
+    // leak vector (full attribute dumps) — failing here is far cheaper
+    // than a leaked key. Only types are surfaced, never values, and the
+    // raw state is NEVER persisted on rejection.
+    const secretTypes = secretTypesInTfState(tfstate);
+    if (secretTypes.length > 0) {
+      await logAudit(
+        session.userId,
+        "iac_state_rejected_secrets",
+        {
+          cloudAccountId,
+          provider: account.provider,
+          accountLabel: account.label,
+          sourceLabel,
+          secretTypes,
+          email: session.email,
+        },
+        null
+      );
+      await logSecurityEvent(
+        session.organizationId,
+        {
+          type: "security_scan",
+          severity: "high",
+          sourceIp: null,
+          details: {
+            sourceLabel,
+            secretTypes: secretTypes.join(", "),
+          },
+        },
+        session.userId
+      );
+      return NextResponse.json(
+        {
+          error: `Upload rejected: state contains ${secretTypes
+            .map((t) => labelForSecretType(t))
+            .join(", ")}. Redact the value(s) and try again.`,
+          code: "secrets_found",
+          secretTypes,
+        },
+        { status: 422 }
       );
     }
 

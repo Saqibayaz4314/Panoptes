@@ -1,7 +1,7 @@
 # Panoptes — Implementation Status
 
-**Updated:** 2026-11-11 (Deep source audit)
-**Supersedes:** 2026-10-27 version at `f6fe87b`
+**Updated:** 2026-12-06 (Security slices A–F added)
+**Supersedes:** 2026-11-11 version
 
 > This document records what is verifiably present in source code vs what is missing, broken, or incomplete.
 > No completion percentage is assigned. Source implementation ≠ production deployment or external integration success.
@@ -15,6 +15,9 @@
 - Google OAuth via NextAuth
 - Password reset (hashed token, 1hr expiry, single-use, replay protection)
 - TOTP 2FA with atomic replay protection (`lastTotpStep`)
+- WebAuthn passkeys (`@simplewebauthn`): enrollment + management in Settings, second-step passkey login with single-use challenge/token, signature-counter anomaly events — live-browser acceptance pending
+- Scoped API keys (read-only Bearer subset: findings, summary, resources, billing summary) with audit-logged revocation
+- Org IP allowlist (owner-managed) enforced on every session resolve, with lockout-risk guard on changes
 - Session tracking + "sign out everywhere" via `sessionVersion` bump
 - Multi-tenant organization scoping on every DB query
 - Role system: owner / admin / member / viewer
@@ -42,8 +45,13 @@
 ### Security Posture
 - Public storage bucket detection (AWS S3, Azure Blob, GCP Storage)
 - World-open port detection (SSH 22, RDP 3389, MySQL 3306, SQL Server 1433) via AWS security groups
+- Deep CSPM checks: IAM no-MFA (AWS root + console users), unencrypted EBS volumes, storage logging/versioning off (AWS/GCP), insecure transport (Azure)
+- CIS benchmark reference IDs shown on findings (informational mapping, not an audit)
 - Finding acknowledge + resolve workflow
 - Security findings export (org-scoped)
+- Org security event log (`SecurityEvent`) with web UI + paginated API; wired to login failures, lockouts, CSP violations, key and session events
+- CSP violation intake (`POST /api/security/csp-report`, rate limited) fed by the report-only policy
+- Terraform-state secrets scan: flags embedded credentials/keys on upload
 
 ### IaC Drift
 - Terraform v4 state file upload + diff engine
@@ -108,7 +116,7 @@
 - MongoDB indexes + migration scripts
 - Key rotation script
 - In-process cron (single-process safe only)
-- CI: lint + typecheck + 953 tests + build
+- CI: lint + typecheck + 1429 tests + build
 
 ---
 
@@ -162,14 +170,9 @@
 ## ❌ Not Built (Planned Only)
 
 - SAML SSO, SCIM provisioning, IdP setup wizard
-- API keys + Bearer token authentication
-- WebAuthn / security keys
 - Custom RBAC + fine-grained permissions
-- IP allowlist
-- CIS / SOC 2 / ISO 27001 compliance mapping
+- SOC 2 / ISO 27001 compliance mapping (CIS reference IDs on findings exist)
 - Policy engine + policy exceptions
-- IAM / MFA / root access key scanning
-- Disk and database encryption posture
 - ML-based cost forecasting (currently linear run-rate)
 - Cost allocation by team/tag/environment (showback/chargeback)
 - Reserved Instance / Savings Plan coverage analysis
@@ -196,8 +199,11 @@
 - Real Kubernetes cluster (not mock)
 - Background jobs in chosen hosting environment (cron does not run on sleep/serverless hosts)
 - Backup and restore drill
-- CSP header enforcement in production browser
+- CSP header enforcement in production browser + live CSP violation intake
 - Multi-tenant isolation against real database with two separate organizations
+- Passkey enrollment + passkey-only sign-in in a real browser (secure context), plus TOTP regression
+- Scoped API key acceptance against the Bearer subset with a real account
+- IP allowlist live enforcement (member outside range blocked; owner change guard)
 - Load and concurrency testing
 
 ---

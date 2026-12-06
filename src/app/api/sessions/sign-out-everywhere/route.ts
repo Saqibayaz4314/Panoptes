@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { requireSession, toAuthErrorResponse } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
+import { logSecurityEvent } from "@/lib/security/events";
 import { rateLimit } from "@/lib/rateLimit";
 import { crossOriginGuard } from "@/lib/http";
 import { revokeAllUserSessions } from "@/lib/sessionStore";
@@ -54,6 +55,15 @@ export async function POST(req: NextRequest) {
     await logAudit(session.userId, "signed_out_everywhere", {
       revokedSessions: revoked,
     });
+    await logSecurityEvent(
+      session.organizationId,
+      {
+        type: "session_revoked",
+        sourceIp: null,
+        details: { revokedSessions: revoked, scope: "everywhere" },
+      },
+      session.userId
+    );
 
     return NextResponse.json({ ok: true, revokedSessions: revoked });
   } catch (err) {

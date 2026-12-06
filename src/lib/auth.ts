@@ -1,11 +1,11 @@
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
-import { headers } from "next/headers";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import { connectDB } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
+import { logSecurityEvent } from "@/lib/security/events";
 import { loginRateLimit } from "@/lib/rateLimit";
 import { clientIpFromHeaders } from "@/lib/http";
 import {
@@ -13,8 +13,17 @@ import {
   clearedLoginState,
   isAccountLocked,
 } from "@/lib/lockout";
+import {
+  generatePasskeyChallenge,
+  PASSKEY_LOGIN_CHALLENGE_TTL_MS,
+  verifyPasskeyLoginToken,
+} from "@/lib/passkeys";
+import { requestUserAgent } from "@/lib/requestInfo";
+import { ipInAllowlist } from "@/lib/security/ipAllowlist";
+import { getOrgIpAllowlist } from "@/lib/orgCache";
 import User from "@/models/User";
 import type { UserRole } from "@/models/User";
+import PasskeyCredential from "@/models/PasskeyCredential";
 import UserSession from "@/models/UserSession";
 import {
   SESSION_TOUCH_INTERVAL_MS,
@@ -33,7 +42,8 @@ import { defaultOrgName, slugify, slugSuffix } from "@/lib/tenancy";
  * Best-effort client IP inside `authorize()` — NextAuth runs the callback
  * inside the /api/auth/callback route handler, so next/headers resolves the
  * request headers. Wrapped defensively: any failure degrades to "unknown"
- * rather than breaking login.
+ * rather than breaking login. Trusts proxy headers only when
+ * TRUST_PROXY_HEADERS=true (see clientIpFromHeaders).
  */
 function requestClientIp(): string {
   try {
@@ -44,17 +54,28 @@ function requestClientIp(): string {
   return "unknown";
 }
 
-/**
- * Best-effort User-Agent inside NextAuth callbacks (same defensive pattern
- * as requestClientIp) — recorded on UserSession rows for the active-session
- * list (Feature 8).
- */
-function requestUserAgent(): string {
-  try {
-    return headers().get("user-agent") ?? "unknown";
-  } catch {
-    return "unknown";
+/* ---------------------------------------------------------------------------
+ * Org IP allowlist (Slice E) — enforcement lives in the session callback:
+ * a non-empty allowlist that does not include the request IP fails closed.
+ * The org_ip_denied event is debounced in-memory (per user+IP, 5 minutes)
+ * so a denied polling client cannot flood the event log.
+ * ------------------------------------------------------------------------- */
+
+const IP_DENIED_LOG_WINDOW_MS = 5 * 60_000;
+const IP_DENIED_LOG_MAX_ENTRIES = 1000;
+const ipDeniedLogAt = new Map<string, number>();
+
+function shouldLogIpDenied(key: string): boolean {
+  const now = Date.now();
+  const last = ipDeniedLogAt.get(key);
+  if (last !== undefined && now - last < IP_DENIED_LOG_WINDOW_MS) return false;
+  if (ipDeniedLogAt.size >= IP_DENIED_LOG_MAX_ENTRIES) {
+    for (const [k, t] of ipDeniedLogAt) {
+      if (now - t > IP_DENIED_LOG_WINDOW_MS) ipDeniedLogAt.delete(k);
+    }
   }
+  ipDeniedLogAt.set(key, now);
+  return true;
 }
 
 const providers: NextAuthOptions["providers"] = [
@@ -63,13 +84,24 @@ const providers: NextAuthOptions["providers"] = [
     credentials: {
       email: { label: "Email", type: "email" },
       password: { label: "Password", type: "password" },
+      passkeyLoginToken: { label: "Passkey Login Token", type: "text" },
     },
     async authorize(credentials) {
-      if (!credentials?.email || !credentials.password) {
+      const hasPassword =
+        typeof credentials?.password === "string" &&
+        credentials.password.length > 0;
+      const hasPasskeyToken =
+        typeof credentials?.passkeyLoginToken === "string" &&
+        credentials.passkeyLoginToken.length > 0;
+      if (!credentials?.email || (!hasPassword && !hasPasskeyToken)) {
         return null;
       }
 
       const normalizedEmail = credentials.email.toLowerCase().trim();
+      const password = hasPassword ? (credentials.password as string) : "";
+      const passkeyLoginToken = hasPasskeyToken
+        ? (credentials.passkeyLoginToken as string)
+        : "";
 
       await connectDB();
 
@@ -83,9 +115,68 @@ const providers: NextAuthOptions["providers"] = [
 
       const user = await User.findOne({
         email: normalizedEmail,
-      }).select("+passwordHash");
+      }).select(
+        hasPasskeyToken
+          ? "+passkeyLoginTokenHash +passkeyLoginTokenExpiresAt"
+          : "+passwordHash"
+      );
 
-      if (!user || !user.passwordHash) {
+      if (!user) {
+        return null;
+      }
+
+      // Slice F: second-step passkey login. The client already proved the
+      // WebAuthn assertion to /api/auth/passkeys/auth/verify and holds a
+      // single-use token; we compare its sha256 in constant time and consume
+      // it atomically (findOneAndUpdate on the stored hash — only one
+      // concurrent request wins). Deliberately NOT gated by the password
+      // lockout: a valid authenticator is the stronger factor and the
+      // lockout must not become a DoS lever against a passkey holder.
+      if (hasPasskeyToken) {
+        const tokenHash = user.passkeyLoginTokenHash;
+        const expiresAt = user.passkeyLoginTokenExpiresAt;
+        if (
+          !tokenHash ||
+          !expiresAt ||
+          new Date(expiresAt).getTime() <= Date.now() ||
+          !verifyPasskeyLoginToken(passkeyLoginToken, tokenHash)
+        ) {
+          return null;
+        }
+        const consumed = await User.findOneAndUpdate(
+          { _id: user._id, passkeyLoginTokenHash: tokenHash },
+          {
+            $unset: {
+              passkeyLoginTokenHash: "",
+              passkeyLoginTokenExpiresAt: "",
+            },
+          }
+        );
+        if (!consumed) return null; // concurrent replay lost the race
+        if ((user.failedLoginCount ?? 0) > 0 || user.lockedUntil) {
+          try {
+            await User.updateOne(
+              { _id: user._id },
+              { $set: clearedLoginState() }
+            );
+          } catch (err) {
+            console.error("[auth] failed to reset login failure state:", err);
+          }
+        }
+        return {
+          id: String(user._id),
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          organizationId: String(user.organizationId),
+          // Feature 8: the jwt callback snapshots this into the new session row.
+          sessionVersion: user.sessionVersion ?? 0,
+          promoNoAi: user.promoNoAi === true,
+        };
+      }
+
+      // Google OAuth users have no passwordHash — reject credentials login.
+      if (!user.passwordHash) {
         return null;
       }
 
@@ -95,15 +186,7 @@ const providers: NextAuthOptions["providers"] = [
         return null;
       }
 
-      // Google OAuth users have no passwordHash — reject credentials login.
-      if (!user.passwordHash) {
-        return null;
-      }
-
-      const passwordValid = await bcrypt.compare(
-        credentials.password,
-        user.passwordHash
-      );
+      const passwordValid = await bcrypt.compare(password, user.passwordHash);
 
       if (!passwordValid) {
         const outcome = applyFailedLogin(user.failedLoginCount ?? 0);
@@ -121,6 +204,22 @@ const providers: NextAuthOptions["providers"] = [
             email: user.email,
             failedLoginCount: outcome.failedLoginCount,
           });
+          // Security event log (Slice B) — same info, org-scoped stream.
+          if (user.organizationId) {
+            await logSecurityEvent(
+              String(user.organizationId),
+              {
+                type: outcome.justLocked ? "account_locked" : "login_failure",
+                sourceIp: requestClientIp(),
+                userAgent: requestUserAgent(),
+                details: {
+                  email: user.email,
+                  failedLoginCount: outcome.failedLoginCount,
+                },
+              },
+              String(user._id)
+            );
+          }
         } catch (err) {
           // Failing to persist lockout state must not block the (already
           // denied) login path; the next attempt re-evaluates.
@@ -141,6 +240,46 @@ const providers: NextAuthOptions["providers"] = [
         }
       }
 
+      // Slice F: enrolled passkeys demote the password to a first factor.
+      // Issue a single-use WebAuthn challenge on the User doc and return
+      // needsPasskey — the jwt callback creates NO session for it; the login
+      // page completes the assertion, then signs in with the one-time token.
+      try {
+        const passkeyCount = await PasskeyCredential.countDocuments({
+          userId: user._id,
+        });
+        if (passkeyCount > 0) {
+          const challenge = generatePasskeyChallenge();
+          await User.updateOne(
+            { _id: user._id },
+            {
+              $set: {
+                passkeyChallenge: challenge,
+                passkeyChallengeExpiresAt: new Date(
+                  Date.now() + PASSKEY_LOGIN_CHALLENGE_TTL_MS
+                ),
+              },
+            }
+          );
+          return {
+            id: String(user._id),
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            organizationId: String(user.organizationId),
+            sessionVersion: user.sessionVersion ?? 0,
+            needsPasskey: true,
+            passkeyChallenge: challenge,
+            promoNoAi: user.promoNoAi === true,
+          };
+        }
+      } catch (err) {
+        // Fail closed: an account that MIGHT require a passkey must not
+        // complete on password alone when its passkey state is unreadable.
+        console.error("[auth] passkey check failed:", err);
+        return null;
+      }
+
       return {
         id: String(user._id),
         name: user.name,
@@ -149,6 +288,7 @@ const providers: NextAuthOptions["providers"] = [
         organizationId: String(user.organizationId),
         // Feature 8: the jwt callback snapshots this into the new session row.
         sessionVersion: user.sessionVersion ?? 0,
+        promoNoAi: user.promoNoAi === true,
       };
     },
   }),
@@ -270,6 +410,7 @@ export const authOptions: NextAuthOptions = {
         user.organizationId = String(dbUser.organizationId);
         // Feature 8: the jwt callback snapshots this into the new session row.
         user.sessionVersion = dbUser.sessionVersion ?? 0;
+        user.promoNoAi = dbUser.promoNoAi === true;
         return true;
       } catch (err) {
         console.error("[auth] Google sign-in error:", redact(err));
@@ -280,9 +421,19 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       // On sign-in, propagate identity + role + tenant into the JWT.
       if (user) {
+        // Slice F: a needsPasskey sign-in is only a challenge carrier — the
+        // JWT holds NO identity and no UserSession row is minted. The
+        // session callback denies it but surfaces the challenge.
+        if (user.needsPasskey) {
+          token.needsPasskey = true;
+          token.passkeyChallenge = user.passkeyChallenge ?? "";
+          token.email = user.email ?? undefined;
+          return token;
+        }
         token.userId = user.id;
         token.role = (user.role ?? "viewer") as UserRole;
         token.organizationId = user.organizationId;
+        token.promoNoAi = user.promoNoAi === true;
 
         // Feature 8: mint a tracked session. Every sign-in gets a fresh
         // sessionId recorded in the JWT AND a UserSession row; the session
@@ -310,6 +461,16 @@ export const authOptions: NextAuthOptions = {
     },
     async session({ session, token }) {
       if (session.user) {
+        // Slice F: needsPasskey tokens are denied as sessions (empty userId
+        // makes requireSession 401) but the pending WebAuthn challenge is
+        // surfaced so the login page can complete the assertion flow.
+        if (token.needsPasskey) {
+          session.user.userId = "";
+          session.user.organizationId = "";
+          session.user.role = "viewer";
+          session.user.passkeyChallenge = token.passkeyChallenge ?? "";
+          return session;
+        }
         session.user.userId = token.userId ?? "";
         session.user.organizationId = token.organizationId ?? "";
         session.user.role = token.role ?? "viewer";
@@ -326,7 +487,7 @@ export const authOptions: NextAuthOptions = {
             await connectDB();
             const [dbUser, sessionRow] = await Promise.all([
               User.findById(token.userId)
-                .select("role organizationId sessionVersion")
+                .select("role organizationId sessionVersion promoNoAi")
                 .lean(),
               token.sid
                 ? UserSession.findOne({ sessionId: token.sid, userId: token.userId }).lean()
@@ -337,6 +498,7 @@ export const authOptions: NextAuthOptions = {
               session.user.userId = "";
             } else {
               const userVersion = dbUser.sessionVersion ?? 0;
+              session.user.promoNoAi = dbUser.promoNoAi === true;
 
               if (token.sid) {
                 // Tracked session — the row is the source of truth.
@@ -378,6 +540,46 @@ export const authOptions: NextAuthOptions = {
             session.user.organizationId = "";
             session.user.role = "viewer";
             console.error("[auth] session role refresh failed:", err);
+          }
+        }
+
+        // Slice E: org IP allowlist — fail closed. Runs only when the
+        // session otherwise resolved; a non-empty allowlist that does not
+        // include this request's IP invalidates it (requireSession 401s).
+        if (session.user.userId && session.user.organizationId) {
+          const userId = session.user.userId;
+          const organizationId = session.user.organizationId;
+          try {
+            const allowlist = await getOrgIpAllowlist(organizationId);
+            if (allowlist.length > 0) {
+              const clientIp = requestClientIp();
+              if (!ipInAllowlist(clientIp, allowlist)) {
+                session.user.userId = "";
+                session.user.organizationId = "";
+                session.user.role = "viewer";
+                if (shouldLogIpDenied(`${userId}:${clientIp}`)) {
+                  void logSecurityEvent(
+                    organizationId,
+                    {
+                      type: "org_ip_denied",
+                      sourceIp: clientIp,
+                      details: { email: session.user.email ?? "" },
+                    },
+                    userId
+                  );
+                  void logAudit(userId, "session_ip_denied", {
+                    ip: clientIp,
+                    organizationId,
+                  });
+                }
+              }
+            }
+          } catch (err) {
+            // An allowlist we cannot read must not authorize the session.
+            session.user.userId = "";
+            session.user.organizationId = "";
+            session.user.role = "viewer";
+            console.error("[auth] IP allowlist check failed:", err);
           }
         }
       }

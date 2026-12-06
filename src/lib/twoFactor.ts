@@ -37,6 +37,7 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { decryptJSON, encryptJSON } from "@/lib/crypto";
 import { logAudit } from "@/lib/audit";
+import { logSecurityEvent } from "@/lib/security/events";
 import { twoFactorVerifyRateLimit } from "@/lib/rateLimit";
 import { JSON_BODY_LIMIT, readJsonBody } from "@/lib/http";
 import User from "@/models/User";
@@ -338,6 +339,15 @@ export async function requireTwoFactorForDestructive(
   // Every provided code consumes the shared per-user verification budget.
   const limit = twoFactorVerifyRateLimit(session.userId);
   if (limit.limited) {
+    await logSecurityEvent(
+      session.organizationId,
+      {
+        type: "rate_limited",
+        sourceIp: null,
+        details: { action: actionLabel, gate: "two_factor_verify" },
+      },
+      session.userId
+    );
     return NextResponse.json(
       { error: "Too many 2FA attempts — try again in a minute" },
       { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
@@ -366,6 +376,15 @@ export async function requireTwoFactorForDestructive(
     await logAudit(session.userId, "two_factor_challenge_failed", {
       action: actionLabel,
     });
+    await logSecurityEvent(
+      session.organizationId,
+      {
+        type: "totp_failure",
+        sourceIp: null,
+        details: { action: actionLabel },
+      },
+      session.userId
+    );
     return NextResponse.json({ error: "Invalid 2FA code" }, { status: 403 });
   }
 

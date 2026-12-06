@@ -4,7 +4,7 @@ import { NAV_ITEMS, isNavActive } from "../navigation";
 // Every route the old flat sidebar exposed must still be reachable.
 const LEGACY_ROUTES = [
   "/", "/vms", "/storage", "/kubernetes", "/billing", "/optimization", "/alerts",
-  "/anomalies", "/security", "/executive", "/action-requests", "/copilot",
+  "/anomalies", "/security", "/security/events", "/executive", "/action-requests", "/copilot",
   "/iac-drift", "/audit-log", "/plans", "/settings",
 ];
 

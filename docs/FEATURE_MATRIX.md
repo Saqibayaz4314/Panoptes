@@ -1,7 +1,7 @@
 # Panoptes — Feature Matrix (Current)
 
-**Reviewed:** 2026-11-11 (Deep audit against `D:/client/Panoptes` source code)
-**Previous version:** 2026-10-26 at `f6fe87b`
+**Reviewed:** 2026-12-06 (Security slices A–F added; deep audit against `D:/client/Panoptes` source code)
+**Previous version:** 2026-11-11
 
 > This matrix reflects **verified source code behavior**, not marketing claims or roadmap plans.
 > Legend: ✅ Working · ⚠️ Partial · ❌ Broken/Missing · 🔴 Security/Critical Issue
@@ -23,8 +23,8 @@
 | Role change → JWT invalidation | 🔴 Missing | — | Role in JWT not refreshed on demotion (up to 30d exposure) |
 | SAML SSO | ❌ Not built | — | Enterprise plan flag only |
 | SCIM provisioning | ❌ Not built | — | Enterprise plan flag only |
-| API Keys / Bearer token | ❌ Not built | — | Planned |
-| WebAuthn / Security keys | ❌ Not built | — | Planned |
+| API Keys / Bearer token | ✅ Working | API | Scoped read-only keys, audit-logged revocation; Bearer subset (findings, summary, resources, billing summary). CLI still cookie-only |
+| WebAuthn / Security keys (passkeys) | ⚠️ Partial | Web | Implemented + unit/route tested; live-browser enrollment/sign-in acceptance pending |
 
 ---
 
@@ -119,10 +119,16 @@
 | RDP port 3389 open to internet | ✅ Working | AWS |
 | MySQL port 3306 open to internet | ✅ Working | AWS |
 | SQL Server port 1433 open to internet | ✅ Working | AWS |
-| IAM no-MFA scanning | ❌ Not built | |
-| Root access key detection | ❌ Not built | |
-| Disk encryption posture | ❌ Not built | |
-| CIS / SOC 2 / ISO 27001 mapping | ❌ Not built | |
+| IAM no-MFA scanning | ✅ Working | AWS (root + console-capable users) |
+| Root access key detection | ⚠️ Partial | AWS root account flagged via `no_mfa` (`iam:root`); no per-access-key age/rotation check |
+| Disk encryption posture | ✅ Working | AWS (EBS) |
+| Storage logging disabled | ✅ Working | AWS / GCP |
+| Storage versioning disabled | ✅ Working | AWS / GCP |
+| Insecure transport (HTTP) | ✅ Working | Azure |
+| CIS / SOC 2 / ISO 27001 mapping | ⚠️ Partial | CIS benchmark reference IDs on findings (informational); SOC 2 / ISO 27001 mapping not built |
+| Org security event log | ✅ Working | Web / API, org-scoped, paginated; login failures, lockouts, CSP violations, key/session events |
+| CSP violation intake | ✅ Working | Public `POST /api/security/csp-report`, rate limited |
+| Terraform-state secrets scan | ✅ Working | Flags embedded credentials/keys in uploaded state |
 | Policy engine | ❌ Not built | |
 | Finding ignore/exception management | ⚠️ Partial | Acknowledge/resolve only |
 | Terraform fix generation from findings | ❌ Not built | UI placeholder |
@@ -138,6 +144,7 @@
 | Missing resource detection | ✅ Working | |
 | Attribute mismatch detection | ✅ Working | |
 | Drift export (XLSX) | ✅ Working (fixed) | 🔴 Was missing org filter — fixed 2026-11-11 |
+| Secrets scan on state upload | ✅ Working | Flags embedded credentials/keys in uploaded Terraform state |
 | Remote state ingestion | ❌ Not built | |
 | Scheduled drift checks | ❌ Not built | |
 | Auto-reconciliation | ❌ Not built | |
@@ -266,7 +273,7 @@
 | Ownership transfer | ⚠️ Partial | API / CLI — no web UI |
 | Organization deletion (cascade) | ⚠️ Partial | API — purge worker missing |
 | Active session list + revoke | ⚠️ Partial | API / CLI — no web UI |
-| IP allowlist | ❌ Not built | |
+| IP allowlist | ✅ Working | Web (owner) + session enforcement; lockout-risk guard on changes |
 | Fine-grained custom RBAC | ❌ Not built | |
 
 ---

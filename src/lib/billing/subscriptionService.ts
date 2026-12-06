@@ -91,13 +91,15 @@ export async function getOrgEntitlement(
  * Give an organization its one-time trial. Idempotent: `$setOnInsert` means an
  * org that already has ANY subscription record (even a free one) is untouched,
  * so a restart of the register flow or a re-run of the migration can never
- * extend or restart a trial.
+ * extend or restart a trial. Promotional signups pass their own `trialDays`
+ * (see src/lib/promo.ts) instead of the standard TRIAL_DAYS.
  *
  * @returns true when a trial was created.
  */
 export async function startTrial(
   organizationId: string | mongoose.Types.ObjectId,
-  now: Date = new Date()
+  now: Date = new Date(),
+  trialDays: number = TRIAL_DAYS
 ): Promise<boolean> {
   const res = await Subscription.updateOne(
     { organizationId },
@@ -106,7 +108,7 @@ export async function startTrial(
         plan: "growth",
         status: "trialing",
         trialStartedAt: now,
-        trialEndsAt: trialEndDate(now, TRIAL_DAYS),
+        trialEndsAt: trialEndDate(now, trialDays),
       },
     },
     { upsert: true }

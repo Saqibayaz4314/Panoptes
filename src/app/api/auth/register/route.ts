@@ -21,6 +21,9 @@ import Invitation from "@/models/Invitation";
 import { sendNotificationEmail } from "@/lib/notify/email";
 import { welcomeEmail } from "@/lib/notify/emailTemplates";
 import { startTrial } from "@/lib/billing/subscriptionService";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
+import { PROMO_TRIAL_DAYS } from "@/lib/promo";
+import PromoLink from "@/models/PromoLink";
 import { validateEmailDeliverability } from "@/lib/security/emailGuard";
 
 const registerSchema = z.object({
@@ -34,6 +37,8 @@ const registerSchema = z.object({
   organizationName: z.string().trim().min(2).max(120).optional(),
   // Join-existing-org signup: the token from an invitation link.
   inviteToken: z.string().trim().min(10).max(200).optional(),
+  // Promo signup: the token from a shareable promo link (extended trial).
+  promoToken: z.string().trim().min(10).max(200).optional(),
 });
 
 /**
@@ -100,7 +105,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { name, email, password, organizationName, inviteToken } = parsed.data;
+  const { name, email, password, organizationName, inviteToken, promoToken } =
+    parsed.data;
   const normalizedEmail = email.toLowerCase().trim();
 
   try {
@@ -225,6 +231,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // ── Promo link: an unexpired token extends the trial (default 60 days)
+    // and marks the account promoNoAi (no AI Copilot while on the promo
+    // trial). Invalid or expired tokens silently fall back to the standard
+    // trial so a stale marketing link never blocks a signup.
+    let promoApplied = false;
+    let promoLink: {
+      _id: unknown;
+      trialDays?: number | null;
+      noAi?: boolean | null;
+      maxUses?: number | null;
+      uses?: number | null;
+    } | null = null;
+    if (promoToken) {
+      try {
+        const link = await PromoLink.findOne({
+          token: promoToken,
+          expiresAt: { $gt: new Date() },
+        }).lean();
+        if (link && (link.maxUses == null || (link.uses ?? 0) < link.maxUses)) {
+          promoLink = link;
+          promoApplied = true;
+        }
+      } catch (err) {
+        // A promo lookup failure must not block registration — fall back.
+        console.error("[register] promo lookup failed (ignored):", err);
+      }
+    }
+    const trialDays = promoApplied
+      ? (promoLink?.trialDays ?? PROMO_TRIAL_DAYS)
+      : TRIAL_DAYS;
+    const promoNoAi = promoApplied ? (promoLink?.noAi ?? true) : false;
+
     const org = await createOrgWithUniqueSlug(
       organizationName?.trim() || defaultOrgName(name),
       userId
@@ -239,6 +277,7 @@ export async function POST(req: NextRequest) {
         passwordHash,
         organizationId: org._id,
         role: "owner",
+        ...(promoNoAi ? { promoNoAi: true } : {}),
       });
     } catch (err) {
       // Roll back the just-created org so a failed user insert doesn't leave
@@ -267,16 +306,30 @@ export async function POST(req: NextRequest) {
       email: normalizedEmail,
       role: user.role,
       organizationId: String(org._id),
-      via: "new_organization",
+      via: promoApplied ? "promo_link" : "new_organization",
+      ...(promoApplied ? { trialDays } : {}),
     });
 
-    // Every new organization gets ONE 14-day Pro trial, no card required.
-    // Failing to create it must never fail the registration — the org simply
-    // starts on Free and the owner can still subscribe.
+    // Every new organization gets ONE Pro trial, no card required (a promo
+    // signup gets its extended length). Failing to create it must never fail
+    // the registration — the org simply starts on Free and the owner can
+    // still subscribe.
     try {
-      await startTrial(String(org._id));
+      await startTrial(String(org._id), new Date(), trialDays);
     } catch (trialErr) {
       console.error("[register] could not start trial (ignored):", trialErr);
+    }
+
+    // Count the promo use (best-effort — marketing analytics only).
+    if (promoLink) {
+      try {
+        await PromoLink.updateOne(
+          { _id: promoLink._id },
+          { $inc: { uses: 1 } }
+        );
+      } catch (err) {
+        console.error("[register] promo uses increment failed (ignored):", err);
+      }
     }
 
     // Best-effort welcome email
@@ -299,6 +352,8 @@ export async function POST(req: NextRequest) {
         email: user.email,
         role: user.role,
         organizationId: String(org._id),
+        promoApplied,
+        trialDays,
       },
       { status: 201 }
     );

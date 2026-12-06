@@ -41,6 +41,8 @@ import { readGcpBillingExport, safeGcpBillingError } from "./gcpBilling";
 import {
   buildOpenPortFinding,
   buildPublicBucketFinding,
+  buildStorageLoggingDisabledFinding,
+  buildStorageVersioningDisabledFinding,
   gcpProtocolExposesPorts,
   riskyPortsInSpec,
 } from "@/lib/security/rules";
@@ -374,7 +376,7 @@ export class GcpProvider implements CloudProvider {
 
   // -------------------------------------------------------------------------
   // Security posture scan (Module D) — read-only checks only.
-  // IAM no-MFA check: intentionally SKIPPED in v1 (documented deviation).
+  // IAM no-MFA: not exposed by the GCP adapter (org-policy based) — skipped.
   //
   // ONE Storage client and ONE FirewallsClient are constructed for the whole
   // scan and reused across every check — never per finding.
@@ -391,7 +393,8 @@ export class GcpProvider implements CloudProvider {
     return findings;
   }
 
-  /** GCS: flag buckets whose IAM policy grants allUsers/allAuthenticatedUsers. */
+  /** GCS: flag buckets whose IAM policy grants allUsers/allAuthenticatedUsers,
+   * plus buckets without access logging or object versioning. */
   private async scanPublicBuckets(
     findings: NormalizedSecurityFinding[]
   ): Promise<void> {
@@ -436,6 +439,18 @@ export class GcpProvider implements CloudProvider {
           }
         } catch {
           // Missing storage.buckets.getIamPolicy etc. — skip this bucket.
+        }
+
+        try {
+          const [metadata] = await storage.bucket(bucket.name).getMetadata();
+          if (!metadata.logging) {
+            findings.push(buildStorageLoggingDisabledFinding(bucket.name));
+          }
+          if (metadata.versioning?.enabled !== true) {
+            findings.push(buildStorageVersioningDisabledFinding(bucket.name));
+          }
+        } catch {
+          // Missing storage.buckets.get permissions — skip config checks.
         }
       }
     };

@@ -86,7 +86,14 @@ export interface ActionPreview {
 }
 
 /** Finding categories emitted by the security posture scanner (Module D). */
-export type SecurityFindingType = "public_bucket" | "open_port" | "no_mfa";
+export type SecurityFindingType =
+  | "public_bucket"
+  | "open_port"
+  | "no_mfa"
+  | "unencrypted_storage"
+  | "storage_logging_disabled"
+  | "storage_versioning_disabled"
+  | "insecure_transport";
 
 /** Rule-based severity ladder used across the security scanner. */
 export type SecuritySeverity = "low" | "medium" | "high" | "critical";
@@ -96,9 +103,9 @@ export type SecuritySeverity = "low" | "medium" | "high" | "critical";
  * OPTIONAL CloudProvider.scanSecurity() and upsert-deduped by the scan job
  * on {cloudAccountId, findingType, externalId}.
  *
- * NOTE: the IAM no-MFA check (`no_mfa`) is intentionally SKIPPED in v1 —
- * the enum value exists for forward compatibility, but no provider emits it
- * yet (documented deviation from spec §4).
+ * NOTE: `no_mfa` is emitted by the AWS adapter only; GCP (org-policy based)
+ * and Azure (Graph API based) MFA posture is not exposed by the current
+ * adapters and remains skipped (documented deviation from spec §4).
  */
 export interface NormalizedSecurityFinding {
   /** Provider-side identity of the affected resource (bucket name, SG id…). */

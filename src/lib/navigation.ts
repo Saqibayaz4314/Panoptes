@@ -47,6 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Risk & operations",
     items: [
       { href: "/security", label: "Security", icon: "security" },
+      { href: "/security/events", label: "Security events", icon: "audit" },
       { href: "/iac-drift", label: "Terraform drift", icon: "drift" },
       { href: "/alerts", label: "Alerts", icon: "alerts" },
       { href: "/action-requests", label: "Approvals", icon: "approvals" },

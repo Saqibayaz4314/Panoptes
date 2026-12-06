@@ -3,8 +3,9 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { signIn } from "next-auth/react";
-import { CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
+import { getSession, signIn } from "next-auth/react";
+import { startAuthentication } from "@simplewebauthn/browser";
+import { CheckCircle2, Eye, EyeOff, Fingerprint, Loader2 } from "lucide-react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +22,7 @@ function LoginForm() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -33,15 +35,94 @@ function LoginForm() {
       redirect: false,
     });
 
-    setLoading(false);
-
     if (res?.error) {
+      setLoading(false);
       setError("Invalid email or password. Please try again.");
       return;
     }
 
-    router.push("/dashboard");
-    router.refresh();
+    // Passkey step-up (Slice F): when the account has enrolled passkeys the
+    // password sign-in yields a challenge-carrying session with NO identity.
+    // Complete the WebAuthn assertion, then sign in again with the one-time
+    // token the verify endpoint returns.
+    const session = await getSession();
+    const challenge = session?.user?.passkeyChallenge;
+    if (!challenge) {
+      setLoading(false);
+      router.push("/dashboard");
+      router.refresh();
+      return;
+    }
+
+    setPasskeyLoading(true);
+    try {
+      const beginRes = await fetch(
+        `/api/auth/passkeys/auth/begin?email=${encodeURIComponent(email)}`,
+        { cache: "no-store" }
+      );
+      if (!beginRes.ok) {
+        const data = (await beginRes.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setLoading(false);
+        setPasskeyLoading(false);
+        setError(
+          data?.error ?? "Passkey sign-in expired. Sign in again to retry."
+        );
+        return;
+      }
+      const { options } = (await beginRes.json()) as { options: Parameters<typeof startAuthentication>[0]["optionsJSON"] };
+
+      let assertion: Awaited<ReturnType<typeof startAuthentication>>;
+      try {
+        assertion = await startAuthentication({ optionsJSON: options });
+      } catch {
+        // User cancelled the authenticator dialog — quietly reset.
+        setLoading(false);
+        setPasskeyLoading(false);
+        return;
+      }
+
+      const verifyRes = await fetch("/api/auth/passkeys/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, response: assertion }),
+      });
+      if (!verifyRes.ok) {
+        const data = (await verifyRes.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setLoading(false);
+        setPasskeyLoading(false);
+        setError(data?.error ?? "Passkey verification failed. Please try again.");
+        return;
+      }
+
+      const { passkeyLoginToken } = (await verifyRes.json()) as {
+        passkeyLoginToken: string;
+      };
+
+      const finalRes = await signIn("credentials", {
+        email,
+        passkeyLoginToken,
+        redirect: false,
+      });
+      if (finalRes?.error) {
+        setLoading(false);
+        setPasskeyLoading(false);
+        setError("Passkey sign-in failed. Please try again.");
+        return;
+      }
+
+      setLoading(false);
+      setPasskeyLoading(false);
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setLoading(false);
+      setPasskeyLoading(false);
+      setError("Something went wrong during passkey sign-in. Please try again.");
+    }
   }
 
   return (
@@ -85,6 +166,7 @@ function LoginForm() {
                   required
                   placeholder="you@company.com"
                   value={email}
+                  disabled={loading || passkeyLoading}
                   onChange={(e) => setEmail(e.target.value)}
                   className="text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                 />
@@ -110,6 +192,7 @@ function LoginForm() {
                     required
                     placeholder="••••••••"
                     value={password}
+                    disabled={loading || passkeyLoading}
                     onChange={(e) => setPassword(e.target.value)}
                     className="border-border bg-background pr-10 text-foreground placeholder:text-muted-foreground focus-visible:ring-ring"
                   />
@@ -135,11 +218,22 @@ function LoginForm() {
 
               <Button
                 type="submit"
-                disabled={loading}
+                disabled={loading || passkeyLoading}
                 className="w-full bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring"
               >
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {loading ? "Signing in…" : "Sign in"}
+                {passkeyLoading ? (
+                  <>
+                    <Fingerprint className="h-4 w-4" />
+                    Use your passkey…
+                  </>
+                ) : loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Signing in…
+                  </>
+                ) : (
+                  "Sign in"
+                )}
               </Button>
               
               <div className="relative my-4">

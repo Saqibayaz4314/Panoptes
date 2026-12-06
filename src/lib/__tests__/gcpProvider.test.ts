@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   reset: vi.fn(),
   getBuckets: vi.fn(),
+  bucket: vi.fn(),
+  firewallsList: vi.fn(),
   readBillingExport: vi.fn(),
 }));
 
@@ -57,7 +59,16 @@ vi.mock("@google-cloud/compute", () => {
       return mocks.zonesList(...args);
     }
   }
-  return { InstancesClient, ZonesClient, protos: {} };
+  class FirewallsClient {
+    options: unknown;
+    constructor(options: unknown) {
+      this.options = options;
+    }
+    list(...args: unknown[]) {
+      return mocks.firewallsList(...args);
+    }
+  }
+  return { InstancesClient, ZonesClient, FirewallsClient, protos: {} };
 });
 
 vi.mock("@google-cloud/storage", () => {
@@ -68,6 +79,9 @@ vi.mock("@google-cloud/storage", () => {
     }
     getBuckets(...args: unknown[]) {
       return mocks.getBuckets(...args);
+    }
+    bucket(name: string) {
+      return mocks.bucket(name);
     }
   }
   return { Storage };
@@ -84,6 +98,58 @@ import {
   regionFromZone,
 } from "@/lib/providers/gcp";
 import type { CloudAccountContext } from "@/lib/providers/types";
+
+describe("GcpProvider.scanSecurity", () => {
+  it("flags public buckets and buckets missing logging/versioning", async () => {
+    mocks.getBuckets.mockResolvedValue([[{ name: "pub" }, { name: "priv" }]]);
+    mocks.bucket.mockImplementation((name: string) => ({
+      iam: {
+        getPolicy: async () => [
+          name === "pub"
+            ? {
+                bindings: [
+                  {
+                    role: "roles/storage.objectViewer",
+                    members: ["allUsers"],
+                  },
+                ],
+              }
+            : { bindings: [] },
+        ],
+      },
+      getMetadata: async () => [
+        name === "pub"
+          ? {}
+          : {
+              logging: { logBucket: "logs" },
+              versioning: { enabled: true },
+            },
+      ],
+    }));
+    mocks.firewallsList.mockResolvedValue([[]]);
+
+    const findings = await new GcpProvider(makeCtx()).scanSecurity();
+
+    expect(findings).toContainEqual(
+      expect.objectContaining({ findingType: "public_bucket", externalId: "pub" })
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        findingType: "storage_logging_disabled",
+        externalId: "pub",
+        severity: "low",
+      })
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        findingType: "storage_versioning_disabled",
+        externalId: "pub",
+      })
+    );
+    // priv has logging + versioning configured — no config findings.
+    expect(findings.filter((f) => f.externalId === "priv")).toHaveLength(0);
+  });
+});
 
 const SERVICE_ACCOUNT_KEY = JSON.stringify({
   type: "service_account",

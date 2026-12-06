@@ -20,7 +20,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { Loader2, Users } from "lucide-react";
+import { Loader2, Sparkles, Users } from "lucide-react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +41,8 @@ function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const inviteToken = searchParams.get("invite")?.trim() || null;
+  // ?promo= — a shareable promotional signup link (extended Pro trial).
+  const promoToken = searchParams.get("promo")?.trim() || null;
 
   const [name, setName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
@@ -91,7 +93,7 @@ function RegisterForm() {
         body: JSON.stringify(
           joining
             ? { name, email, password, inviteToken }
-            : { name, email, password, organizationName }
+            : { name, email, password, organizationName, ...(promoToken ? { promoToken } : {}) }
         ),
       });
 
@@ -163,6 +165,17 @@ function RegisterForm() {
           >
             That invitation link is invalid or has expired — ask your admin for a
             fresh one. You can still create your own workspace below.
+          </div>
+        ) : null}
+
+        {promoToken && !joining ? (
+          <div className="mb-4 flex items-start gap-2.5 rounded-md border border-border bg-muted px-3 py-2.5 text-sm text-foreground">
+            <Sparkles aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>
+              You were invited with a promo link — new accounts get{" "}
+              <strong className="font-medium">2 months of Pro free</strong>,
+              no card required.
+            </span>
           </div>
         ) : null}
 

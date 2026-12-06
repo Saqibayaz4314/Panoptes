@@ -19,17 +19,17 @@
  */
 
 import { requireFeature } from "@/lib/billing/gate";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { requireSession, toAuthErrorResponse } from "@/lib/session";
+import { requireSessionOrApiKey, toAuthErrorResponse } from "@/lib/session";
 import SecurityFinding from "@/models/SecurityFinding";
 import { getOrgAccountIds } from "@/lib/orgCache";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const session = await requireSession();
+    const session = await requireSessionOrApiKey(req, "security:read");
     const gated = await requireFeature(session, "security_scanning");
     if (gated) return gated;
     await connectDB();
@@ -40,7 +40,15 @@ export async function GET() {
       return NextResponse.json({
         totalOpen: 0,
         bySeverity: { critical: 0, high: 0, medium: 0, low: 0 },
-        byType: { public_bucket: 0, open_port: 0, no_mfa: 0 },
+        byType: {
+          public_bucket: 0,
+          open_port: 0,
+          no_mfa: 0,
+          unencrypted_storage: 0,
+          storage_logging_disabled: 0,
+          storage_versioning_disabled: 0,
+          insecure_transport: 0,
+        },
         lastDetectedAt: null,
       });
     }
@@ -70,7 +78,15 @@ export async function GET() {
       }
     }
 
-    const byType = { public_bucket: 0, open_port: 0, no_mfa: 0 };
+    const byType = {
+      public_bucket: 0,
+      open_port: 0,
+      no_mfa: 0,
+      unencrypted_storage: 0,
+      storage_logging_disabled: 0,
+      storage_versioning_disabled: 0,
+      insecure_transport: 0,
+    };
     for (const row of typeAgg as { _id: string; count: number }[]) {
       if (row._id in byType) {
         byType[row._id as keyof typeof byType] = row.count;

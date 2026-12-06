@@ -22,7 +22,6 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  Activity,
   TrendingUp,
 } from "lucide-react";
 
@@ -159,13 +158,6 @@ function SidebarFooter() {
       >
         <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
         Documentation
-      </Link>
-      <Link
-        href="/status"
-        className="flex min-h-9 items-center gap-3 rounded-md px-3 py-1.5 text-sm text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Activity className="h-4 w-4 shrink-0" aria-hidden="true" />
-        System status
       </Link>
     </div>
   );

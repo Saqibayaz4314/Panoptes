@@ -25,7 +25,7 @@ export default function Error({
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Something went wrong</h1>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
           Panoptes hit an unexpected error while handling this request. Your cloud accounts were not changed.
-          Try again; if it keeps happening, check the status page.
+          Try again; if it keeps happening, contact support.
         </p>
         {error.digest ? (
           <p className="mt-2 font-mono text-xs text-muted-foreground">Reference: {error.digest}</p>
@@ -41,9 +41,6 @@ export default function Error({
               <Home aria-hidden="true" />
               Go to overview
             </Link>
-          </Button>
-          <Button asChild variant="ghost">
-            <Link href="/status">System status</Link>
           </Button>
         </div>
 

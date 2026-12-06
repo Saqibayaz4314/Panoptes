@@ -121,7 +121,14 @@ export interface SecuritySummary {
 /** A security posture finding (Phase 2 Module D) as returned by the API. */
 export type FindingSeverity = "low" | "medium" | "high" | "critical";
 export type FindingStatus = "open" | "acknowledged" | "resolved";
-export type FindingType = "public_bucket" | "open_port" | "no_mfa";
+export type FindingType =
+  | "public_bucket"
+  | "open_port"
+  | "no_mfa"
+  | "unencrypted_storage"
+  | "storage_logging_disabled"
+  | "storage_versioning_disabled"
+  | "insecure_transport";
 
 export interface SecurityFindingItem {
   id: string;
@@ -138,6 +145,40 @@ export interface SecurityFindingItem {
 export interface SecurityFindingsResponse {
   findings: SecurityFindingItem[];
   summary: SecuritySummary;
+}
+
+/** A security event (Slice B) as returned by GET /api/security/events. */
+export type SecurityEventType =
+  | "login_failure"
+  | "account_locked"
+  | "totp_failure"
+  | "rate_limited"
+  | "csp_violation"
+  | "security_scan"
+  | "finding_critical"
+  | "session_revoked"
+  | "org_ip_denied";
+
+export interface SecurityEventItem {
+  id: string;
+  type: SecurityEventType;
+  severity: FindingSeverity;
+  sourceIp: string | null;
+  userAgent: string | null;
+  documentUri: string | null;
+  blockedUri: string | null;
+  violatedDirective: string | null;
+  details: Record<string, string | number | boolean>;
+  createdAt: string | null;
+  userName: string | null;
+}
+
+export interface SecurityEventsResponse {
+  items: SecurityEventItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+  retentionDays: number;
 }
 
 /** Report shape returned by POST /api/security/scan. */
