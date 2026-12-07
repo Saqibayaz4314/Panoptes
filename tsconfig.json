@@ -37,6 +37,9 @@
   ],
   "exclude": [
     "node_modules",
-    "packages/cli"
+    "packages/cli",
+    "docs",
+    "opspilot",
+    "scratch"
   ]
 }
