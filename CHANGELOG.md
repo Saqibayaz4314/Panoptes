@@ -26,6 +26,8 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 - New-user onboarding: `pnpt register` prints browser signup guidance with the server's `/register` URL (JSON mode returns a message) and `pnpt login` hints at the signup page when prompting for an email. Failed logins now point to the register page.
 - Sign-in state handling: `pnpt login` detects a saved session and exits with "Already signed in as …" instead of re-prompting; the session stores the account email. `pnpt logout` without a saved session exits cleanly with a notice.
 - Registration email guard: new-organization signups are rejected when the domain is a known disposable/placeholder provider or has no MX records (cannot receive mail). Transient DNS failures fail open so real users are never blocked. Invitation signups are unaffected (receiving the invite is already inbox proof).
+- CLI provider parity: `digitalocean`, `hetzner` and `linode` join `aws`/`azure`/`gcp` as provider prefixes and `--provider` choices across VM/storage listing, exports, accounts and filtered commands (`pnpt digitalocean vm list`).
+- CLI security/settings commands: `pnpt api-keys list|create|revoke` (scoped keys, secret shown once), `pnpt ip-allowlist show|add|remove` (lockout-risk 409 surfaces with a `--confirm-lockout` flag), `pnpt promo-links list|create|delete`, `pnpt passkeys list|delete` (WebAuthn enrollment itself remains browser-only). List-typed flags now validate each item against allowed choices.
 
 ### Fixed
 - CLI default server URL corrected from `https://app.panoptes.software` (DNS-unresolvable) to `https://www.panoptes.software` — the live Vercel production origin, verified against `/api/health` and `/api/auth/csrf`.
@@ -36,6 +38,7 @@ Each phase corresponds to a planned milestone in `PANOPTES_BUILD_PLAN.md`.
 - `panoptes-cli@0.1.0` published to the npm registry (2026-10-25): `npm install -g panoptes-cli`. Verified against live production — `pnpt status` returns healthy (exit 0).
 - `panoptes-cli@0.1.1` (2026-10-25): new-user onboarding (register guidance, login signup hint, register link on failed login), already-signed-in detection for login, clean no-session logout, README quick-start now uses the production URL (no more `localhost` examples). CLI tests 12/12.
 - Local-only `panoptes-cli@0.1.2`: removed the private GitHub repository/bugs links from npm package metadata so the npm page no longer reveals the repo name or owner. Not verified as published — npm registry latest is `0.1.1` (checked 2026-11-11); publish 0.1.2 explicitly if this change should reach users.
+- Local-only `panoptes-cli@0.2.0` (2026-12-07): six provider prefixes (DigitalOcean/Hetzner/Linode added) and the security/settings command groups above. CLI tests 13/13; repo suite 1597/1597, typecheck and lint clean. Not published — npm registry latest remains `0.1.1`; an explicit publish is still required.
 
 ## [Unreleased] — UI redesign ("Operations Atlas")
 

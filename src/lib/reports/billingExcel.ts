@@ -11,7 +11,7 @@
  * the kind of polish you'd expect from a hand-made finance spreadsheet.
  */
 
-import type { ProviderKey } from "@/components/charts/chartTheme";
+import { PROVIDER_KEYS, type ProviderKey } from "@/components/charts/chartTheme";
 
 // ---------------------------------------------------------------------------
 // Input shapes (mirror the billing page's API responses)
@@ -39,6 +39,9 @@ export interface BillingTrendInput {
     aws: number;
     gcp: number;
     azure: number;
+    digitalocean?: number;
+    hetzner?: number;
+    linode?: number;
   }[];
 }
 
@@ -69,21 +72,30 @@ const C = {
   aws: "FFFF9900",
   gcp: "FF4285F4",
   azure: "FF0078D4",
+  digitalocean: "FF0080FF",
+  hetzner: "FFD50C2D",
+  linode: "FF02B159",
   good: "FF16A34A", // spend down = good
   bad: "FFDC2626", // spend up = bad
   totalRow: "FFEDEFF5",
 } as const;
 
-const PROVIDER_ACCENT: Record<ProviderKey, string> = {
+const PROVIDER_ACCENT: Partial<Record<ProviderKey, string>> = {
   aws: C.aws,
   gcp: C.gcp,
   azure: C.azure,
+  digitalocean: C.digitalocean,
+  hetzner: C.hetzner,
+  linode: C.linode,
 };
 
 const PROVIDER_LABEL: Record<ProviderKey, string> = {
   aws: "AWS",
   gcp: "GCP",
   azure: "Azure",
+  digitalocean: "DigitalOcean",
+  hetzner: "Hetzner",
+  linode: "Linode",
 };
 
 const FONT = "Calibri";
@@ -351,29 +363,31 @@ function buildTrendSheet(wb: Workbook, trend: BillingTrendInput): void {
     views: [{ showGridLines: false, state: "frozen", ySplit: 5 }],
   });
   ws.getColumn(1).width = 16;
-  for (let c = 2; c <= 5; c++) ws.getColumn(c).width = 15;
-  const COLS = 5;
+  const COLS = PROVIDER_KEYS.length + 2;
+  for (let c = 2; c <= COLS; c++) ws.getColumn(c).width = 15;
 
   addBanner(ws, COLS, `Monthly spend trend — last ${trend.months} months  ·  USD`);
 
   addSectionHeader(ws, 5, COLS, "Spend trend");
-  const head = ws.addRow(["Month", "Overall", "AWS", "GCP", "Azure"]);
+  const head = ws.addRow([
+    "Month",
+    "Overall",
+    ...PROVIDER_KEYS.map((provider) => PROVIDER_LABEL[provider]),
+  ]);
   styleTableHeader(ws, head.number, COLS);
-  // Provider-colored header tints for the three provider columns.
-  head.getCell(3).fill = solid(C.aws);
-  head.getCell(4).fill = solid(C.gcp);
-  head.getCell(5).fill = solid(C.azure);
+  // Provider-colored header tints where the provider has a brand color.
+  PROVIDER_KEYS.forEach((provider, i) => {
+    const accent = PROVIDER_ACCENT[provider];
+    if (accent) head.getCell(3 + i).fill = solid(accent);
+  });
 
-  let gt = 0;
-  let ga = 0;
-  let gg = 0;
-  let gz = 0;
+  const columnTotals = new Array<number>(COLS - 1).fill(0);
   trend.series.forEach((row, i) => {
-    const r = ws.addRow([row.label || row.month, row.total, row.aws, row.gcp, row.azure]);
-    gt += row.total;
-    ga += row.aws;
-    gg += row.gcp;
-    gz += row.azure;
+    const values = [row.total, ...PROVIDER_KEYS.map((provider) => row[provider] ?? 0)];
+    values.forEach((value, k) => {
+      columnTotals[k] += value;
+    });
+    const r = ws.addRow([row.label || row.month, ...values]);
     styleDataRow(ws, r.number, COLS, i % 2 === 1);
     r.getCell(1).font = { name: FONT, size: 10.5, bold: true, color: { argb: C.ink } };
     for (let c = 2; c <= COLS; c++) {
@@ -383,7 +397,7 @@ function buildTrendSheet(wb: Workbook, trend: BillingTrendInput): void {
     r.getCell(2).font = { name: FONT, size: 10.5, bold: true, color: { argb: C.navy } };
   });
 
-  const total = ws.addRow(["Total", gt, ga, gg, gz]);
+  const total = ws.addRow(["Total", ...columnTotals]);
   styleTotalRow(ws, total.number, COLS);
   for (let c = 2; c <= COLS; c++) {
     total.getCell(c).numFmt = CURRENCY_FMT;

@@ -71,6 +71,32 @@ test("request contracts map user-friendly flags, types and paths", async () => {
   assert.deepEqual(normalizeWords(["aws", "s3", "list"]), { words: ["storage", "list"], provider: "aws" });
 });
 
+test("new provider prefixes and security/settings command contracts", async () => {
+  const find = name => COMMANDS.find(command => command.name === name);
+  assert.deepEqual(normalizeWords(["digitalocean", "vm", "list"]), { words: ["vm", "list"], provider: "digitalocean" });
+  assert.deepEqual(normalizeWords(["hetzner", "storage", "list"]), { words: ["storage", "list"], provider: "hetzner" });
+  assert.deepEqual(normalizeWords(["linode", "vm", "stop"]), { words: ["vm", "stop"], provider: "linode" });
+  const apiKey = await buildRequest(find("api-keys create"), [], { name: "ci", scopes: "resources:read, billing:read" });
+  assert.equal(apiKey.path, "/settings/api-keys");
+  assert.deepEqual(apiKey.body, { name: "ci", scopes: ["resources:read", "billing:read"] });
+  await assert.rejects(buildRequest(find("api-keys create"), [], { name: "ci", scopes: "admin:all" }), /items must be one of/);
+  await assert.rejects(convert("security:read, admin:all", { type: "list", choices: ["security:read", "resources:read", "billing:read"] }, "scopes"), /items must be one of/);
+  await assert.rejects(convert(",", { type: "list" }, "recipients"), /cannot be empty/);
+  assert.deepEqual(await buildRequest(find("ip-allowlist add"), [], { cidr: "203.0.113.0/24" }), { path: "/settings/ip-allowlist", body: { action: "add", cidr: "203.0.113.0/24" } });
+  assert.deepEqual(await buildRequest(find("ip-allowlist remove"), [], { cidr: "10.0.0.0/8", "confirm-lockout": "true" }), { path: "/settings/ip-allowlist", body: { action: "remove", cidr: "10.0.0.0/8", confirmLockout: true } });
+  const promo = await buildRequest(find("promo-links create"), [], { "trial-days": "60", "no-ai": "true", "expires-in": "14" });
+  assert.equal(promo.path, "/settings/promo-links");
+  assert.deepEqual(promo.body, { trialDays: 60, noAi: true, expiresInDays: 14 });
+  await assert.rejects(buildRequest(find("promo-links create"), [], { "trial-days": "1.5" }), /whole number/);
+  assert.deepEqual(await buildRequest(find("passkeys delete"), ["pass-id"], {}), { path: "/auth/passkeys/pass-id", body: {} });
+  assert.equal(find("api-keys list").select, "keys");
+  assert.equal(find("promo-links list").select, "links");
+  assert.equal(find("passkeys list").select, "passkeys");
+  assert.ok(helpText([], "digitalocean").includes("DIGITALOCEAN"));
+  assert.ok(helpText(["api-keys"]).includes("api-keys create"));
+  assert.ok(helpText(["ip-allowlist", "add"]).includes("--cidr VALUE (required)"));
+});
+
 test("file inputs stay in JSON bodies and malformed files fail before HTTP", async () => {
   const directory = await mkdtemp(join(tmpdir(), "panoptes-contract-"));
   try {

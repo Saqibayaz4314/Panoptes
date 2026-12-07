@@ -21,7 +21,7 @@ import {
 import { toast } from "sonner";
 
 import {
-  apiGet,
+  apiGetCached,
   apiPatch,
   apiPostJSON,
   getSessionRole,
@@ -204,7 +204,7 @@ export default function SecurityPage() {
           ? "/api/security/findings"
           : `/api/security/findings?status=${status}`;
       const [res, roleRes] = await Promise.all([
-        apiGet<SecurityFindingsResponse>(path),
+        apiGetCached<SecurityFindingsResponse>(path),
         getSessionRole(),
       ]);
       setFindings(res.findings);

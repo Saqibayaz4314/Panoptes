@@ -16,7 +16,7 @@ import { Boxes, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
   ApiClientError,
   apiDelete,
-  apiGet,
+  apiGetCached,
   apiPost,
   getSessionRole,
   getTwoFactorStatus,
@@ -169,7 +169,7 @@ export default function KubernetesPage() {
 
   const refreshClusters = React.useCallback(async () => {
     try {
-      const res = await apiGet<K8sClusterListResponse>("/api/k8s-clusters");
+      const res = await apiGetCached<K8sClusterListResponse>("/api/k8s-clusters");
       setClusters(res.clusters);
     } catch {
       setClusters([]);

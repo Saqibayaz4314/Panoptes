@@ -5,7 +5,14 @@
 
 import { isRole, type UserRole } from "@/lib/roles";
 
-export type CloudProvider = "aws" | "gcp" | "azure" | "k8s";
+export type CloudProvider =
+  | "aws"
+  | "gcp"
+  | "azure"
+  | "digitalocean"
+  | "hetzner"
+  | "linode"
+  | "k8s";
 export type ResourceType =
   | "vm"
   | "storage"
@@ -515,16 +522,90 @@ export async function apiGet<T>(path: string): Promise<T> {
   return parseResponse<T>(res);
 }
 
+// ---------------------------------------------------------------------------
+// Client-side SWR cache (stale-while-revalidate)
+// ---------------------------------------------------------------------------
+
+const SWR_CACHE_TTL_MS = 30_000;
+
+interface SwrCacheEntry {
+  value: unknown;
+  fetchedAt: number;
+}
+
+/**
+ * In-memory cache keyed by URL. Dashboard pages render instantly from the
+ * last successful GET while a background revalidation freshens the data —
+ * tab-to-tab navigation never waits on the network again. The cache is
+ * cleared wholesale by every mutation helper and on sign-out/org switch, so
+ * writes are never served stale reads. Server responses keep
+ * `Cache-Control: private, no-store` — this cache lives in browser memory
+ * only, never in shared/CDN storage.
+ */
+const swrCache = new Map<string, SwrCacheEntry>();
+const inflight = new Map<string, Promise<unknown>>();
+
+/** Drop every cached GET — call after any mutation or auth change. */
+export function clearApiCache(): void {
+  swrCache.clear();
+}
+
+async function fetchFresh<T>(path: string): Promise<T> {
+  const res = await fetch(path, { method: "GET", cache: "no-store" });
+  return parseResponse<T>(res);
+}
+
+/** Fetch and populate the cache, deduping concurrent calls per URL. */
+async function revalidateGet<T>(path: string): Promise<T> {
+  const pending = inflight.get(path);
+  if (pending) {
+    return pending as Promise<T>;
+  }
+  const promise = fetchFresh<T>(path)
+    .then((data) => {
+      swrCache.set(path, { value: data, fetchedAt: Date.now() });
+      return data;
+    })
+    .finally(() => {
+      inflight.delete(path);
+    });
+  inflight.set(path, promise);
+  return promise;
+}
+
+/**
+ * GET with stale-while-revalidate: any cached value resolves immediately;
+ * when it is older than the TTL a background revalidation refreshes it
+ * (failures keep the stale entry). A cold cache fetches normally. Throws
+ * ApiClientError only when there is no cached value to serve.
+ */
+export async function apiGetCached<T>(
+  path: string,
+  options?: { ttlMs?: number }
+): Promise<T> {
+  const ttlMs = options?.ttlMs ?? SWR_CACHE_TTL_MS;
+  const entry = swrCache.get(path);
+  if (entry) {
+    if (Date.now() - entry.fetchedAt >= ttlMs) {
+      void revalidateGet<T>(path).catch(() => undefined);
+    }
+    return entry.value as T;
+  }
+  return revalidateGet<T>(path);
+}
+
 /** POST (no body) to a Panoptes API endpoint; throws ApiClientError on failure.
  *  When the user has 2FA enabled, pass their one-time code via
  *  `twoFactorCode` (sent as the x-2fa-code header). */
 export async function apiPost<T>(path: string, twoFactorCode?: string): Promise<T> {
+  clearApiCache();
   const res = await fetch(path, { method: "POST", headers: twoFactorHeaders(twoFactorCode) });
   return parseResponse<T>(res);
 }
 
 /** POST a JSON body to a Panoptes API endpoint; throws ApiClientError on failure. */
 export async function apiPostJSON<T>(path: string, body: unknown): Promise<T> {
+  clearApiCache();
   const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -535,6 +616,7 @@ export async function apiPostJSON<T>(path: string, body: unknown): Promise<T> {
 
 /** PATCH a JSON body to a Panoptes API endpoint; throws ApiClientError on failure. */
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
+  clearApiCache();
   const res = await fetch(path, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -547,6 +629,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
  *  When the user has 2FA enabled, pass their one-time code via
  *  `twoFactorCode` (sent as the x-2fa-code header). */
 export async function apiDelete<T>(path: string, twoFactorCode?: string): Promise<T> {
+  clearApiCache();
   const res = await fetch(path, { method: "DELETE", headers: twoFactorHeaders(twoFactorCode) });
   return parseResponse<T>(res);
 }

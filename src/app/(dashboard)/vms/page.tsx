@@ -13,7 +13,7 @@ import { Suspense } from "react";
 import { Server } from "lucide-react";
 
 import {
-  apiGet,
+  apiGetCached,
   getSessionRole,
   type ScheduleItem,
   type ScheduleListResponse,
@@ -62,7 +62,7 @@ export default function VmsPage() {
   // shown to everyone; only admins get the edit controls).
   const refreshSchedules = React.useCallback(async () => {
     try {
-      const res = await apiGet<ScheduleListResponse>("/api/schedules");
+      const res = await apiGetCached<ScheduleListResponse>("/api/schedules");
       const map: Record<string, ScheduleItem | undefined> = {};
       for (const item of res.schedules) {
         map[item.resourceId] = item;

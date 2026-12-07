@@ -28,7 +28,7 @@ export interface Command {
 
 const field = (key: string, required = false, type?: Field["type"], choices?: string[]): Field => ({ key, required, type, choices });
 const pagination = { page: field("page", false, "number"), limit: field("limit", false, "number") };
-const provider = field("provider", false, undefined, ["aws", "azure", "gcp"]);
+const provider = field("provider", false, undefined, ["aws", "azure", "gcp", "digitalocean", "hetzner", "linode"]);
 const inventory = { ...pagination, provider, region: field("region"), status: field("status"), tag: field("tag"), search: field("q"), sort: field("sort"), order: field("dir", false, undefined, ["asc", "desc"]) };
 const exportInventory = { provider, region: field("region"), status: field("status"), tag: field("tag"), search: field("q") };
 const recommendationFilters = { ...pagination, provider, type: field("type"), status: field("status"), severity: field("severity") };
@@ -188,6 +188,17 @@ add("account reset-password", "POST", "/auth/reset-password", "Reset password wi
 add("invitations lookup", "GET", "/invitations/lookup", "Inspect an invitation before registering", { public: true, query: { "token-file": field("token", true, "text-file") } });
 add("account 2fa status", "GET", "/settings/two-factor", "Show two-factor enrollment status");
 for (const [action, wireAction] of [["enroll", "enroll"], ["enable", "verify-enable"], ["disable", "disable"]]) add(`account 2fa ${action}`, "POST", "/settings/two-factor", `${action} two-factor authentication`, { fixedBody: { action: wireAction } });
+add("api-keys list", "GET", "/settings/api-keys", "List organization API keys (masked)", { select: "keys" });
+add("api-keys create", "POST", "/settings/api-keys", "Create a scoped API key; the secret is shown exactly once", { body: { name: field("name", true), scopes: field("scopes", true, "list", ["security:read", "resources:read", "billing:read"]) }, example: 'pnpt api-keys create --name ci --scopes "resources:read,billing:read"' });
+add("api-keys revoke", "DELETE", "/settings/api-keys/:id", "Revoke an API key immediately", { args: ["id"] });
+add("ip-allowlist show", "GET", "/settings/ip-allowlist", "Show the sign-in IP allowlist and your current IP");
+add("ip-allowlist add", "POST", "/settings/ip-allowlist", "Add a CIDR to the sign-in IP allowlist (owner only)", { body: { cidr: field("cidr", true), "confirm-lockout": field("confirmLockout", false, "boolean") }, fixedBody: { action: "add" }, example: "pnpt ip-allowlist add --cidr 203.0.113.0/24" });
+add("ip-allowlist remove", "POST", "/settings/ip-allowlist", "Remove a CIDR from the sign-in IP allowlist (owner only)", { body: { cidr: field("cidr", true), "confirm-lockout": field("confirmLockout", false, "boolean") }, fixedBody: { action: "remove" }, example: "pnpt ip-allowlist remove --cidr 203.0.113.0/24 --confirm-lockout true" });
+add("promo-links list", "GET", "/settings/promo-links", "List promotional signup links", { select: "links" });
+add("promo-links create", "POST", "/settings/promo-links", "Create a promotional signup link with an extended trial", { body: { "trial-days": field("trialDays", false, "number"), "no-ai": field("noAi", false, "boolean"), "max-uses": field("maxUses", false, "number"), "expires-in": field("expiresInDays", false, "number") }, example: "pnpt promo-links create --trial-days 60 --no-ai true --expires-in 14" });
+add("promo-links delete", "DELETE", "/settings/promo-links/:id", "Delete a promo link; its signups fall back to the standard trial", { args: ["id"] });
+add("passkeys list", "GET", "/auth/passkeys", "List your enrolled passkeys (metadata only)", { select: "passkeys" });
+add("passkeys delete", "DELETE", "/auth/passkeys/:id", "Remove one of your passkeys", { args: ["id"] });
 
 export const COMMANDS = commands;
 export const GLOBAL_OPTIONS = ["help", "version", "server", "profile", "output", "json", "timeout", "yes", "non-interactive", "no-color", "file", "overwrite"];
@@ -195,7 +206,7 @@ export const GLOBAL_OPTIONS = ["help", "version", "server", "profile", "output",
 export function normalizeWords(words: string[]): { words: string[]; provider?: string } {
   const normalized = [...words];
   let cloud: string | undefined;
-  if (["aws", "azure", "gcp"].includes(normalized[0])) cloud = normalized.shift();
+  if (["aws", "azure", "gcp", "digitalocean", "hetzner", "linode"].includes(normalized[0])) cloud = normalized.shift();
   if (normalized[0] === "health") normalized[0] = "status";
   if (normalized[0] === "profiles") normalized[0] = "profile";
   if (normalized[0] === "s3" && cloud === "aws") normalized[0] = "storage";

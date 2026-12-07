@@ -28,6 +28,9 @@ pnpt vm list
 pnpt aws vm list --region us-east-1
 pnpt azure vm list
 pnpt gcp vm list
+pnpt digitalocean vm list
+pnpt hetzner vm list
+pnpt linode vm list
 pnpt security findings --severity critical
 pnpt approvals list
 pnpt k8s deployments list CLUSTER_ID

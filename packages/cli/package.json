@@ -1,7 +1,7 @@
 {
   "name": "panoptes-cli",
-  "version": "0.1.2",
-  "description": "Command-line client for Panoptes — multi-cloud management for AWS, GCP, Azure and Kubernetes",
+  "version": "0.2.0",
+  "description": "Command-line client for Panoptes — multi-cloud management for AWS, Azure, GCP, DigitalOcean, Hetzner, Linode and Kubernetes",
   "type": "module",
   "license": "UNLICENSED",
   "homepage": "https://www.panoptes.software",
@@ -10,14 +10,25 @@
     "aws",
     "gcp",
     "azure",
+    "digitalocean",
+    "hetzner",
+    "linode",
     "kubernetes",
     "finops",
     "cloud",
     "cli"
   ],
-  "bin": { "pnpt": "dist/bin.js", "panoptes": "dist/bin.js" },
-  "files": ["dist", "README.md"],
-  "engines": { "node": ">=22" },
+  "bin": {
+    "pnpt": "dist/bin.js",
+    "panoptes": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

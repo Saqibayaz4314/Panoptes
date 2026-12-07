@@ -1,6 +1,19 @@
 import { cn } from "@/lib/utils";
 
-export type ProviderIconName = "aws" | "gcp" | "azure" | "k8s";
+export type ProviderIconName =
+  | "aws"
+  | "gcp"
+  | "azure"
+  | "digitalocean"
+  | "hetzner"
+  | "linode"
+  | "k8s";
+
+const MONOGRAM: Record<"digitalocean" | "hetzner" | "linode", { name: string; letters: string; color: string }> = {
+  digitalocean: { name: "DigitalOcean", letters: "DO", color: "#0080FF" },
+  hetzner: { name: "Hetzner", letters: "H", color: "#D50C2D" },
+  linode: { name: "Linode", letters: "Li", color: "#02B159" },
+};
 
 interface ProviderIconProps {
   provider: ProviderIconName;
@@ -10,7 +23,8 @@ interface ProviderIconProps {
 }
 
 /**
- * Real vendor brand marks for AWS / GCP / Azure / Kubernetes, drawn as
+ * Real vendor brand marks for AWS / GCP / Azure / DigitalOcean / Hetzner /
+ * Linode / Kubernetes, drawn as
  * inline SVG in each provider's official brand colors. Inline SVG keeps
  * them CSP-safe (no external images), crisp at any size, and zero-weight
  * (no image files or icon libraries). Used by ProviderChip and anywhere a
@@ -107,6 +121,27 @@ export default function ProviderIcon({
             d="M66.595 9.364a4.145 4.145 0 0 0-3.928-2.82H33.648a4.146 4.146 0 0 1 3.928 2.82l25.184 74.62a4.146 4.146 0 0 1-3.928 5.472h29.02a4.146 4.146 0 0 0 3.927-5.472z"
             fill="#3CCBF4"
           />
+        </svg>
+      );
+
+    case "digitalocean":
+    case "hetzner":
+    case "linode":
+      // Monogram mark: these vendors have no simple mark licensed for inline use here.
+      return (
+        <svg {...common} viewBox="0 0 24 24" aria-label={MONOGRAM[provider].name}>
+          <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill={MONOGRAM[provider].color} />
+          <text
+            x="12"
+            y="16.2"
+            textAnchor="middle"
+            fontSize="9.5"
+            fontWeight="700"
+            fontFamily="Arial, Helvetica, sans-serif"
+            fill="#FFFFFF"
+          >
+            {MONOGRAM[provider].letters}
+          </text>
         </svg>
       );
 

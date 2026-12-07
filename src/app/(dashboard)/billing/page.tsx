@@ -9,7 +9,7 @@
 import * as React from "react";
 import { DollarSign, Download, PieChart as PieIcon, TrendingUp } from "lucide-react";
 
-import { apiGet } from "@/lib/api";
+import { apiGetCached } from "@/lib/api";
 import { cn, formatCurrency } from "@/lib/utils";
 import EmptyState from "@/components/EmptyState";
 import SkeletonLoader from "@/components/SkeletonLoader";
@@ -198,11 +198,11 @@ export default function BillingPage() {
     setError(null);
     try {
       const [s, t, b, f] = await Promise.all([
-        apiGet<SummaryResponse>("/api/billing/summary"),
-        apiGet<TrendResponse>("/api/billing/trend"),
-        apiGet<ByServiceResponse>("/api/billing/by-service"),
+        apiGetCached<SummaryResponse>("/api/billing/summary"),
+        apiGetCached<TrendResponse>("/api/billing/trend"),
+        apiGetCached<ByServiceResponse>("/api/billing/by-service"),
         // Phase 4: forecast is best-effort — page still works if it fails.
-        apiGet<ForecastResponse>("/api/billing/forecast").catch(() => null),
+        apiGetCached<ForecastResponse>("/api/billing/forecast").catch(() => null),
       ]);
       setSummary(s);
       setTrend(t);

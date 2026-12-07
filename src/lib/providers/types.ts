@@ -1,8 +1,9 @@
 /**
  * Provider plugin contract — the single interface every cloud adapter
- * (AWS / GCP / Azure / Mock) implements. All consumers (sync job, resource
- * API, billing API) depend ONLY on these normalized shapes, never on raw
- * SDK payloads. This is what makes the system provider-agnostic.
+ * (AWS / GCP / Azure / DigitalOcean / Hetzner / Linode / Mock) implements.
+ * All consumers (sync job, resource API, billing API) depend ONLY on these
+ * normalized shapes, never on raw SDK payloads. This is what makes the
+ * system provider-agnostic.
  */
 
 import type { CloudProvider as CloudProviderName } from "@/models/CloudAccount";

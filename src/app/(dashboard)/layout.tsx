@@ -18,6 +18,7 @@ export default async function DashboardGroupLayout({
 
   return (
     <DashboardShell
+      initialSub={topbarData.initialSub}
       topbar={
         <AppTopbar
           lastSyncedAt={topbarData.lastSyncedAt}
@@ -31,7 +32,7 @@ export default async function DashboardGroupLayout({
       <FeatureGate>{children}</FeatureGate>
       {/* AI Cost Assistant — launcher always visible; panel shows a setup
           notice when GROQ_API_KEY is unset. */}
-      <AiChatPanel />
+      <AiChatPanel initialConfigured={topbarData.initialAiConfigured} />
     </DashboardShell>
   );
 }

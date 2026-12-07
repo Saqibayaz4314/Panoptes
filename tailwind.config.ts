@@ -97,6 +97,9 @@ const config: Config = {
   				aws: 'hsl(var(--provider-aws-hsl) / <alpha-value>)',
   				gcp: 'hsl(var(--provider-gcp-hsl) / <alpha-value>)',
   				azure: 'hsl(var(--provider-azure-hsl) / <alpha-value>)',
+  				digitalocean: 'hsl(var(--provider-digitalocean-hsl) / <alpha-value>)',
+  				hetzner: 'hsl(var(--provider-hetzner-hsl) / <alpha-value>)',
+  				linode: 'hsl(var(--provider-linode-hsl) / <alpha-value>)',
   				k8s: 'hsl(var(--provider-k8s-hsl) / <alpha-value>)'
   			},
   			brand: {

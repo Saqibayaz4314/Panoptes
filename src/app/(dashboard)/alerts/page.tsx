@@ -67,6 +67,9 @@ const PROVIDER_OPTIONS: { value: "overall" | CloudProvider; label: string }[] = 
   { value: "aws", label: "AWS" },
   { value: "gcp", label: "GCP" },
   { value: "azure", label: "Azure" },
+  { value: "digitalocean", label: "DigitalOcean" },
+  { value: "hetzner", label: "Hetzner" },
+  { value: "linode", label: "Linode" },
 ];
 
 function scopeLabel(provider: CloudProvider | null): string {

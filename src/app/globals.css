@@ -49,6 +49,9 @@
     --provider-aws: #B35C00;
     --provider-gcp: #2F6FE0;
     --provider-azure: #0A7BC4;
+    --provider-digitalocean: #0074D9;
+    --provider-hetzner: #C20D33;
+    --provider-linode: #0E9A4F;
     --provider-k8s: #5F6F85;
 
     /* -- alpha-capable HSL-triplet twins (source for Tailwind) ----- */
@@ -67,6 +70,9 @@
     --provider-aws-hsl: 30.8 100% 35.1%;
     --provider-gcp-hsl: 218.3 74.1% 53.1%;
     --provider-azure-hsl: 203.5 90.3% 40.4%;
+    --provider-digitalocean-hsl: 209.2 100% 44.1%;
+    --provider-hetzner-hsl: 347.9 86.5% 40.6%;
+    --provider-linode-hsl: 146.7 81% 33.1%;
     --provider-k8s-hsl: 214.7 16.7% 44.7%;
 
     /* On-color ink is independent of the page background. */
@@ -152,6 +158,9 @@
     --chart-aws-rgb: 179 92 0;
     --chart-gcp-rgb: 47 111 224;
     --chart-azure-rgb: 10 123 196;
+    --chart-digitalocean-rgb: 0 116 217;
+    --chart-hetzner-rgb: 194 13 51;
+    --chart-linode-rgb: 14 154 79;
     --chart-k8s-rgb: 95 111 133;
 
     /* -- shadcn token map ------------------------------------------ */
@@ -223,6 +232,9 @@
     --provider-aws: #FF9900;
     --provider-gcp: #6FA0F5;
     --provider-azure: #4DA6E8;
+    --provider-digitalocean: #4DB3FF;
+    --provider-hetzner: #FF5C7A;
+    --provider-linode: #3DD68C;
     --provider-k8s: #9AA7B8;
 
     /* -- alpha-capable HSL-triplet twins (source for Tailwind) ----- */
@@ -241,6 +253,9 @@
     --provider-aws-hsl: 36 100% 50%;
     --provider-gcp-hsl: 218.1 87% 69.8%;
     --provider-azure-hsl: 205.5 77.1% 60.6%;
+    --provider-digitalocean-hsl: 209.1 100% 65.3%;
+    --provider-hetzner-hsl: 348.9 100% 67.8%;
+    --provider-linode-hsl: 149.6 70.2% 55.5%;
     --provider-k8s-hsl: 214 17.4% 66.3%;
 
     /* On-color ink is independent of the page background. */
@@ -326,6 +341,9 @@
     --chart-aws-rgb: 255 153 0;
     --chart-gcp-rgb: 111 160 245;
     --chart-azure-rgb: 77 166 232;
+    --chart-digitalocean-rgb: 77 179 255;
+    --chart-hetzner-rgb: 255 92 122;
+    --chart-linode-rgb: 61 214 140;
     --chart-k8s-rgb: 154 167 184;
 
     /* -- shadcn token map ------------------------------------------ */

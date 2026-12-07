@@ -15,10 +15,16 @@ const stringOptions = new Set(["server", "profile", "output", "timeout", "file",
 const booleanOptions = ["help", "version", "yes", "json", "non-interactive", "no-color", "overwrite", "local"];
 
 export async function convert(value: string, field: Field, name: string): Promise<unknown> {
+  if (field.type === "list") {
+    const items = value.split(",").map(item => item.trim()).filter(Boolean);
+    if (!items.length) throw new CliError(`--${name} cannot be empty.`);
+    if (field.choices && items.some(item => !field.choices!.includes(item))) throw new CliError(`--${name} items must be one of: ${field.choices.join(", ")}.`);
+    return items;
+  }
   if (field.choices && !field.choices.includes(value)) throw new CliError(`--${name} must be one of: ${field.choices.join(", ")}.`);
   if (field.type === "number") {
     if (!value.trim() || !Number.isFinite(Number(value))) throw new CliError(`--${name} needs a finite number.`);
-    if (["page", "limit", "months", "replicas"].includes(name) && (!Number.isInteger(Number(value)) || Number(value) < (name === "replicas" ? 0 : 1))) throw new CliError(`--${name} needs a whole number ${name === "replicas" ? "at least zero" : "greater than zero"}.`);
+    if (["page", "limit", "months", "replicas", "trial-days", "max-uses", "expires-in"].includes(name) && (!Number.isInteger(Number(value)) || Number(value) < (name === "replicas" ? 0 : 1))) throw new CliError(`--${name} needs a whole number ${name === "replicas" ? "at least zero" : "greater than zero"}.`);
     if (name === "replicas" && Number(value) > 20) throw new CliError("--replicas cannot exceed 20 on this backend.");
     return Number(value);
   }
@@ -26,7 +32,6 @@ export async function convert(value: string, field: Field, name: string): Promis
     if (value !== "true" && value !== "false") throw new CliError(`--${name} must be true or false.`);
     return value === "true";
   }
-  if (field.type === "list") return value.split(",").map(item => item.trim()).filter(Boolean);
   if (field.type === "json-file" || field.type === "text-file") {
     try {
       if ((await stat(value)).size > 5 * 1024 * 1024) throw new CliError(`--${name} file exceeds 5 MB.`);

@@ -5,6 +5,7 @@ import { signOut } from "next-auth/react";
 import { ChevronDown, LogOut, Search, Settings, User } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { clearApiCache } from "@/lib/api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -165,7 +166,10 @@ export default function Topbar({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="cursor-pointer text-error focus:text-error"
-              onSelect={() =>
+              onSelect={() => {
+                // Signed-out user must never be served the previous user's
+                // cached GET data (in-memory SWR cache).
+                clearApiCache();
                 // Absolute same-origin target: NextAuth resolves a relative
                 // callbackUrl against NEXTAUTH_URL, which can differ from the
                 // port the user is actually browsing (dev/preview proxy) and
@@ -173,8 +177,8 @@ export default function Topbar({
                 // origin so sign-out always lands back on this app.
                 signOut({
                   callbackUrl: `${window.location.origin}/login`,
-                })
-              }
+                });
+              }}
             >
               <LogOut aria-hidden="true" className="mr-2 h-4 w-4" />
               Sign out

@@ -28,15 +28,15 @@ export const metadata: Metadata = {
   },
   applicationName: "Panoptes",
   authors: [{ name: "Panoptes Software", url: "https://panoptes.software" }],
-  keywords: ["cloud management", "aws", "gcp", "azure", "finops", "cloud cost optimization", "kubernetes", "iac drift", "cloud security", "cspm", "terraform"],
+  keywords: ["cloud management", "aws", "gcp", "azure", "digitalocean", "hetzner", "linode", "finops", "cloud cost optimization", "kubernetes", "iac drift", "cloud security", "cspm", "terraform"],
   description:
-    "Manage AWS, GCP and Azure from one calm dashboard — resources, storage and spend in a single view.",
+    "Manage AWS, GCP, Azure, DigitalOcean, Hetzner and Linode from one calm dashboard — resources, storage and spend in a single view.",
   icons: {
     icon: "/icon.png",
   },
   openGraph: {
     title: "Panoptes — Multi-Cloud Management Console",
-    description: "Manage AWS, GCP and Azure from one calm dashboard.",
+    description: "Manage AWS, GCP, Azure, DigitalOcean, Hetzner and Linode from one calm dashboard.",
     url: "https://www.panoptes.software",
     siteName: "Panoptes",
     images: [
@@ -53,7 +53,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Panoptes — Multi-Cloud Management Console",
-    description: "Manage AWS, GCP and Azure from one calm dashboard.",
+    description: "Manage AWS, GCP, Azure, DigitalOcean, Hetzner and Linode from one calm dashboard.",
     images: ["https://www.panoptes.software/logo.png"],
   },
 };
@@ -86,7 +86,7 @@ export default function RootLayout({
               "applicationCategory": "BusinessApplication",
               "operatingSystem": "Web",
               "url": "https://www.panoptes.software",
-              "description": "Multi-Cloud Management Console for AWS, GCP, and Azure. Unifies FinOps, Security Scanning, and Kubernetes.",
+              "description": "Multi-Cloud Management Console for AWS, GCP, Azure, DigitalOcean, Hetzner, and Linode. Unifies FinOps, Security Scanning, and Kubernetes.",
               "offers": {
                 "@type": "Offer",
                 "price": "0",

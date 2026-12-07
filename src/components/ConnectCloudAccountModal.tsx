@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ConnectCloudAccountModal — connect a new cloud account (AWS / GCP / Azure)
+ * ConnectCloudAccountModal — connect a new cloud account (AWS / GCP / Azure / DigitalOcean / Hetzner / Linode)
  * or re-authenticate an existing one.
  *
  *  - Per-provider credential fields matching the server's expected shapes.
@@ -30,7 +30,13 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ApiClientError } from "@/lib/api";
 
-type ProviderKey = "aws" | "gcp" | "azure";
+type ProviderKey =
+  | "aws"
+  | "gcp"
+  | "azure"
+  | "digitalocean"
+  | "hetzner"
+  | "linode";
 
 interface FieldDef {
   key: string;
@@ -91,6 +97,31 @@ const PROVIDER_FIELDS: Record<ProviderKey, FieldDef[]> = {
       placeholder: "00000000-0000-…",
     },
   ],
+  digitalocean: [
+    {
+      key: "token",
+      label: "Personal access token",
+      placeholder: "dop_v1_…",
+      type: "password",
+    },
+  ],
+  hetzner: [
+    {
+      key: "apiToken",
+      label: "API token",
+      placeholder: "••••••••",
+      type: "password",
+      hint: "Read-write tokens are needed to start, stop and resize servers.",
+    },
+  ],
+  linode: [
+    {
+      key: "apiToken",
+      label: "API token",
+      placeholder: "••••••••",
+      type: "password",
+    },
+  ],
 };
 
 const PROVIDER_INSTRUCTIONS: Record<ProviderKey, React.ReactNode> = {
@@ -126,12 +157,39 @@ const PROVIDER_INSTRUCTIONS: Record<ProviderKey, React.ReactNode> = {
       need the tenant, application (client) and subscription IDs.
     </>
   ),
+  digitalocean: (
+    <>
+      Create a token in{" "}
+      <span className="font-medium text-foreground">API → Tokens</span> with
+      read access to Droplets, Volumes and billing (write access too if you
+      want to start, stop or resize Droplets from Panoptes).
+    </>
+  ),
+  hetzner: (
+    <>
+      Create an API token in{" "}
+      <span className="font-medium text-foreground">Security → API tokens</span>.
+      Choose read &amp; write if you want to start, stop or resize servers from
+      Panoptes. Hetzner has no billing API, so its spend is not shown.
+    </>
+  ),
+  linode: (
+    <>
+      Create a token in{" "}
+      <span className="font-medium text-foreground">My Profile → API Tokens</span>.
+      Allow Linodes and Volumes (read-write for power actions) and Account
+      read access for billing.
+    </>
+  ),
 };
 
 const PROVIDER_LABELS: Record<ProviderKey, string> = {
   aws: "AWS",
   gcp: "GCP",
   azure: "Azure",
+  digitalocean: "DigitalOcean",
+  hetzner: "Hetzner",
+  linode: "Linode",
 };
 
 interface ReauthTarget {
@@ -349,8 +407,8 @@ export default function ConnectCloudAccountModal({
                 setServerDetails([]);
               }}
             >
-              <TabsList className="w-full">
-                {(["aws", "gcp", "azure"] as const).map((p) => (
+              <TabsList className="grid w-full grid-cols-3 h-auto">
+                {(["aws", "gcp", "azure", "digitalocean", "hetzner", "linode"] as const).map((p) => (
                   <TabsTrigger key={p} value={p} className="flex-1">
                     <span
                       aria-hidden="true"
@@ -358,7 +416,10 @@ export default function ConnectCloudAccountModal({
                         "mr-1.5 h-2 w-2 rounded-full ring-1 ring-border",
                         p === "aws" && "bg-provider-aws",
                         p === "gcp" && "bg-provider-gcp",
-                        p === "azure" && "bg-provider-azure"
+                        p === "azure" && "bg-provider-azure",
+                        p === "digitalocean" && "bg-provider-digitalocean",
+                        p === "hetzner" && "bg-provider-hetzner",
+                        p === "linode" && "bg-provider-linode"
                       )}
                     />
                     {PROVIDER_LABELS[p]}

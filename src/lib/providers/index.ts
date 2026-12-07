@@ -11,7 +11,10 @@ import type { CloudAccountHydrated } from "@/models/CloudAccount";
 import { decryptJSON } from "@/lib/crypto";
 import { AwsProvider } from "./aws";
 import { AzureProvider } from "./azure";
+import { DigitalOceanProvider } from "./digitalocean";
 import { GcpProvider } from "./gcp";
+import { HetznerProvider } from "./hetzner";
+import { LinodeProvider } from "./linode";
 import { MockProvider } from "./mock";
 import type { CloudAccountContext, CloudProvider } from "./types";
 
@@ -31,6 +34,12 @@ export function buildProvider(ctx: CloudAccountContext): CloudProvider {
       return new GcpProvider(ctx);
     case "azure":
       return new AzureProvider(ctx);
+    case "digitalocean":
+      return new DigitalOceanProvider(ctx);
+    case "hetzner":
+      return new HetznerProvider(ctx);
+    case "linode":
+      return new LinodeProvider(ctx);
     case "k8s":
       // Kubernetes workloads use their own registry (src/lib/k8s/provider.ts)
       // — they are owned by k8sClusters, never by cloudAccounts.

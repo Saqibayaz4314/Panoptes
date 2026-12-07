@@ -125,7 +125,7 @@ export function invitationEmail(p: InvitationEmailParams): NotifyEmail {
       as a <strong>${roleLabel}</strong>.
     </p>
     <p style="margin:0 0 4px;font-size:14px;color:#6B7280;">
-      Panoptes is a unified multi-cloud console for AWS, GCP and Azure — giving your team
+      Panoptes is a unified multi-cloud console for AWS, GCP, Azure, DigitalOcean, Hetzner and Linode — giving your team
       a single view of cloud costs, resources, security and compliance.
     </p>
     ${ctaButton(joinUrl, "Accept invitation")}
@@ -189,7 +189,7 @@ export function welcomeEmail(p: WelcomeEmailParams): NotifyEmail {
         <td style="padding:20px;">
           <p style="margin:0 0 12px;font-size:14px;font-weight:600;color:#111827;">Get started in 3 steps:</p>
           <table cellpadding="0" cellspacing="0" width="100%">
-            ${["Connect your AWS, GCP or Azure account","Run your first resource sync","Explore costs, optimization and security findings"].map((step, i) => `
+            ${["Connect your AWS, GCP, Azure, DigitalOcean, Hetzner or Linode account","Run your first resource sync","Explore costs, optimization and security findings"].map((step, i) => `
             <tr>
               <td style="width:28px;vertical-align:top;padding-top:1px;">
                 <span style="display:inline-block;width:22px;height:22px;border-radius:50%;background:${BRAND_COLOR};color:#0B1120;font-size:12px;font-weight:700;text-align:center;line-height:22px;">${i + 1}</span>
@@ -213,7 +213,7 @@ export function welcomeEmail(p: WelcomeEmailParams): NotifyEmail {
     `Your organization "${p.orgName}" is ready.`,
     "",
     "Get started:",
-    "1. Connect your AWS, GCP or Azure account",
+    "1. Connect your AWS, GCP, Azure, DigitalOcean, Hetzner or Linode account",
     "2. Run your first resource sync",
     "3. Explore costs, optimization and security findings",
     "",

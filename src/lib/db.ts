@@ -27,10 +27,16 @@ export async function connectDB(): Promise<Mongoose> {
     return cached.conn;
   }
 
+  // Vercel serverless: Atlas Flex connections are pooled per instance, so
+  // a large min pool accumulates idle sockets across short-lived lambdas
+  // and bursts stall on connection establishment. Keep the pool small and
+  // eager to close; local/Docker keeps the original defaults.
+  const serverless = process.env.VERCEL === "1";
   const connectionPromise = mongoose.connect(MONGODB_URI, {
     serverSelectionTimeoutMS: 5000,
-    maxPoolSize: 10,
-    minPoolSize: 2,
+    ...(serverless
+      ? { minPoolSize: 0, maxPoolSize: 5, maxIdleTimeMS: 10000 }
+      : { minPoolSize: 2, maxPoolSize: 10 }),
   });
 
   cached.conn = connectionPromise;

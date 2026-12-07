@@ -86,7 +86,7 @@ function feature(key: FeatureKey): { free: Cell; pro: Cell; ent: Cell } {
 }
 
 const COMPARE: { row: string; free: Cell; pro: Cell; ent: Cell }[] = [
-  { row: "Multi-cloud inventory (AWS · Azure · GCP)", free: true, pro: true, ent: true },
+  { row: "Multi-cloud inventory (AWS · Azure · GCP · DigitalOcean · Hetzner · Linode)", free: true, pro: true, ent: true },
   { row: "Cloud accounts", free: lim(L.free.maxCloudAccounts), pro: lim(L.pro.maxCloudAccounts), ent: lim(L.ent.maxCloudAccounts) },
   { row: "Resources tracked", free: lim(L.free.maxResources), pro: lim(L.pro.maxResources), ent: lim(L.ent.maxResources) },
   { row: "Cost analytics & anomaly detection", ...feature("cost_analytics") },
@@ -294,20 +294,20 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Eyebrow>Cloud cost · security · drift</Eyebrow>
                 <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                  <ProviderIcon provider="aws" size={16} /><ProviderIcon provider="azure" size={16} /><ProviderIcon provider="gcp" size={16} /><ProviderIcon provider="k8s" size={16} />
-                  AWS, Azure, Google Cloud &amp; Kubernetes
+                  <ProviderIcon provider="aws" size={16} /><ProviderIcon provider="azure" size={16} /><ProviderIcon provider="gcp" size={16} /><ProviderIcon provider="digitalocean" size={16} /><ProviderIcon provider="hetzner" size={16} /><ProviderIcon provider="linode" size={16} /><ProviderIcon provider="k8s" size={16} />
+                  AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode &amp; Kubernetes
                 </span>
               </div>
             </Reveal>
 
             <Reveal delay={80}>
               <h1 className="mt-5 max-w-4xl text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-                Stop opening three consoles to answer one question.
+                Stop opening six consoles to answer one question.
               </h1>
             </Reveal>
             <Reveal delay={160}>
               <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-                Panoptes connects your AWS, Azure and Google Cloud accounts and shows what you are spending, what is exposed to the internet, and what drifted from Terraform — in one place, for teams too small to hire a FinOps analyst.
+                Panoptes connects your AWS, Azure, Google Cloud, DigitalOcean, Hetzner and Linode accounts and shows what you are spending, what is exposed to the internet, and what drifted from Terraform — in one place, for teams too small to hire a FinOps analyst.
               </p>
             </Reveal>
             <Reveal delay={240}>
@@ -411,7 +411,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 id="capabilities"
                 eyebrow="What’s inside"
                 title="Everything you need to run a cloud without guessing."
-                lead="One normalized data model underneath, so the same screen works for an EC2 instance, a Compute Engine VM and an Azure VM."
+                lead="One normalized data model underneath, so the same screen works for an EC2 instance, a Compute Engine VM, an Azure VM, a DigitalOcean Droplet and a Linode instance."
               />
             </Reveal>
 
@@ -503,6 +503,9 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                   { p: "aws" as const, n: "AWS", r: ["EC2ReadOnlyAccess", "AmazonS3ReadOnlyAccess", "Cost Explorer (read)"] },
                   { p: "gcp" as const, n: "Google Cloud", r: ["Compute Viewer", "Storage Viewer", "Billing Viewer"] },
                   { p: "azure" as const, n: "Azure", r: ["Reader on the subscription"] },
+                  { p: "digitalocean" as const, n: "DigitalOcean", r: ["Read personal access token"] },
+                  { p: "hetzner" as const, n: "Hetzner", r: ["Read API token"] },
+                  { p: "linode" as const, n: "Linode", r: ["Read API token"] },
                 ]).map((x) => (
                   <div key={x.n} className="flex flex-col gap-3 border-b border-border px-5 py-4 last:border-b-0 sm:flex-row sm:items-start sm:gap-6">
                     <div className="flex w-36 shrink-0 items-center gap-2.5 text-sm font-semibold"><ProviderIcon provider={x.p} size={18} />{x.n}</div>
@@ -717,7 +720,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
                 <Logo className="h-8 w-8" />
                 <span className="text-[17px] font-semibold tracking-tight">Panoptes</span>
               </Link>
-              <p className="mt-4 max-w-sm text-[15px] leading-relaxed text-muted-foreground">One calm view of your AWS, Azure, Google Cloud and Kubernetes — spend, exposure and drift.</p>
+              <p className="mt-4 max-w-sm text-[15px] leading-relaxed text-muted-foreground">One calm view of your AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode and Kubernetes — spend, exposure and drift.</p>
             </div>
             <nav aria-label="Footer" className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:col-span-7">
               {[

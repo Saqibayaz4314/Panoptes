@@ -32,7 +32,7 @@ export default function PrivacyPolicyPage() {
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">1. Data We Collect</h2>
           <ul className="space-y-2 list-disc pl-5">
             <li><strong>Account Information:</strong> Name, email address, and organization details when you register.</li>
-            <li><strong>Cloud Metadata:</strong> Read-only metadata regarding your AWS, GCP, and Azure resources (e.g., resource IDs, statuses, IP addresses, tags) to generate your dashboard.</li>
+            <li><strong>Cloud Metadata:</strong> Read-only metadata regarding your cloud resources on AWS, GCP, Azure, DigitalOcean, Hetzner and Linode (e.g., resource IDs, statuses, IP addresses, tags) to generate your dashboard.</li>
             <li><strong>Billing Metrics:</strong> Cost and usage data fetched from your cloud provider to provide FinOps recommendations.</li>
           </ul>
 

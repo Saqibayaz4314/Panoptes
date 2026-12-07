@@ -6,7 +6,7 @@ import { getProPrice } from "@/lib/billing/pricing";
 export const metadata = {
   title: "Pricing — Panoptes Multi-Cloud Platform",
   description:
-    "Free to start, 14-day Pro trial with no card, then one simple monthly price. See what each Panoptes plan unlocks across AWS, Azure and Google Cloud.",
+    "Free to start, 14-day Pro trial with no card, then one simple monthly price. See what each Panoptes plan unlocks across AWS, Azure, Google Cloud, DigitalOcean, Hetzner and Linode.",
 };
 
 export default async function PricingPage() {

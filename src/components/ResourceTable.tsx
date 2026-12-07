@@ -39,6 +39,7 @@ import Link from "next/link";
 import {
   ApiClientError,
   apiGet,
+  apiGetCached,
   apiPost,
   getTwoFactorStatus,
   type CloudProvider,
@@ -145,7 +146,14 @@ const STATUS_OPTIONS: ResourceStatus[] = [
   "unknown",
 ];
 
-const PROVIDER_OPTIONS: CloudProvider[] = ["aws", "gcp", "azure"];
+const PROVIDER_OPTIONS: CloudProvider[] = [
+  "aws",
+  "gcp",
+  "azure",
+  "digitalocean",
+  "hetzner",
+  "linode",
+];
 const K8S_PROVIDER_OPTIONS: CloudProvider[] = ["k8s"];
 
 /** Build the query string for /api/resources from current UI state. */
@@ -378,7 +386,7 @@ export default function ResourceTable({
   const fetchData = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiGet<ResourceListResponse>(
+      const res = await apiGetCached<ResourceListResponse>(
         buildQuery({ type, provider, status, region, tag, q, page, sort })
       );
       setData(res);

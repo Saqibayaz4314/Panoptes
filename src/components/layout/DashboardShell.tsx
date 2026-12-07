@@ -4,6 +4,7 @@ import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
 import { SubscriptionProvider } from "@/components/billing/useSubscription";
 import { cn } from "@/lib/utils";
+import type { SubscriptionDto } from "@/lib/billing/clientTypes";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -14,6 +15,11 @@ interface DashboardShellProps {
    * global search). When omitted, the plain Topbar + topbarProps is used.
    */
   topbar?: React.ReactNode;
+  /**
+   * SSR-resolved subscription for first-paint hydration (dashboard layout).
+   * Optional — plain client shells (e.g. the home page) fetch on their own.
+   */
+  initialSub?: SubscriptionDto | null;
   className?: string;
 }
 
@@ -25,10 +31,11 @@ export default function DashboardShell({
   children,
   topbarProps,
   topbar,
+  initialSub,
   className,
 }: DashboardShellProps) {
   return (
-    <SubscriptionProvider>
+    <SubscriptionProvider initialSub={initialSub}>
       <div className="min-h-screen bg-background">
         <a
           href="#main-content"

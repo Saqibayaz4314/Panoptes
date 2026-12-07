@@ -32,7 +32,7 @@ import {
 import { toast } from "sonner";
 
 import {
-  apiGet,
+  apiGetCached,
   apiPatch,
   apiPostJSON,
   getSessionRole,
@@ -322,8 +322,8 @@ export default function OptimizationPage() {
         params.set("limit", "100");
 
         const [summaryRes, recsRes, roleRes] = await Promise.all([
-          apiGet<{ summary: OptSummary }>("/api/optimization/summary"),
-          apiGet<{ recommendations: RecommendationItem[]; total: number }>(
+          apiGetCached<{ summary: OptSummary }>("/api/optimization/summary"),
+          apiGetCached<{ recommendations: RecommendationItem[]; total: number }>(
             `/api/optimization/recommendations?${params.toString()}`
           ),
           getSessionRole(),

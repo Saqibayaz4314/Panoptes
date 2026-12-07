@@ -7,21 +7,40 @@
 
 import { formatCurrency } from "@/lib/utils";
 
-export type ProviderKey = "aws" | "gcp" | "azure";
+export type ProviderKey =
+  | "aws"
+  | "gcp"
+  | "azure"
+  | "digitalocean"
+  | "hetzner"
+  | "linode";
 
-export const PROVIDER_KEYS: ProviderKey[] = ["aws", "gcp", "azure"];
+export const PROVIDER_KEYS: ProviderKey[] = [
+  "aws",
+  "gcp",
+  "azure",
+  "digitalocean",
+  "hetzner",
+  "linode",
+];
 
 /** Provider brand colors — used for lines/bars/dots, never large surfaces. */
 export const PROVIDER_COLORS: Record<ProviderKey, string> = {
   aws: "rgb(var(--chart-aws-rgb))",
   gcp: "rgb(var(--chart-gcp-rgb))",
   azure: "rgb(var(--chart-azure-rgb))",
+  digitalocean: "rgb(var(--chart-digitalocean-rgb))",
+  hetzner: "rgb(var(--chart-hetzner-rgb))",
+  linode: "rgb(var(--chart-linode-rgb))",
 };
 
 export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   aws: "AWS",
   gcp: "GCP",
   azure: "Azure",
+  digitalocean: "DigitalOcean",
+  hetzner: "Hetzner",
+  linode: "Linode",
 };
 
 /** Primary series colour (the single action hue). */

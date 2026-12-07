@@ -483,17 +483,26 @@ export const authOptions: NextAuthOptions = {
         // per session resolution. Feature 8 adds the UserSession row check:
         // a revoked row or a stale sessionVersion (after "sign out
         // everywhere") invalidates the session immediately.
+        // Allowlist for the JWT's org is fetched alongside the user/session
+        // row lookups (same Promise.all → one round-trip wait instead of a
+        // serial one). It is only reused below when the DB-refreshed org
+        // still matches the token org; otherwise it is re-fetched.
+        let tokenOrgAllowlist: string[] | null = null;
         if (token.userId) {
           try {
             await connectDB();
-            const [dbUser, sessionRow] = await Promise.all([
+            const [dbUser, sessionRow, allowlistResult] = await Promise.all([
               User.findById(token.userId)
                 .select("role organizationId sessionVersion promoNoAi")
                 .lean(),
               token.sid
                 ? UserSession.findOne({ sessionId: token.sid, userId: token.userId }).lean()
                 : Promise.resolve(null),
+              token.organizationId
+                ? getOrgIpAllowlist(String(token.organizationId))
+                : Promise.resolve<string[] | null>(null),
             ]);
+            tokenOrgAllowlist = allowlistResult;
             if (!dbUser) {
               // User deleted — invalidate: requireSession rejects empty userId.
               session.user.userId = "";
@@ -551,7 +560,12 @@ export const authOptions: NextAuthOptions = {
           const userId = session.user.userId;
           const organizationId = session.user.organizationId;
           try {
-            const allowlist = await getOrgIpAllowlist(organizationId);
+            const allowlist =
+              tokenOrgAllowlist !== null &&
+              token.organizationId &&
+              String(token.organizationId) === organizationId
+                ? tokenOrgAllowlist
+                : await getOrgIpAllowlist(organizationId);
             if (allowlist.length > 0) {
               const clientIp = requestClientIp();
               if (!ipInAllowlist(clientIp, allowlist)) {

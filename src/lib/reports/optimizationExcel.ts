@@ -90,6 +90,9 @@ const PROVIDER_ACCENT: Record<string, string> = {
   aws: C.aws,
   gcp: C.gcp,
   azure: C.azure,
+  digitalocean: "FF0080FF",
+  hetzner: "FFD50C2D",
+  linode: "FF02B159",
   k8s: C.k8s,
 };
 
@@ -97,6 +100,9 @@ const PROVIDER_LABEL: Record<string, string> = {
   aws: "AWS",
   gcp: "GCP",
   azure: "Azure",
+  digitalocean: "DigitalOcean",
+  hetzner: "Hetzner",
+  linode: "Linode",
   k8s: "Kubernetes",
 };
 
@@ -670,7 +676,7 @@ export function buildOptimizationXmlSpreadsheet(
     totalSavings += monthly;
 
     const sevStyle = it.severity === "high" ? "sSevHigh" : it.severity === "medium" ? "sSevMed" : "sSevLow";
-    const provStyle = it.provider === "aws" ? "sProvAws" : it.provider === "gcp" ? "sProvGcp" : "sProvAzure";
+    const provStyle = `sProv_${it.provider}`;
 
     recRows += `
     <Row ss:Height="20">
@@ -811,19 +817,34 @@ export function buildOptimizationXmlSpreadsheet(
    </Borders>
   </Style>
   <!-- Providers -->
-  <Style ss:ID="sProvAws">
+  <Style ss:ID="sProv_aws">
    <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
    <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FF9900"/>
    <Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D5DCE8"/></Borders>
   </Style>
-  <Style ss:ID="sProvGcp">
+  <Style ss:ID="sProv_gcp">
    <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
    <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#4285F4"/>
    <Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D5DCE8"/></Borders>
   </Style>
-  <Style ss:ID="sProvAzure">
+  <Style ss:ID="sProv_azure">
    <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
    <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#0078D4"/>
+   <Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D5DCE8"/></Borders>
+  </Style>
+  <Style ss:ID="sProv_digitalocean">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#0080FF"/>
+   <Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D5DCE8"/></Borders>
+  </Style>
+  <Style ss:ID="sProv_hetzner">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#D50C2D"/>
+   <Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D5DCE8"/></Borders>
+  </Style>
+  <Style ss:ID="sProv_linode">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#02B159"/>
    <Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D5DCE8"/></Borders>
   </Style>
   <!-- Totals -->

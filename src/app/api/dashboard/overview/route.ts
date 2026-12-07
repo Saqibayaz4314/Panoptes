@@ -10,8 +10,8 @@ import { loadEntitlement } from "@/lib/billing/gate";
 import { planHasFeature } from "@/lib/billing/entitlements";
 import { getSyncIntervalMinutes } from "@/lib/sync/scheduler";
 import { buildProviderCoverage, deriveCostState } from "@/lib/dashboardState";
+import { getOrgClusterIds } from "@/lib/orgCache";
 import CloudAccount, { BILLABLE_PROVIDERS } from "@/models/CloudAccount";
-import K8sCluster from "@/models/K8sCluster";
 import Resource from "@/models/Resource";
 import CostRecord from "@/models/CostRecord";
 import AuditLog from "@/models/AuditLog";
@@ -37,16 +37,16 @@ export async function GET() {
     };
 
     // The user's cloud accounts + k8s clusters drive every ownership
-    // filter below.
-    const accounts = await CloudAccount.find({ organizationId: session.organizationId })
-      .select("_id provider status lastSyncedAt isMock")
-      .lean();
+    // filter below. Cluster ids come from the 30s orgCache (pure ids —
+    // cacheable); account docs need provider/status fields for coverage,
+    // so they stay a direct find.
+    const [accounts, clusterIds] = await Promise.all([
+      CloudAccount.find({ organizationId: session.organizationId })
+        .select("_id provider status lastSyncedAt isMock")
+        .lean(),
+      getOrgClusterIds(session.organizationId),
+    ]);
     const accountIds = accounts.map((a) => a._id);
-
-    const k8sClusters = await K8sCluster.find({ organizationId: session.organizationId })
-      .select("_id")
-      .lean();
-    const clusterIds = k8sClusters.map((c) => c._id);
 
     // Ownership scopes for the resource aggregation. Cloud (vm/storage)
     // rows are owned by cloudAccountId; k8s rows by k8sClusterId. Keeping

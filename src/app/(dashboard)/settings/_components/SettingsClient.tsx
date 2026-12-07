@@ -401,7 +401,7 @@ function AccountsSection({
           title="No cloud accounts connected"
           description={
             canWrite
-              ? "Connect AWS, GCP or Azure to unify resources, costs and storage in one place."
+              ? "Connect AWS, GCP, Azure, DigitalOcean, Hetzner or Linode to unify resources, costs and storage in one place."
               : "An administrator hasn't connected any cloud accounts yet."
           }
           action={

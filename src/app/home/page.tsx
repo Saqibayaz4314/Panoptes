@@ -6,7 +6,7 @@ import { getProPrice } from "@/lib/billing/pricing";
 export const metadata = {
   title: "Panoptes — See your whole cloud in one place",
   description:
-    "Connect AWS, Azure and Google Cloud and see what you spend, what is exposed and what drifted from Terraform — one calm view for small engineering teams.",
+    "Connect AWS, Azure, Google Cloud, DigitalOcean, Hetzner or Linode and see what you spend, what is exposed and what drifted from Terraform — one calm view for small engineering teams.",
 };
 
 export default async function MarketingHomePage() {

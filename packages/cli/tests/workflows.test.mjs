@@ -64,6 +64,21 @@ test("email/password login, persisted session, provider commands, writes, 2FA, e
       }
       if (path === "/api/resources/vm-1/stop") return send({ resource: { id: "vm-1", status: "stopped" } });
       if (path === "/api/alerts") { assert.equal(JSON.parse(raw).thresholdAmount, 50); return send({ alert: { id: "alert-1" } }); }
+      if (path === "/api/settings/api-keys") {
+        if (request.method === "POST") {
+          assert.equal(JSON.parse(raw).name, "ci");
+          assert.deepEqual(JSON.parse(raw).scopes, ["resources:read", "billing:read"]);
+          return send({ key: { id: "key-1", name: "ci" }, plaintext: "pk_test_abc123" });
+        }
+        return send({ keys: [{ id: "key-1", name: "ci", scopes: ["resources:read"], last4: "wxyz" }] });
+      }
+      if (path === "/api/settings/ip-allowlist") {
+        assert.equal(JSON.parse(raw).action, "add");
+        assert.equal(JSON.parse(raw).cidr, "203.0.113.0/24");
+        return send({ allowedIpCidrs: ["203.0.113.0/24"], currentIp: "198.51.100.7" });
+      }
+      if (path === "/api/settings/promo-links") return send({ links: [{ id: "promo-1", token: "abc", url: "http://localhost:3000/register?promo=abc" }] });
+      if (path === "/api/auth/passkeys") return send({ passkeys: [{ id: "pass-1", deviceLabel: "Windows Hello" }] });
       return send({ error: "Not found" }, 404);
     } catch (error) {
       response.statusCode = 500;
@@ -113,6 +128,30 @@ test("email/password login, persisted session, provider commands, writes, 2FA, e
     assert.equal(exported.code, 0, exported.stderr);
     assert.equal(await readFile(file, "utf8"), "id,name\nvm-1,web\n");
     assert.equal((await run(["vm", "export", "--file", file], directory)).code, 2);
+    const doList = await run(["digitalocean", "vm", "list", "--json"], directory);
+    assert.equal(doList.code, 0, doList.stderr);
+    assert.equal(requests.at(-1).query.get("provider"), "digitalocean");
+    const key = await run(["api-keys", "create", "--name", "ci", "--scopes", "resources:read,billing:read", "--yes", "--json"], directory);
+    assert.equal(key.code, 0, key.stderr);
+    assert.equal(JSON.parse(key.stdout).plaintext, "pk_test_abc123");
+    const keys = await run(["api-keys", "list", "--json"], directory);
+    assert.equal(keys.code, 0, keys.stderr);
+    assert.equal(JSON.parse(keys.stdout)[0].name, "ci");
+    const badScope = await run(["api-keys", "create", "--name", "x", "--scopes", "admin:all", "--yes"], directory);
+    assert.equal(badScope.code, 2, badScope.stderr);
+    assert.match(badScope.stderr, /items must be one of/);
+    const allowlist = await run(["ip-allowlist", "add", "--cidr", "203.0.113.0/24", "--yes", "--json"], directory);
+    assert.equal(allowlist.code, 0, allowlist.stderr);
+    assert.equal(JSON.parse(allowlist.stdout).currentIp, "198.51.100.7");
+    const promos = await run(["promo-links", "list", "--json"], directory);
+    assert.equal(promos.code, 0, promos.stderr);
+    assert.equal(JSON.parse(promos.stdout)[0].id, "promo-1");
+    const passkeys = await run(["passkeys", "list", "--json"], directory);
+    assert.equal(passkeys.code, 0, passkeys.stderr);
+    assert.equal(JSON.parse(passkeys.stdout)[0].deviceLabel, "Windows Hello");
+    const doHelp = await run(["digitalocean", "--help"], directory);
+    assert.equal(doHelp.code, 0, doHelp.stderr);
+    assert.match(doHelp.stdout, /vm list/);
     for (const [status, exitCode] of [[401, 3], [402, 4], [403, 4], [429, 7]]) {
       denied = status;
       assert.equal((await run(["vm", "list", "--json"], directory)).code, exitCode);

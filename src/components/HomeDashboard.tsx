@@ -31,10 +31,10 @@ import {
 
 import { cn, formatCurrency, formatRelativeTime } from "@/lib/utils";
 import {
-  apiGet,
   type OverviewActivityEntry,
   type OverviewResponse,
 } from "@/lib/api";
+import { useCachedGet } from "@/lib/useCachedGet";
 import { buildAttentionItems } from "@/lib/dashboardState";
 import { getFreshness, staleAfterFor } from "@/lib/freshness";
 import ResourceMapStrip from "@/components/ResourceMapStrip";
@@ -92,31 +92,18 @@ function actionLabel(action: string): string {
   }
 }
 
-const PROVIDER_NAMES: Record<string, string> = { aws: "AWS", gcp: "GCP", azure: "Azure" };
+const PROVIDER_NAMES: Record<string, string> = {
+  aws: "AWS",
+  gcp: "Google Cloud",
+  azure: "Azure",
+  digitalocean: "DigitalOcean",
+  hetzner: "Hetzner",
+  linode: "Linode",
+};
 
 export default function HomeDashboard() {
-  const [data, setData] = React.useState<OverviewResponse | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await apiGet<OverviewResponse>("/api/dashboard/overview");
-        if (!cancelled) setData(res);
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load overview");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { data, loading, error, refetch } =
+    useCachedGet<OverviewResponse>("/api/dashboard/overview");
 
   // -- loading skeleton --------------------------------------------------------
   if (loading) {
@@ -145,7 +132,7 @@ export default function HomeDashboard() {
         title="Couldn't load the overview"
         description={error ?? "Something went wrong while fetching the overview."}
         action={
-          <Button className="mt-5" onClick={() => window.location.reload()}>
+          <Button className="mt-5" onClick={refetch}>
             Retry
           </Button>
         }
@@ -160,11 +147,11 @@ export default function HomeDashboard() {
         <EmptyState
           icon={Cloud}
           title="Connect your first cloud account"
-          description="Connect AWS, Google Cloud or Azure with read-only credentials. Panoptes then syncs an inventory of VMs and storage, plus cost data where your plan includes it."
+          description="Connect AWS, Google Cloud, Azure, DigitalOcean, Hetzner or Linode. Panoptes then syncs an inventory of VMs and storage, plus cost data where your plan includes it."
           action={
             <div className="mt-6 flex flex-col items-center gap-4">
               <ul role="list" className="flex items-center gap-5">
-                {(["aws", "gcp", "azure"] as const).map((p) => (
+                {(["aws", "gcp", "azure", "digitalocean", "hetzner", "linode"] as const).map((p) => (
                   <li key={p} className="flex items-center gap-2 text-sm text-muted-foreground">
                     <ProviderIcon provider={p} size={22} />
                     {PROVIDER_NAMES[p]}

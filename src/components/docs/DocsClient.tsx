@@ -430,7 +430,7 @@ export default function DocsClient() {
 
             <div className="space-y-14">
               {/* ───────────── Overview ───────────── */}
-              <Section id="overview" title="Overview" lead="Panoptes gives engineering teams one view of what they run, what it costs and what is exposed, across AWS, Azure, Google Cloud and Kubernetes.">
+              <Section id="overview" title="Overview" lead="Panoptes gives engineering teams one view of what they run, what it costs and what is exposed, across AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode and Kubernetes.">
                 <P>
                   Start by connecting a dedicated cloud identity with <strong>read-only</strong> permissions. Panoptes periodically syncs supported resources, spend and findings into your workspace. Check the last sync time before making decisions; dashboard data is a snapshot rather than a continuous live feed.
                 </P>
@@ -473,11 +473,14 @@ export default function DocsClient() {
                     ["AWS", "Access key ID and secret access key", <>Administrator-reviewed EC2 discovery, S3 inventory/policy reads and Cost Explorer permissions. Role ARN/AssumeRole connection is not available in this beta.</>],
                     ["Google Cloud", "Service account JSON key, optional project ID", <>Compute/storage/policy reads for the project. Actual costs use a Standard or Detailed BigQuery billing export, with Data Viewer on its dataset/table and Job User on the query project.</>],
                     ["Azure", "Tenant ID, client ID, client secret value, subscription ID", <>Scoped resource reads. Validate Consumption/billing access separately; Reader does not prove access to every billing scope.</>],
+                    ["DigitalOcean", "Personal access token", <>Droplet and volume reads. Costs come from the account invoice list (USD); grants that hide invoices remove cost data.</>],
+                    ["Hetzner", "API token", <>Server and volume reads. Hetzner has no billing API, so its spend is not collected and totals state that they exclude it.</>],
+                    ["Linode", "API token", <>Instance and volume reads. Costs come from account invoice items aggregated per service and month (USD).</>],
                   ]}
                 />
                 <Steps items={[
                   { title: "Prepare credentials", body: "Ask the cloud administrator for a dedicated identity with the required scope. Keep key files private; never use a root identity or a broadly privileged production administrator." },
-                  { title: "Enter the actual form fields", body: <>In <strong>Settings → Connected cloud accounts → Connect account</strong>, choose a provider and label. For GCP paste the complete JSON key; for Azure use the secret value rather than its identifier.</> },
+                  { title: "Enter the actual form fields", body: <>In <strong>Settings → Connected cloud accounts → Connect account</strong>, choose a provider and label. For GCP paste the complete JSON key; for Azure use the secret value rather than its identifier; for DigitalOcean, Hetzner and Linode paste the API token.</> },
                   { title: "Test the selected workflow", body: "Save after the connection check succeeds, run Sync now and compare a known resource. In the account row, open View collection details when Collection has gaps appears. Failed or incomplete inventory reads retain previous records, which may be stale. GCP billing needs the export table and location described below; review billing collection details separately. Test security and write workflows independently. Use re-authentication after credential rotation or expiry." },
                 ]} />
                 <Callout title="Credential handling">Keys reach the Panoptes backend and are encrypted before storage. This is not a promise that credentials stay inside your environment. Permissions must match the particular provider calls you use.</Callout>
@@ -497,6 +500,9 @@ export default function DocsClient() {
                   rows={[
                     ["Google Cloud", <><C>roles/compute.instanceAdmin.v1</C>, or a custom role with start, stop and reset permissions</>],
                     ["Azure", "Virtual Machine Contributor, or a custom role with start, power off and restart actions"],
+                    ["DigitalOcean", "A token with write scope so droplets can be powered on, off, rebooted or resized"],
+                    ["Hetzner", "A read-write token so servers can be powered on, shut down, rebooted or resized"],
+                    ["Linode", "A token with write scope so instances can be booted, shut down or resized"],
                   ]}
                 />
                 <Callout type="warning" title="Use a dedicated credential">
@@ -520,10 +526,11 @@ pnpt whoami
 pnpt status`}</Code>
                 <Code title="Read-only CLI examples">{`pnpt vm list
 pnpt aws vm list --region us-east-1
+pnpt digitalocean vm list
 pnpt security findings --severity critical
 pnpt approvals list
 pnpt --help`}</Code>
-                <Callout title="Version compatibility">The public release checked for this guide is 0.1.1. Use <C>pnpt COMMAND --help</C> to confirm commands available in your installed version. Some beta workflows require a newer client release or assistance from support.</Callout>
+                <Callout title="Version compatibility">The public release checked for this guide is 0.1.1. Use <C>pnpt COMMAND --help</C> to confirm commands available in your installed version. Newer client releases add DigitalOcean/Hetzner/Linode provider prefixes and api-keys, ip-allowlist, promo-links and passkeys commands; until your client is updated, those workflows are available in the web dashboard.</Callout>
                 <P>Keep the CLI session files private and run <C>pnpt logout</C> on shared devices. Passwords are not saved by the client. If a write times out, check the dashboard and audit log before retrying; the operation may already have been accepted.</P>
               </Section>
 
@@ -541,7 +548,7 @@ pnpt --help`}</Code>
               {/* ───────────── Inventory ───────────── */}
               <Section id="inventory" title="Inventory" lead="Supported VMs, storage and Kubernetes workloads from connected accounts.">
                 <P>The <strong>Virtual machines</strong> and <strong>Storage</strong> pages read from the synced snapshot. Filter by provider, status, region or tag, search by name or ID, and export the current view to CSV.</P>
-                <Callout title="Coverage">Inventory covers the supported resource types, not every cloud service. Databases, disks/snapshots and load balancers are not first-class inventory here. Storage usage is not measured by the live adapters and displays Not measured after a fresh sync. Older zero values may be placeholders; they do not prove empty storage.</Callout>
+                <Callout title="Coverage">Inventory covers the supported resource types, not every cloud service. Databases, disks/snapshots and load balancers are not first-class inventory here. AWS, GCP and Azure storage usage is not measured by the live adapters and displays Not measured after a fresh sync; DigitalOcean, Hetzner and Linode report storage sizes where the provider exposes them. Older zero values may be placeholders; they do not prove empty storage.</Callout>
                 <H3>Freshness</H3>
                 <P>The top bar always shows when data was last synced. Data older than the expected refresh window is marked stale, and its exact UTC timestamp is available on hover. Panoptes refreshes connected accounts periodically. Check the displayed sync time and use Sync now in Settings when you need a fresh observation.</P>
                 <H3>VM actions</H3>
@@ -553,7 +560,7 @@ pnpt --help`}</Code>
                 <P>The <strong>Cost analysis</strong> page shows this month’s spend by provider with the change against last month, a six-month trend, spend by service for the current month and a month-end forecast with a confidence label.</P>
                 <H3>Missing cost data</H3>
                 <P>If a provider has no cost data yet, the console says so instead of showing $0, and totals state which providers they exclude. On Free, cost analytics is locked and shown as such.</P>
-                <Callout type="warning" title="Provider limits">GCP uses project-scoped BigQuery export costs after credits, normalized to USD using the exported rate; export delays and usage/invoice-month differences remain. Azure coverage depends on billing scope. Check currency, period and missing data before combining amounts or making a cost decision. The provider bill remains the billing authority.</Callout>
+                <Callout type="warning" title="Provider limits">GCP uses project-scoped BigQuery export costs after credits, normalized to USD using the exported rate; export delays and usage/invoice-month differences remain. Azure coverage depends on billing scope. DigitalOcean and Linode costs come from invoice records aggregated per service and month. Hetzner has no billing API, so its spend is never collected — the console says so instead of showing $0, and totals state which providers they exclude. Check currency, period and missing data before combining amounts or making a cost decision. The provider bill remains the billing authority.</Callout>
                 <H3>Exports</H3>
                 <P>Use <strong>Export CSV</strong> to download the figures on the page. For a shareable summary, see the Executive report.</P>
               </Section>
@@ -599,10 +606,17 @@ pnpt --help`}</Code>
                     ["Storage bucket or account that is publicly accessible", "High"],
                     ["SSH (22) or RDP (3389) open to the whole internet", "Critical"],
                     ["MySQL (3306) or SQL Server (1433) open to the whole internet", "Medium"],
+                    ["Root or console user without MFA (AWS)", "High"],
+                    ["Unencrypted disk volumes (AWS)", "Medium"],
+                    ["Storage access logging disabled (AWS, GCP)", "Low"],
+                    ["Storage versioning disabled (AWS, GCP)", "Low"],
+                    ["Storage transport without HTTPS (Azure)", "Low"],
                   ]}
                 />
+                <P>Findings show the CIS benchmark reference they relate to (AWS CIS 1.4 / GCP CIS / Azure CIS) so you can line them up with audits you already run. The mapping is informational.</P>
+                <P>Sign-in and scan activity is collected in a workspace <strong>Security events</strong> log: failed logins, lockouts, 2FA failures, browser-reported CSP violations, critical findings, session revocations and IP-allowlist denials. Open <strong>Security → Events</strong> to filter by type, severity and time range. The log is read-only for every role.</P>
                 <Callout type="warning" title="Limited coverage">
-                  Panoptes is not a compliance certification, a full CSPM or a SIEM. It does not check IAM MFA, disk encryption or root access keys. Use it alongside your provider’s own security tooling.
+                  Panoptes is not a compliance certification, a full CSPM or a SIEM. It does not check IAM MFA on GCP or Azure, disk encryption beyond AWS, or root access keys. Use it alongside your provider’s own security tooling.
                 </Callout>
                 <H3>Working with findings</H3>
                 <P>Each finding shows the resource, what is wrong and a recommended fix. You can acknowledge it, resolve it and export the list. Findings that stop appearing in a scan are resolved automatically, and a problem that comes back re-opens its finding.</P>
@@ -624,7 +638,7 @@ pnpt --help`}</Code>
                     ["Attribute mismatch", "The resource exists on both sides, but instance type, region or status differ."],
                   ]}
                 />
-                <P>The raw state is encrypted at rest and never returned by the API. Drift findings can be exported. Panoptes reports drift only; apply fixes through your normal Terraform workflow.</P>
+                <P>Uploaded states are scanned for secrets (API keys, private-key blocks, passwords, tokens and webhook URLs) before storage; a state containing them is rejected so you can scrub it locally. The raw state is encrypted at rest and never returned by the API. Drift findings can be exported. Panoptes reports drift only; apply fixes through your normal Terraform workflow.</P>
                 <Callout type="warning" title="Comparison limits">Remote S3/GCS/Blob ingestion, recurring checks and auto-reconciliation are not implemented. Unsupported types and data sources may produce misleading findings. Compatible OpenTofu JSON may parse, but complete OpenTofu support is not established.</Callout>
               </Section>
 
@@ -725,6 +739,12 @@ pnpt --help`}</Code>
                 <H3>Two-factor authentication</H3>
                 <P>Turn on authenticator-app (TOTP) two-factor authentication under <strong>Settings → Two-factor authentication</strong>. It adds a one-time code check to destructive actions such as removing a cloud account or cluster, deleting account data, and executing approved action requests.</P>
                 <P>Confirm enrollment with a code before 2FA becomes enabled. Each code is consumed once across enrollment, disabling 2FA and protected actions; wait for the next code after using one. If verification cannot be recorded, the protected action is blocked.</P>
+                <H3>Passkeys (WebAuthn)</H3>
+                <P>Enroll a passkey or security key under <strong>Settings → Passkeys</strong> using your browser’s WebAuthn support (Windows Hello, Touch ID, iCloud Keychain, hardware keys). Sign in with a passkey instead of a password. Enrollment and sign-in run in the browser; passkeys can be listed and removed from Settings at any time. Passkey metadata shown in the dashboard never includes the credential’s private key.</P>
+                <H3>Scoped API keys</H3>
+                <P>Members with write access can create read-only API keys under <strong>Settings → API keys</strong>, each limited to selected scopes: <C>security:read</C>, <C>resources:read</C> and <C>billing:read</C>. The full key is shown exactly once at creation — store it somewhere safe. Keys are active until revoked; revoking a key takes effect immediately and is audit-logged. A key can be used against a Bearer subset of server APIs; it never creates other keys.</P>
+                <H3>IP allowlist (owner only)</H3>
+                <P>Owners can restrict sign-in to a list of allowed CIDR ranges under <strong>Settings → IP allowlist</strong>. An empty list means the feature is disabled. Before any change that could block the owner’s own address, Panoptes refuses with a lockout-risk warning; the change only applies when explicitly confirmed. Denied sign-ins appear in the Security events log.</P>
                 <H3>Passwords and sign-in</H3>
                 <P>Change your password under <strong>Settings → Profile</strong> using your current password, then sign in again. A successful password change or reset signs out all existing sessions and invalidates outstanding reset links. Reset links are single-use, including simultaneous submissions. Sign-in is rate limited with account lockout, and requests that change data are checked for same-origin. If your session cannot be verified, sign in again or contact support.</P>
                 <H3>Credential vault</H3>

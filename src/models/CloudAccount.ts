@@ -3,7 +3,15 @@ import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from "m
 // "k8s" is a resource-provider tag for Kubernetes workloads (Phase 2
 // Module B) — k8s resources live in the shared resources collection but are
 // owned by k8sClusters, not cloudAccounts.
-export const CLOUD_PROVIDERS = ["aws", "gcp", "azure", "k8s"] as const;
+export const CLOUD_PROVIDERS = [
+  "aws",
+  "gcp",
+  "azure",
+  "digitalocean",
+  "hetzner",
+  "linode",
+  "k8s",
+] as const;
 export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
 
 /**
@@ -12,7 +20,14 @@ export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
  * produce cost records — billing/overview/account routes iterate this list
  * so pod volumes can't skew Phase 1 surfaces.
  */
-export const BILLABLE_PROVIDERS = ["aws", "gcp", "azure"] as const;
+export const BILLABLE_PROVIDERS = [
+  "aws",
+  "gcp",
+  "azure",
+  "digitalocean",
+  "hetzner",
+  "linode",
+] as const;
 export type BillableProvider = (typeof BILLABLE_PROVIDERS)[number];
 
 export const ACCOUNT_STATUSES = ["connected", "error", "reauth_required"] as const;

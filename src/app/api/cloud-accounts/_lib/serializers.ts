@@ -62,6 +62,15 @@ export function validateCredentialsShape(
         .filter((k) => !nonEmptyString(credentials[k]))
         .map((k) => `credentials.${k} must be a non-empty string`);
     }
+    case "digitalocean":
+      return nonEmptyString(credentials.token)
+        ? []
+        : ["credentials.token must be a non-empty string"];
+    case "hetzner":
+    case "linode":
+      return nonEmptyString(credentials.apiToken)
+        ? []
+        : ["credentials.apiToken must be a non-empty string"];
     default:
       return [`unsupported provider: ${provider}`];
   }

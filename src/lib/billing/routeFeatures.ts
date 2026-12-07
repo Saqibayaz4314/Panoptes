@@ -20,7 +20,7 @@ export const ROUTE_FEATURES: RouteFeature[] = [
     prefix: "/billing",
     feature: "cost_analytics",
     title: "Cost analytics",
-    blurb: "See what you spend across AWS, Azure and Google Cloud — by service, by month, with a forecast.",
+    blurb: "See what you spend across AWS, Azure, Google Cloud, DigitalOcean, Hetzner and Linode — by service, by month, with a forecast.",
     bullets: ["Spend trend and breakdown by service", "End-of-month forecast", "Excel export of every chart"],
   },
   {

@@ -150,7 +150,7 @@ function LoginForm() {
           <CardHeader className="pb-4">
             <CardTitle className="text-lg text-foreground">Sign in</CardTitle>
             <CardDescription className="text-sm text-muted-foreground">
-              Access your unified AWS, GCP and Azure view.
+              Access your unified AWS, GCP, Azure, DigitalOcean, Hetzner and Linode view.
             </CardDescription>
           </CardHeader>
           <CardContent>

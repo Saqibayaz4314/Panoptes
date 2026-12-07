@@ -3,7 +3,8 @@
 /**
  * ResourceMapStrip — resource distribution across providers.
  *
- * One flat bar split into AWS / GCP / Azure segments sized by resource count
+ * One flat bar split into per-provider segments (AWS / GCP / Azure /
+ * DigitalOcean / Hetzner / Linode) sized by resource count
  * (fallback: spend). Provider colour appears only as a thin segment fill and
  * legend dot; there are no glows, gradients or tinted panels. The legend row
  * repeats every number as text so the bar is never the only carrier.
@@ -14,18 +15,24 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import type { ResourceMapSegment } from "@/lib/api";
 
-const PROVIDER_ORDER = ["aws", "gcp", "azure"] as const;
+const PROVIDER_ORDER = ["aws", "gcp", "azure", "digitalocean", "hetzner", "linode"] as const;
 
 const PROVIDER_LABEL: Record<string, string> = {
   aws: "AWS",
   gcp: "GCP",
   azure: "Azure",
+  digitalocean: "DigitalOcean",
+  hetzner: "Hetzner",
+  linode: "Linode",
 };
 
 const PROVIDER_FILL: Record<string, string> = {
   aws: "bg-provider-aws",
   gcp: "bg-provider-gcp",
   azure: "bg-provider-azure",
+  digitalocean: "bg-provider-digitalocean",
+  hetzner: "bg-provider-hetzner",
+  linode: "bg-provider-linode",
 };
 
 interface ResourceMapStripProps {

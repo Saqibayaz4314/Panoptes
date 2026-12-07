@@ -46,8 +46,19 @@ const SUGGESTIONS = [
   "Summarize my cloud costs over the last 6 months.",
 ];
 
-export default function AiChatPanel() {
-  const [configured, setConfigured] = React.useState<boolean | null>(null);
+export default function AiChatPanel({
+  initialConfigured,
+}: {
+  /**
+   * AI config probe resolved server-side (requireDashboardContext). When
+   * provided, the /api/ai/config probe is skipped entirely; undefined
+   * keeps the client-side probe.
+   */
+  initialConfigured?: boolean;
+}) {
+  const [configured, setConfigured] = React.useState<boolean | null>(
+    initialConfigured === undefined ? null : initialConfigured
+  );
   const [open, setOpen] = React.useState(false);
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   const [input, setInput] = React.useState("");
@@ -56,8 +67,10 @@ export default function AiChatPanel() {
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
 
   // Capability probe — decides what the opened panel shows; the launcher
-  // button itself always renders.
+  // button itself always renders. Skipped when the SSR layout already
+  // resolved the probe.
   React.useEffect(() => {
+    if (initialConfigured !== undefined) return;
     let cancelled = false;
     apiGet<AiConfigResponse>("/api/ai/config")
       .then((res) => {
@@ -69,7 +82,7 @@ export default function AiChatPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialConfigured]);
 
   // Keep the newest message in view.
   React.useEffect(() => {

@@ -1,12 +1,22 @@
 import { cn } from "@/lib/utils";
 import ProviderIcon from "@/components/ProviderIcon";
 
-export type CloudProvider = "aws" | "gcp" | "azure" | "k8s";
+export type CloudProvider =
+  | "aws"
+  | "gcp"
+  | "azure"
+  | "digitalocean"
+  | "hetzner"
+  | "linode"
+  | "k8s";
 
 const PROVIDER_META: Record<CloudProvider, { label: string }> = {
   aws: { label: "AWS" },
   gcp: { label: "GCP" },
   azure: { label: "Azure" },
+  digitalocean: { label: "DigitalOcean" },
+  hetzner: { label: "Hetzner" },
+  linode: { label: "Linode" },
   k8s: { label: "K8s" },
 };
 
