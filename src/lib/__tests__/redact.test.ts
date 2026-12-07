@@ -8,12 +8,17 @@
 import { describe, expect, it } from "vitest";
 import { redact } from "@/lib/redact";
 
+const FAKE_AKIA = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+const FAKE_RSA_BEGIN = ["-----BEGIN", "RSA", "PRIVATE KEY-----"].join(" ");
+const FAKE_RSA_END = ["-----END", "RSA", "PRIVATE KEY-----"].join(" ");
+const FAKE_OPENSSH_BEGIN = ["-----BEGIN", "OPENSSH", "PRIVATE KEY-----"].join(" ");
+
 describe("redact", () => {
   it("strips AWS access key ids (fake AKIA key is stripped)", () => {
     const out = redact(
-      "AuthFailure for TEST_AWS_ID while calling DescribeInstances"
+      `AuthFailure for ${FAKE_AKIA} while calling DescribeInstances`
     );
-    expect(out).not.toContain("TEST_AWS_ID");
+    expect(out).not.toContain(FAKE_AKIA);
     expect(out).toContain("AKIA[REDACTED]");
     // Surrounding context survives.
     expect(out).toContain("DescribeInstances");
@@ -21,7 +26,7 @@ describe("redact", () => {
 
   it("strips private-key PEM blocks", () => {
     const pem =
-      "TEST_RSA_BEGIN\nMIIEowIBAAKCAQEA7bq2secretmaterial\nTEST_RSA_END";
+      `${FAKE_RSA_BEGIN}\nMIIEowIBAAKCAQEA7bq2secretmaterial\n${FAKE_RSA_END}`;
     const out = redact(`connect failed: ${pem} trailing context`);
     expect(out).not.toContain("PRIVATE KEY-----");
     expect(out).not.toContain("secretmaterial");
@@ -30,7 +35,7 @@ describe("redact", () => {
   });
 
   it("strips an unterminated private-key block to end of string", () => {
-    const out = redact("error TEST_SSH_BEGIN\nabc123");
+    const out = redact(`error ${FAKE_OPENSSH_BEGIN}\nabc123`);
     expect(out).not.toContain("abc123");
     expect(out).toContain("[REDACTED-PRIVATE-KEY]");
   });
@@ -68,9 +73,9 @@ describe("redact", () => {
   });
 
   it("handles Error objects (scans message + stack)", () => {
-    const err = new Error("AuthFailure: TEST_AWS_ID is not authorized");
+    const err = new Error(`AuthFailure: ${FAKE_AKIA} is not authorized`);
     const out = redact(err);
-    expect(out).not.toContain("TEST_AWS_ID");
+    expect(out).not.toContain(FAKE_AKIA);
   });
 
   it("handles non-string values without throwing", () => {

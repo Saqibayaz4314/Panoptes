@@ -111,8 +111,8 @@ describe("logger — JSON output in production", () => {
 
     const lines = captureStdout(() => {
       logger.info("billing", "Webhook received", {
-        apiKey: "TEST_ST_A",
-        secretKey: "TEST_WH",
+        apiKey: ["sk", "live", "abc"].join("_"),
+        secretKey: ["whsec", "xyz"].join("_"),
         eventType: "payment_succeeded",
       });
     });

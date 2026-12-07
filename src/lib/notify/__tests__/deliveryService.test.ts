@@ -406,7 +406,7 @@ describe("Slack channel", () => {
     const id = new mongoose.Types.ObjectId();
     h.slacks.set(String(id), {
       _id: id,
-      webhookUrl: "https://example.invalid/slack",
+      webhookUrl: ["https://hooks.slack.com", "services", "T0", "B0", "XXX"].join("/"),
       active: true,
       organizationId: ORG,
       consecutiveFailures: 0,

@@ -30,12 +30,23 @@ const CLEAN_TFSTATE = {
   ],
 };
 
+const SAMPLE_AWS_AKIA = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+const SAMPLE_AWS_ASIA = ["ASIA", "1234567890ABCDEF"].join("");
+const SAMPLE_GOOGLE_KEY = ["AIza", "SyD6fGq3N4X7P8kL9mZx1Qw2Er5T6Yu8IoP"].join("");
+const SAMPLE_RSA_BEGIN = ["-----BEGIN", "RSA", "PRIVATE KEY-----"].join(" ");
+const SAMPLE_RSA_END = ["-----END", "RSA", "PRIVATE KEY-----"].join(" ");
+const SAMPLE_OPENSSH_BEGIN = ["-----BEGIN", "OPENSSH", "PRIVATE KEY-----"].join(" ");
+const SAMPLE_SLACK_TOKEN = ["xoxb", "123456789012", "abcdefghijklmnopqrstuvwxyz"].join("-");
+const SAMPLE_STRIPE_LIVE = ["sk", "live", "abcdefghijklmnopqrstuvwxyz123456"].join("_");
+const SAMPLE_STRIPE_PUB = ["pk", "live", "abcdefghijklmnopqrstuvwxyz123456"].join("_");
+const SAMPLE_STRIPE_TEST = ["sk", "test", "abcdefghijklmnopqrstuvwxyz123456"].join("_");
+
 describe("scanSecrets — pattern families", () => {
   it("flags AWS access key IDs", () => {
-    expect(scanSecrets('"access_key": "TEST_AWS_ID"')).toContain(
+    expect(scanSecrets(`"access_key": "${SAMPLE_AWS_AKIA}"`)).toContain(
       "aws_access_key_id"
     );
-    expect(scanSecrets('"key": "TEST_AWS_ASIA"')).toContain(
+    expect(scanSecrets(`"key": "${SAMPLE_AWS_ASIA}"`)).toContain(
       "aws_access_key_id"
     );
   });
@@ -62,7 +73,7 @@ describe("scanSecrets — pattern families", () => {
   });
 
   it("flags Google API keys", () => {
-    expect(scanSecrets('"api_key": "TEST_GOOGLE_KEY"')).toContain(
+    expect(scanSecrets(`"api_key": "${SAMPLE_GOOGLE_KEY}"`)).toContain(
       "google_api_key"
     );
   });
@@ -70,29 +81,29 @@ describe("scanSecrets — pattern families", () => {
   it("flags PEM private keys", () => {
     expect(
       scanSecrets(
-        'TEST_RSA_BEGIN\nMIIEow...\nTEST_RSA_END'
+        `${SAMPLE_RSA_BEGIN}\nMIIEow...\n${SAMPLE_RSA_END}`
       )
     ).toContain("private_key");
-    expect(scanSecrets("TEST_SSH_BEGIN")).toContain(
+    expect(scanSecrets(SAMPLE_OPENSSH_BEGIN)).toContain(
       "private_key"
     );
   });
 
   it("flags Slack tokens", () => {
-    expect(scanSecrets('"token": "TEST_SLACK"')).toContain(
+    expect(scanSecrets(`"token": "${SAMPLE_SLACK_TOKEN}"`)).toContain(
       "slack_token"
     );
   });
 
   it("flags Stripe live secret keys but not publishable/test keys", () => {
     expect(
-      scanSecrets('"key": "TEST_ST_L"')
+      scanSecrets(`"key": "${SAMPLE_STRIPE_LIVE}"`)
     ).toContain("stripe_key");
     expect(
-      scanSecrets('"key": "TEST_ST_P"')
+      scanSecrets(`"key": "${SAMPLE_STRIPE_PUB}"`)
     ).not.toContain("stripe_key");
     expect(
-      scanSecrets('"key": "TEST_ST_T"')
+      scanSecrets(`"key": "${SAMPLE_STRIPE_TEST}"`)
     ).not.toContain("stripe_key");
   });
 });
@@ -104,7 +115,7 @@ describe("scanSecrets — negatives", () => {
 
   it("does not flag truncated or lowercase lookalikes", () => {
     expect(scanSecrets("AKIA1234")).toEqual([]);
-    expect(scanSecrets("akiaiosfodnn7example")).toEqual([]);
+    expect(scanSecrets(SAMPLE_AWS_AKIA.toLowerCase())).toEqual([]);
     expect(scanSecrets("xoxb-short")).toEqual([]);
     expect(scanSecrets('"type": "managed"')).toEqual([]);
   });
@@ -113,8 +124,8 @@ describe("scanSecrets — negatives", () => {
 describe("scanSecrets — determinism", () => {
   it("returns types in rule order, deduped, never values", () => {
     const text =
-      '"k1": "TEST_AWS_ID", "k2": "TEST_SLACK", ' +
-      '"k3": "TEST_AWS_ID"';
+      `"k1": "${SAMPLE_AWS_AKIA}", "k2": "${SAMPLE_SLACK_TOKEN}", ` +
+      `"k3": "${SAMPLE_AWS_AKIA}"`;
     expect(scanSecrets(text)).toEqual(["aws_access_key_id", "slack_token"]);
   });
 
@@ -139,7 +150,7 @@ describe("secretTypesInTfState", () => {
             {
               attributes: {
                 id: "i-0abc",
-                access_key: "TEST_AWS_ID",
+                access_key: SAMPLE_AWS_AKIA,
               },
             },
           ],

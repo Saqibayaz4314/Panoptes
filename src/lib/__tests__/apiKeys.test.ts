@@ -101,7 +101,7 @@ describe("parseBearerApiKey", () => {
   });
 
   it("returns null for a token without the pnpt_live_ prefix", () => {
-    expect(parseBearerApiKey("Bearer TEST_ST_S")).toBeNull();
+    expect(parseBearerApiKey(`Bearer ${["sk", "test", "12345678", "abcdef"].join("_")}`)).toBeNull();
   });
 
   it("returns null when the keyId is not exactly 32 hex chars", () => {

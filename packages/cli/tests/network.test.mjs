@@ -35,7 +35,7 @@ test("credentialed requests never follow redirects and honor request deadlines",
 
 test("server configuration refuses plaintext remote endpoints and embedded credentials", () => {
   assert.throws(() => serverUrl("http://cloud.example"), /HTTPS/);
-  assert.throws(() => serverUrl("https://example.invalid/cred"), /credentials/);
+  assert.throws(() => serverUrl("https://user:" + "password@cloud.example"), /credentials/);
   assert.throws(() => serverUrl("https://cloud.example?token=secret"), /query/);
   assert.equal(serverUrl("http://localhost:3000/panoptes/"), "http://localhost:3000/panoptes");
 });

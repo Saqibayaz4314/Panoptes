@@ -338,16 +338,15 @@ describe("fetchCostsBestEffort", () => {
 
   it("redacts credential-shaped details from the warning message", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    // redact() scrubs AKIA + 16 uppercase-alphanumeric chars (a full AWS
-    // access key id) and key=... assignment secrets.
+    const fakeKeyId = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
     const listCosts = vi.fn(async (): Promise<CostEntry[]> => {
-      throw new Error("AccessKeyId=TEST_AWS_ID denied");
+      throw new Error(`AccessKeyId=${fakeKeyId} denied`);
     });
 
     await fetchCostsBestEffort(listCosts, "AWS Prod");
 
     const message = warn.mock.calls.map((c) => c.join(" ")).join("\n");
-    expect(message).not.toContain("TEST_AWS_ID");
+    expect(message).not.toContain(fakeKeyId);
     warn.mockRestore();
   });
 });

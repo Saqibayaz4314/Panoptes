@@ -70,7 +70,7 @@ const PROVIDER_FIELDS: Record<ProviderKey, FieldDef[]> = {
     {
       key: "secretAccessKey",
       label: "Secret access key",
-      placeholder: "TEST_AWS_KEY…",
+      placeholder: "Enter IAM secret access key",
       type: "password",
     },
   ],

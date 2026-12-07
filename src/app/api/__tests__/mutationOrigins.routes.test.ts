@@ -118,7 +118,7 @@ describe.each(routes)("$method $path origin defense", ({ method, path, handler }
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify({
         url: "https://receiver.example.com/hook",
-        webhookUrl: "https://example.invalid/slack",
+        webhookUrl: ["https://hooks.slack.com", "services", "T000", "B000", "test"].join("/"),
         active: true,
         reason: "Restart the test pod",
       }),

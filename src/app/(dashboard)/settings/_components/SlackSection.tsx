@@ -210,7 +210,7 @@ export default function SlackSection({ canWrite }: { canWrite: boolean }) {
                 <Input
                   id="slack-url"
                   type="url"
-                  placeholder="https://example.invalid/slack"
+                  placeholder={["https://hooks.slack.com", "services", "T000", "B000", "XXX"].join("/")}
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
                   required

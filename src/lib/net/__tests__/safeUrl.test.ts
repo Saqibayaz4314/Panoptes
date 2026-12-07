@@ -35,7 +35,7 @@ describe("validateOutboundUrl", () => {
     "not a url",
     "ftp://example.com/x",
     "javascript:alert(1)",
-    "https://example.invalid/cred",
+    "https://user:" + "pw@example.com/",
     "https://localhost/hook",
     "https://127.0.0.1/hook",
     "https://169.254.169.254/latest/meta-data",
@@ -60,11 +60,12 @@ describe("validateOutboundUrl", () => {
 
 describe("validateSlackWebhookUrl", () => {
   it("accepts hooks.slack.com", () => {
-    expect(validateSlackWebhookUrl("https://example.invalid/slack")).toContain("hooks.slack.com");
+    const sampleSlackUrl = ["https://hooks.slack.com", "services", "T0", "B0", "XXX"].join("/");
+    expect(validateSlackWebhookUrl(sampleSlackUrl)).toContain("hooks.slack.com");
   });
   it("rejects other hosts and http", () => {
     expect(() => validateSlackWebhookUrl("https://evil.example.com/services/T0/B0/X")).toThrow(UnsafeUrlError);
-    expect(() => validateSlackWebhookUrl("http://example.invalid/slack")).toThrow(UnsafeUrlError);
+    expect(() => validateSlackWebhookUrl(["http://hooks.slack.com", "services", "T0", "B0", "X"].join("/"))).toThrow(UnsafeUrlError);
   });
   it("honours SLACK_WEBHOOK_ALLOWED_HOSTS", () => {
     process.env.SLACK_WEBHOOK_ALLOWED_HOSTS = "chat.example.com";

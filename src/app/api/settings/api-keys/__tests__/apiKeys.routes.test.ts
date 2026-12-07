@@ -61,7 +61,7 @@ vi.mock("@/lib/http", () => ({
 
 const FIXED_KEY = {
   keyId: "pnpt_live_" + "a".repeat(32),
-  keyHash: "TEST_HASH",
+  keyHash: "0".repeat(64),
   last4: "abcd",
   plaintext: "pnpt_live_" + "a".repeat(32) + "_pnpt_supersecretvalue",
 };

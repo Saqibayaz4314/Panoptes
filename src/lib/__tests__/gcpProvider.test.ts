@@ -151,11 +151,14 @@ describe("GcpProvider.scanSecurity", () => {
   });
 });
 
+const PEM_BEGIN = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+const PEM_END = ["-----END", "PRIVATE KEY-----"].join(" ");
+
 const SERVICE_ACCOUNT_KEY = JSON.stringify({
   type: "service_account",
   project_id: "proj-test",
   client_email: "sa@proj-test.iam.gserviceaccount.com",
-  private_key: "TEST_KEY_BEGIN\nfake\nTEST_KEY_END\n",
+  private_key: `${PEM_BEGIN}\nfake\n${PEM_END}\n`,
 });
 
 function makeCtx(

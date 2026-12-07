@@ -36,14 +36,12 @@ services:
       MONGODB_URI: mongodb://mongo:27017/panoptes
       # Public URL of the app (NextAuth callback URLs).
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
-      # Session signing secret. Default is a demo-only placeholder —
-      # OVERRIDE for real deployments:
-      #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-SET_ME}
-      # 32-byte hex key for the AES-256-GCM credential vault. Default is a
-      # demo-only placeholder — OVERRIDE for real deployments:
-      #   openssl rand -hex 32
-      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-SET_ME}
+      # Session signing secret (required via .env or environment; no hardcoded fallback).
+      # Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set NEXTAUTH_SECRET in .env before starting Docker Compose}
+      # 32-byte hex key for the AES-256-GCM credential vault (required via .env).
+      # Generate: openssl rand -hex 32
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?Set CREDENTIAL_ENCRYPTION_KEY in .env before starting Docker Compose}
       # Background sync cadence + demo-account toggle.
       SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-10}
       ALLOW_MOCK_ACCOUNTS: ${ALLOW_MOCK_ACCOUNTS:-false}

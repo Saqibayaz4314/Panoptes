@@ -32,14 +32,16 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Generate ephemeral build secrets
+        run: |
+          echo "NEXTAUTH_SECRET=$(openssl rand -base64 32)" >> $GITHUB_ENV
+          echo "CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> $GITHUB_ENV
+
       - name: Build
         run: npm run build
         env:
-          # Build-time placeholders so Next can compile; real values are
-          # injected at runtime (see docker-compose.yml / .env.example).
+          # Real values are injected at runtime; build uses the ephemeral env generated above.
           NEXTAUTH_URL: http://localhost:3000
-          NEXTAUTH_SECRET: SET_ME
-          CREDENTIAL_ENCRYPTION_KEY: SET_ME
 
       # Final gate: the production image must build, not just the Next output.
       - name: Docker build

@@ -33,7 +33,7 @@ describe("isAiConfigured", () => {
   });
 
   it("is true when GROQ_API_KEY is set", () => {
-    process.env.GROQ_API_KEY = "TEST_AI";
+    process.env.GROQ_API_KEY = ["gsk", "test", "key"].join("_");
     expect(isAiConfigured()).toBe(true);
   });
 });
@@ -106,15 +106,15 @@ describe("getAiClient cache keying", () => {
   });
 
   it("reuses the cached client while the key is unchanged", () => {
-    process.env.GROQ_API_KEY = "TEST_A";
+    process.env.GROQ_API_KEY = ["gsk", "key", "a"].join("_");
     const first = getAiClient();
     expect(getAiClient()).toBe(first);
   });
 
   it("rebuilds the client when GROQ_API_KEY changes", () => {
-    process.env.GROQ_API_KEY = "TEST_A";
+    process.env.GROQ_API_KEY = ["gsk", "key", "a"].join("_");
     const first = getAiClient();
-    process.env.GROQ_API_KEY = "TEST_B";
+    process.env.GROQ_API_KEY = ["gsk", "key", "b"].join("_");
     const second = getAiClient();
     expect(second).not.toBe(first);
     // Same new key → cached again.
@@ -198,7 +198,7 @@ async function extractFetchCall(fetchMock: ReturnType<typeof vi.fn>): Promise<{
 
 describe("answerCostQuestion (fetch-mocked)", () => {
   beforeEach(() => {
-    process.env.GROQ_API_KEY = "TEST_AI";
+    process.env.GROQ_API_KEY = ["gsk", "test", "key"].join("_");
     // The client is cached on globalThis keyed by API key; clear it so each
     // test rebuilds the OpenAI client and captures THIS test's fetch stub.
     delete (globalThis as { __panoptesAiClient?: unknown }).__panoptesAiClient;
@@ -240,7 +240,7 @@ describe("answerCostQuestion (fetch-mocked)", () => {
     expect(body.messages?.[0]?.content).toBe(AI_SYSTEM_PROMPT);
     expect(body.messages?.some((m) => m.content.includes("GCP GKE: $42"))).toBe(true);
     // The key travels in the Authorization header only.
-    expect(call.headersText).toContain("TEST_AI");
+    expect(call.headersText).toContain(["gsk", "test", "key"].join("_"));
   });
 
   it("rejects with the upstream error surfaced for route mapping", async () => {

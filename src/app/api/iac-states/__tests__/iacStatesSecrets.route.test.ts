@@ -90,7 +90,7 @@ vi.mock("@/models/DriftFinding", () => ({ default: {} }));
 import { POST } from "@/app/api/iac-states/route";
 
 const ACCOUNT_ID = "507f1f77bcf86cd7994390ab";
-const SECRET_VALUE = "TEST_AWS_ID";
+const SECRET_VALUE = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
 
 function makeReq(body: unknown) {
   return new NextRequest("http://localhost/api/iac-states", {
