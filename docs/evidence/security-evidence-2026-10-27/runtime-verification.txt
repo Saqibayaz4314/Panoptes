@@ -1,0 +1,8 @@
+PASS Real API rejects viewer writes, foreign accounts, mismatched targets and credential payload fields.
+PASS Two overlapping HTTP execution requests produce one completion and one 409; internal claim token is not exposed.
+PASS Owner self-approval and execution target tampering are blocked; foreign previews are hidden.
+PASS Eight real MongoDB TOTP consumers accept a code once; VM start challenges 2FA and rejects replay.
+PASS Password change revokes tracked and pre-tracking JWTs; simultaneous reset submissions consume the token once and increment session version.
+PASS A tracked session ID cannot authorize a different user.
+PASS Status filters and pagination run on the server with disjoint result pages.
+PASS Real desktop UI saves approval without execution, prompts for enabled 2FA, executes separately for admin, and mobile viewer sees no write controls or horizontal overflow. No uncaught browser errors.

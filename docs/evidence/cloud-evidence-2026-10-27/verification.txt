@@ -1,0 +1,35 @@
+27 October 2026 — D:/client/Panoptes master working tree
+Evidence summary transcribed from completed command output; not a full raw log.
+
+Focused provider and sync regressions (initial implementation):
+6 test files passed, 88 tests passed, exit 0.
+
+Final full regression suite: node node_modules/vitest/vitest.mjs run
+Test Files  76 passed (76)
+Tests       1150 passed (1150)
+Duration    41.31s
+Exit        0
+
+TypeScript: node node_modules/typescript/bin/tsc --noEmit --incremental false
+Exit 0, no diagnostics.
+
+ESLint: repository configuration, changed providers/sync/model/account API,
+Settings/Billing/ResourceTable/docs and new/modified regression tests.
+Exit 0, no diagnostics.
+
+git diff --check: exit 0. Git reported existing CRLF normalization warnings.
+
+Real AWS read-only verification:
+Basic connection: passed.
+Storage listing: 0 returned; 0 stored for this real account.
+Billing, one-month query: 11 service records returned.
+VM listing: 0 returned, 0 stored; PARTIAL, not an empty-fleet assertion.
+16 regional VM permission-denied responses (see checkpoint for regions).
+No provider writes or configured-database writes performed.
+GCP/Azure saved connections were mock/demo; real-provider acceptance not run.
+
+Local runtime acceptance used isolated loopback MongoDB and temporary mock
+fixtures. Final run used the project's tsx loader, so the optimization hook
+also ran. A preliminary standalone-node harness could not resolve a dynamic
+alias; that harness issue was corrected. No production build or cloud-write
+acceptance is claimed by this batch.

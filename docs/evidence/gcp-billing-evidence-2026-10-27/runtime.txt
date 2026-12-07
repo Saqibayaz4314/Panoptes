@@ -1,0 +1,6 @@
+Production importer processes paginated fixture charges/credits and real Mongo upserts retain USD/source provenance without duplicate service-month records.
+Denied BigQuery fixture response preserves previous stored costs and produces an actionable collection issue.
+Authenticated billing API includes imported GCP net costs in the correct organization.
+Desktop/mobile GCP form validates required export location and submits the configured table/location/query project. Submit response is intercepted; no real credential is connected.
+Actual cost page displays imported fixture totals and keeps genuinely zero-net cost records distinct from no billing data.
+Public SaaS docs explain billing export setup and limits; browser has no uncaught errors.

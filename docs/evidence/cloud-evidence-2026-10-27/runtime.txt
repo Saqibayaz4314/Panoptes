@@ -1,0 +1,7 @@
+Real Mongo sync retains VM and disabled schedule after partial scan; unknown storage usage persists as null.
+A later complete empty scan removes vanished records and orphan schedules.
+Authenticated account API exposes safe collection coverage and omits credentials.
+Actual settings UI shows partial scan details on desktop and mobile without page overflow.
+Storage page displays Not measured for unknown usage.
+Empty billing state distinguishes unavailable records from zero spend.
+Customer documentation describes collection gaps; browser has no uncaught JavaScript errors.

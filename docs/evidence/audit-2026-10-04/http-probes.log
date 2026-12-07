@@ -1,0 +1,14 @@
+{"name":"anonymous_resources","actual":{"status":401}}
+{"name":"resource_tenant_isolation","actual":{"status":200,"ownPresent":true,"foreignPresent":false,"cache":"s-maxage=15, stale-while-revalidate=30"}}
+{"name":"drift_export_tenant_isolation","actual":{"status":200,"ownPresent":true,"foreignPresent":true}}
+{"name":"viewer_slack_create","actual":{"status":201,"created":true}}
+{"name":"viewer_slack_delete","actual":{"status":200}}
+{"name":"viewer_cloud_create","actual":{"status":403}}
+{"name":"free_second_account","actual":{"status":402,"error":"Your Free plan allows up to 1 max cloud accounts. Upgrade to add more."}}
+{"name":"health_contract","actual":{"status":200,"value":"healthy","topLevelProcessingTime":null,"nestedProcessingTime":19}}
+{"name":"deletion_persistence","actual":{"status":200,"reportedSuccess":true,"scheduledFieldPersisted":false}}
+{"name":"action_create","actual":{"status":201,"storedStatus":"pending","risk":"medium","riskLevel":null}}
+{"name":"owner_approval","actual":{"status":403,"error":"Only organization admins can approve action requests"}}
+{"name":"ui_approve_request_contract","actual":{"status":409,"error":"Cannot execute a request with status \"pending\" — must be \"approved\" first"}}
+{"name":"ui_reject_request_contract","actual":{"status":405}}
+Exit code: 0

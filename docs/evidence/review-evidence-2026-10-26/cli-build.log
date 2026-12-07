@@ -1,0 +1,8 @@
+
+> panoptes@0.1.0 cli:build
+> npm --prefix packages/cli run build
+
+
+> panoptes-cli@0.1.2 build
+> tsc -p tsconfig.json
+

@@ -14,8 +14,7 @@
 /.next-dev/
 /out/
 
-# internal planning, audit, and spec docs (kept locally in docs/ until ready to publish)
-/docs/
+# separate prototype specs kept local-only
 /opspilot/
 
 # production
