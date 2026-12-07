@@ -4,9 +4,18 @@ import LandingPage from "@/components/landing/LandingPage";
 import { getProPrice } from "@/lib/billing/pricing";
 
 export const metadata = {
-  title: "Panoptes — See your whole cloud in one place",
+  title: {
+    absolute: "Panoptes — Multi-Cloud Management & FinOps Software",
+  },
   description:
     "Connect AWS, Azure, Google Cloud, DigitalOcean, Hetzner or Linode and see what you spend, what is exposed and what drifted from Terraform — one calm view for small engineering teams.",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: false,
+    follow: true,
+  },
 };
 
 export default async function MarketingHomePage() {

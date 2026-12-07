@@ -292,7 +292,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
           <div className={cn(WRAP, "relative")}>
             <Reveal>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Eyebrow>Cloud cost · security · drift</Eyebrow>
+                <Eyebrow>Panoptes Cloud Software · Cost · Security · Drift</Eyebrow>
                 <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                   <ProviderIcon provider="aws" size={16} /><ProviderIcon provider="azure" size={16} /><ProviderIcon provider="gcp" size={16} /><ProviderIcon provider="digitalocean" size={16} /><ProviderIcon provider="hetzner" size={16} /><ProviderIcon provider="linode" size={16} /><ProviderIcon provider="k8s" size={16} />
                   AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode &amp; Kubernetes

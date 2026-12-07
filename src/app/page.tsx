@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import DashboardShell from "@/components/layout/DashboardShell";
@@ -8,6 +9,17 @@ import { requireDashboardContext } from "@/lib/dashboardContext";
 import TrialBanner from "@/components/billing/TrialBanner";
 import LandingPage from "@/components/landing/LandingPage";
 import { getProPrice } from "@/lib/billing/pricing";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: "Panoptes — Multi-Cloud Management & FinOps Software",
+  },
+  description:
+    "Panoptes Cloud Software unifies AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode and Kubernetes — track cloud spend, detect security exposures, check Terraform drift and govern infrastructure in one view.",
+  alternates: {
+    canonical: "/",
+  },
+};
 
 /**
  * "/" — Root route.

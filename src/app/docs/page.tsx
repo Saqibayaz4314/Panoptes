@@ -1,9 +1,12 @@
 import DocsClient from "@/components/docs/DocsClient";
 
 export const metadata = {
-  title: "User Guide, CLI & Beta Scope — Panoptes",
+  title: "Documentation, CLI & Cloud Setup Guides",
   description:
-    "Step-by-step cloud connection, CLI, inventory, billing, selected security, manual drift, reports and organization guides with current beta limitations.",
+    "Step-by-step cloud connection, CLI, inventory, billing, selected security, manual drift, reports and organization guides for Panoptes.",
+  alternates: {
+    canonical: "/docs",
+  },
 };
 
 export default function DocsPage() {
