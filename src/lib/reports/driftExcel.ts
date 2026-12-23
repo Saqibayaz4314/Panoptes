@@ -22,7 +22,7 @@ export function buildDriftXmlSpreadsheet(findings: DriftFindingDoc[]): string {
         detailsString = JSON.stringify(f.details);
       }
     }
-    
+
     rows += `
     <Row ss:Height="20">
       <Cell ss:StyleID="sDataBold"><Data ss:Type="String">${escapeXml(f.resourceExternalId)}</Data></Cell>
@@ -103,11 +103,11 @@ export function buildDriftXmlSpreadsheet(findings: DriftFindingDoc[]): string {
    <Column ss:Width="100"/>
    <Column ss:Width="400"/>
    <Column ss:Width="120"/>
-   
+
    <Row ss:Height="30">
     <Cell ss:MergeAcross="4" ss:StyleID="sBanner"><Data ss:Type="String">Panoptes IaC Drift Export</Data></Cell>
    </Row>
-   
+
    <Row ss:Height="22">
     <Cell ss:StyleID="sHeader"><Data ss:Type="String">Resource ID</Data></Cell>
     <Cell ss:StyleID="sHeader"><Data ss:Type="String">Drift Type</Data></Cell>

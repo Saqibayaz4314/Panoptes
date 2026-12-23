@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased community preview
+
+- Before upgrading, set PROMO_LINK_ADMIN_EMAILS for owners who manage promo links. Unconfigured deployments now deny promo management.
+
+- Apply Apache 2.0 to Panoptes source, including commercial modules. CLI 0.2.1 is available on npm with license and attribution files.
+
+- Added an offline workspace preview and a non-overwriting local configuration generator.
+- Added CLI packaging checks, contributor guidance and tests for permissions, mock costs and local setup.
+- Limited Compose app exposure to loopback by default. Remote access now requires explicit configuration.
+
+
 All notable changes to Panoptes are documented in this file.
 
 Format: [Semantic Versioning](https://semver.org/)

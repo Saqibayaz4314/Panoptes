@@ -1,15 +1,4 @@
-# ---------------------------------------------------------------------------
-# Panoptes — one-command production-ish stack: MongoDB 7 + app.
-#
-#   docker compose up --build
-#
-# Works out of the box with documented (demo-only) defaults below.
-# For anything real, override via a .env file next to docker-compose.yml:
-#
-#   NEXTAUTH_SECRET=<node -e "console.log(require('crypto').randomBytes(32).toString('base64'))">
-#   CREDENTIAL_ENCRYPTION_KEY=<openssl rand -hex 32>
-# ---------------------------------------------------------------------------
-
+# Local full stack. Run npm run setup:local first.
 services:
   mongo:
     image: mongo:7
@@ -25,12 +14,18 @@ services:
 
   app:
     build: .
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 45s
     restart: unless-stopped
     depends_on:
       mongo:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       # Point the app at the compose-managed MongoDB.
       MONGODB_URI: mongodb://mongo:27017/panoptes
@@ -44,6 +39,7 @@ services:
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?Set CREDENTIAL_ENCRYPTION_KEY in .env before starting Docker Compose}
       # Background sync cadence + demo-account toggle.
       SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-10}
+      PROMO_LINK_ADMIN_EMAILS: ${PROMO_LINK_ADMIN_EMAILS:-}
       ALLOW_MOCK_ACCOUNTS: ${ALLOW_MOCK_ACCOUNTS:-false}
       # Optional SMTP relay for alert e-mails (blank = disabled).
       SMTP_HOST: ${SMTP_HOST:-}

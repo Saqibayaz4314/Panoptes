@@ -183,4 +183,3 @@ describe("GET /api/iac-drift/export — tenant isolation", () => {
     expect(body).toContain('rows="2"');
   });
 });
-

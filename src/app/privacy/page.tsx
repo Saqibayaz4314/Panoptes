@@ -25,7 +25,7 @@ export default function PrivacyPolicyPage() {
 
         <div className="prose dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-a:text-primary max-w-none prose-li:text-muted-foreground">
           <p className="text-lg">
-            At Panoptes, your privacy and the security of your cloud infrastructure are our highest priorities. 
+            At Panoptes, your privacy and the security of your cloud infrastructure are our highest priorities.
             This Privacy Policy explains how we collect, use, and protect your information when you use our multi-cloud management platform.
           </p>
 
@@ -40,7 +40,7 @@ export default function PrivacyPolicyPage() {
           <div className="rounded-lg border border-border bg-muted p-5 my-6">
             <h3 className="text-primary font-semibold mt-0 mb-2">Cloud credential storage</h3>
             <p className="mb-0 text-sm">
-              We never store your cloud credentials (AWS Access Keys, GCP Service Accounts, Azure Secrets) in plain text. 
+              We never store your cloud credentials (AWS Access Keys, GCP Service Accounts, Azure Secrets) in plain text.
               <strong> Cloud credentials, saved kubeconfigs and uploaded state are encrypted with AES-256-GCM before database storage.</strong>{" "}
               They reach the Panoptes backend and are decrypted for provider operations. Cloud-account responses exclude the stored credential value. This does not establish identical encryption for every integration secret or timed memory erasure.
             </p>

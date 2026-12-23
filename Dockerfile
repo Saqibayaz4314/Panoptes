@@ -20,7 +20,9 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # public/ may not exist in the repo — ensure it does so the runner COPY works.
 RUN mkdir -p public
-RUN npm run build
+RUN NEXTAUTH_SECRET="$(node -p "require('crypto').randomBytes(32).toString('hex')")" \
+    CREDENTIAL_ENCRYPTION_KEY="$(node -p "require('crypto').randomBytes(32).toString('hex')")" \
+    NEXTAUTH_URL=http://localhost:3000 npm run build
 
 # --- 3. runner: minimal production runtime ----------------------------------
 FROM node:22-alpine AS runner

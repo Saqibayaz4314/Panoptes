@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 /** @type {import('next').NextConfig} */
 
 // ---------------------------------------------------------------------------
@@ -26,6 +28,12 @@ const securityHeaders = [
 ];
 
 const nextConfig = {
+  webpack(config) {
+    if (process.env.PANOPTES_SYSTEM_FONTS === "1") {
+      config.resolve.alias["./panoptesFonts$"] = fileURLToPath(new URL("./src/app/systemFonts.ts", import.meta.url));
+    }
+    return config;
+  },
   // Local preview tools may start dev while a production preview is running.
   // Keep their generated manifests/chunks separate so neither overwrites the other.
   distDir: process.env.NODE_ENV === 'development' ? '.next-dev' : '.next',

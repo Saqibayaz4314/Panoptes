@@ -1,24 +1,10 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { bodyFont, monoFont } from "./panoptesFonts";
 import { headers } from "next/headers";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { DEFAULT_APP_URL } from "@/lib/appUrl";
 import "./globals.css";
-
-/* One sans family (Inter) for every surface + JetBrains Mono for IDs, logs
-   and code. No serif and no display face anywhere (UI-UX-DESIGN.md §3.2). */
-const bodyFont = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const monoFont = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? DEFAULT_APP_URL),

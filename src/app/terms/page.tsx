@@ -25,13 +25,13 @@ export default function TermsOfServicePage() {
 
         <div className="prose dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-a:text-primary max-w-none prose-li:text-muted-foreground">
           <p className="text-lg">
-            Welcome to Panoptes. By accessing or using our platform, you agree to be bound by these Terms of Service. 
+            Welcome to Panoptes. By accessing or using our platform, you agree to be bound by these Terms of Service.
             Please read them carefully before creating an organization workspace.
           </p>
 
           <h2 className="text-xl font-semibold mt-10 mb-4 border-b border-border pb-2">1. Acceptance of Terms</h2>
           <p>
-            By registering for an account, you represent that you are authorized to bind your organization to these terms. 
+            By registering for an account, you represent that you are authorized to bind your organization to these terms.
             If you do not agree to these terms, you may not use Panoptes.
           </p>
 

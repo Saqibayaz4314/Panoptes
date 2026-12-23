@@ -1,9 +1,0 @@
-
- RUN  v4.1.11 D:/client/Panoptes
-
-
- Test Files  74 passed (74)
-      Tests  1130 passed (1130)
-   Start at  01:43:29
-   Duration  52.57s (transform 3.60s, setup 0ms, import 50.01s, tests 28.95s, environment 23ms)
-

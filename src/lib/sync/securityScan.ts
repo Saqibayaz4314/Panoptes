@@ -147,7 +147,7 @@ async function runScan(
   const priorFindings = await SecurityFinding.find({ cloudAccountId: account._id })
     .select("_id findingType resourceExternalId status")
     .lean();
-    
+
   const priorKeys = new Set(priorFindings.map(doc => findingKey(String(doc.findingType), String(doc.resourceExternalId))));
 
   // 1) Upsert the current findings.
