@@ -7,7 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ connectDB: vi.fn(async () => undefined) }));
 
@@ -20,7 +20,7 @@ const defaultSession = {
   userId: "user-owner",
   organizationId: "507f1f77bcf86cd799439011",
   role: "owner",
-  email: "saqibdev24@gmail.com",
+  email: "owner@example.test",
 };
 
 const { FakeAuthError } = vi.hoisted(() => ({
@@ -82,9 +82,11 @@ function makeDeleteReq() {
   });
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(() => {
   vi.clearAllMocks();
-  delete process.env.PROMO_LINK_ADMIN_EMAILS;
+  vi.stubEnv("PROMO_LINK_ADMIN_EMAILS", defaultSession.email);
   mockRequireSession.mockResolvedValue({ ...defaultSession });
   mockRequireOwner.mockImplementation(() => undefined);
   mockRateLimit.mockReturnValue({ limited: false, retryAfterSec: 0 });

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Multi-cloud dashboard: unified AWS/GCP/Azure resources, spend, VM controls, alerts and audit log.",
   "private": true,
+  "license": "Apache-2.0",
   "scripts": {
     "cli": "node packages/cli/dist/bin.js",
     "cli:build": "npm --prefix packages/cli run build",
@@ -19,7 +20,11 @@
     "migrate-grant-trials": "tsx scripts/migrate-grant-trials.ts",
     "grant-demo-pro": "tsx scripts/grant-demo-pro.ts",
     "rotate-key": "tsx scripts/rotate-encryption-key.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "setup:local": "node scripts/setup-local.mjs",
+    "demo": "node demo/server.mjs",
+    "docs:check": "node scripts/check-docs.mjs",
+    "test:local": "node --test demo/*.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-cost-explorer": "3.1118.0",

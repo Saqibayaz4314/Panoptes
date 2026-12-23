@@ -56,7 +56,7 @@ export default function SlackSection({ canWrite }: { canWrite: boolean }) {
     if (!newUrl.trim()) return;
     setSaving(true);
     try {
-      await apiPostJSON("/api/slack", { 
+      await apiPostJSON("/api/slack", {
         webhookUrl: newUrl.trim(),
         channelName: newChannel.trim() || undefined
       });

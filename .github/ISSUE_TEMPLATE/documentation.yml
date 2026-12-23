@@ -1,0 +1,24 @@
+name: Improve documentation
+description: Improve documentation for Panoptes
+body:
+  - type: markdown
+    attributes:
+      value: "Use SECURITY.md for security concerns. Exclude credentials, customer records and private logs."
+  - type: textarea
+    id: answer0
+    attributes:
+      label: "Page and section"
+    validations:
+      required: true
+  - type: textarea
+    id: answer1
+    attributes:
+      label: "What was confusing"
+    validations:
+      required: true
+  - type: textarea
+    id: answer2
+    attributes:
+      label: "Suggested correction"
+    validations:
+      required: true

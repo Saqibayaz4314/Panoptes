@@ -1,9 +1,9 @@
 {
   "name": "panoptes-cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Command-line client for Panoptes — multi-cloud management for AWS, Azure, GCP, DigitalOcean, Hetzner, Linode and Kubernetes",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "homepage": "https://www.panoptes.software",
   "keywords": [
     "panoptes",
@@ -23,8 +23,11 @@
     "panoptes": "dist/bin.js"
   },
   "files": [
-    "dist",
-    "README.md"
+    "dist/*.js",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22"
@@ -38,5 +41,13 @@
   "devDependencies": {
     "@types/node": "20.19.43",
     "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Saqibayaz4314/Panoptes.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/Saqibayaz4314/Panoptes/issues"
   }
 }

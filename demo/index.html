@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Panoptes | Offline demo</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101722;color:#eff5ff;font:16px/1.55 system-ui}
+main{max-width:1050px;margin:auto;padding:4vw}
+header,section,summary{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{border-bottom:1px solid #304055;padding-bottom:22px;font-size:22px}
+small,span{color:#64e4ce;font-size:14px}
+h1{font-size:34px;margin:32px 0 4px}
+p{color:#b6c8dc;margin:0 0 24px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:24px 0}
+article,details{background:#192434;border:1px solid #304055;border-radius:12px;padding:20px;color:#b6c8dc}
+strong{display:block;color:white;font-size:30px}
+details{margin-bottom:12px}
+summary{cursor:pointer;color:white;font-weight:600}
+summary:after{content:'+'}
+details[open] summary:after{content:'−'}
+table{width:100%;text-align:left;border-collapse:collapse;margin-top:14px}
+td,th{padding:10px 0;border-top:1px solid #304055}
+th{font-weight:400;color:#8faac6}
+td:last-child,th:last-child{text-align:right}
+aside{padding:14px 0 0;color:#ffd495}
+@media(max-width:540px){body{font-size:13px}article,details{padding:12px}header{flex-wrap:wrap}}
+</style>
+<main>
+<header><b>◉ &nbsp; Panoptes</b><small>OFFLINE DEMO &nbsp; / &nbsp; READ ONLY</small></header>
+<h1>Cloud overview</h1>
+<p>Synthetic data for June. Expand a workspace to review its spend and pending actions.</p>
+<section>
+<article>Monthly spend<strong>$428</strong></article>
+<article>Cloud accounts<strong>3</strong></article>
+<article>Open alerts<strong>1</strong></article>
+<article>Pending approvals<strong>1</strong></article>
+</section>
+<details open>
+<summary>Harbor Studio <span>$320</span></summary>
+<table>
+<tr><th>Account</th><th>Resource</th><th>State</th><th>Spend</th></tr>
+<tr><td>AWS / dev</td><td>VM · api-01</td><td>Running</td><td>$190</td></tr>
+<tr><td>GCP / lab</td><td>Kubernetes · reef</td><td>5/6 pods</td><td>$130</td></tr>
+</table>
+<aside>Budget alert · $20 over the $300 limit</aside>
+<div>Approval pending · Stop api-01 after business hours</div>
+</details>
+<details>
+<summary>Juniper Labs <span>$108</span></summary>
+<table>
+<tr><th>Account</th><th>Resource</th><th>State</th><th>Spend</th></tr>
+<tr><td>Azure / test</td><td>Storage · archive</td><td>Available</td><td>$108</td></tr>
+</table>
+</details>
+</main>
+</html>

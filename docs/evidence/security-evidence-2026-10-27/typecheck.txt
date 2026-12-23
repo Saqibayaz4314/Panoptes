@@ -1,1 +1,0 @@
-Command: node node_modules/typescript/bin/tsc --noEmit. Completed with exit code 0; no diagnostics.

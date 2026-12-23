@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   generatePromoToken,
   isPromoLinkAdmin,
@@ -41,25 +41,21 @@ describe("promo link primitives", () => {
 });
 
 describe("promo link admin gate", () => {
-  it("allows only the founder account by default", () => {
-    expect(isPromoLinkAdmin("saqibdev24@gmail.com")).toBe(true);
-    expect(isPromoLinkAdmin("SAQIBDEV24@GMAIL.COM")).toBe(true);
-    expect(isPromoLinkAdmin("someone@acme.io")).toBe(false);
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([undefined, "", " ,  , "])("denies access without configured addresses (%s)", raw => {
+    vi.stubEnv("PROMO_LINK_ADMIN_EMAILS", raw);
+    expect(isPromoLinkAdmin("owner@example.test")).toBe(false);
     expect(isPromoLinkAdmin("")).toBe(false);
     expect(isPromoLinkAdmin(null)).toBe(false);
   });
 
-  it("lets PROMO_LINK_ADMIN_EMAILS override the default list", () => {
-    const prev = process.env.PROMO_LINK_ADMIN_EMAILS;
-    process.env.PROMO_LINK_ADMIN_EMAILS = "marketing@acme.io, boss@acme.io";
-    try {
-      expect(isPromoLinkAdmin("marketing@acme.io")).toBe(true);
-      expect(isPromoLinkAdmin(" BOSS@acme.io ")).toBe(true);
-      expect(isPromoLinkAdmin("saqibdev24@gmail.com")).toBe(false);
-      expect(isPromoLinkAdmin("other@acme.io")).toBe(false);
-    } finally {
-      if (prev === undefined) delete process.env.PROMO_LINK_ADMIN_EMAILS;
-      else process.env.PROMO_LINK_ADMIN_EMAILS = prev;
-    }
+  it("matches only configured addresses ignoring case and surrounding spaces", () => {
+    vi.stubEnv("PROMO_LINK_ADMIN_EMAILS", "owner@example.test, Other@Example.test, ");
+    expect(isPromoLinkAdmin(" OWNER@example.test ")).toBe(true);
+    expect(isPromoLinkAdmin("other@example.test")).toBe(true);
+    expect(isPromoLinkAdmin("other@example.test.invalid")).toBe(false);
+    expect(isPromoLinkAdmin("unlisted@example.test")).toBe(false);
+    expect(isPromoLinkAdmin(" ")).toBe(false);
   });
 });

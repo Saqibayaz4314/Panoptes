@@ -2,9 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
-    branches: [main]
+    branches: [master, main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -13,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -32,6 +39,20 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Local demo, setup and documentation
+        run: |
+          npm run test:local
+          npm run docs:check
+      - name: Test and inspect CLI
+        run: |
+          npm run cli:test
+          cd packages/cli
+          npm pack --dry-run
+          npm pack --pack-destination "$RUNNER_TEMP"
+          npm install --offline --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/client" "$RUNNER_TEMP"/panoptes-cli-*.tgz
+          "$RUNNER_TEMP/client/node_modules/.bin/pnpt" --help
+          "$RUNNER_TEMP/client/node_modules/.bin/panoptes" -v
+
       - name: Generate ephemeral build secrets
         run: |
           echo "NEXTAUTH_SECRET=$(openssl rand -base64 32)" >> $GITHUB_ENV
@@ -45,7 +66,9 @@ jobs:
 
       # Final gate: the production image must build, not just the Next output.
       - name: Docker build
-        run: docker build -t panoptes:ci .
+        run: |
+          docker compose config --quiet
+          docker build -t panoptes:ci .
 
   audit:
     # Supply-chain advisory scan. NON-BLOCKING on purpose: known next@14 /
@@ -58,6 +81,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

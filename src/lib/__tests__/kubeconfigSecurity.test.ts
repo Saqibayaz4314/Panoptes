@@ -369,4 +369,3 @@ describe("valid kubeconfigs accepted", () => {
     expect(out.server).toBe("https://api.prod.example.com:6443");
   });
 });
-

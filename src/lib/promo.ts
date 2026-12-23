@@ -16,28 +16,13 @@ export const PROMO_LINK_TTL_DAYS = 10;
 export const PROMO_TRIAL_DAYS = 60;
 export const PROMO_LINK_TTL_MS = PROMO_LINK_TTL_DAYS * 86_400_000;
 
-/**
- * Emails allowed to create promo links when PROMO_LINK_ADMIN_EMAILS is not
- * set. This is the founder account — every other organization owner is
- * blocked, otherwise any new signup could mint unlimited extended trials.
- */
-export const DEFAULT_PROMO_LINK_ADMINS = ["saqibdev24@gmail.com"];
-
-/**
- * Is this session email allowed to create/manage promo links?
- * Comma-separated PROMO_LINK_ADMIN_EMAILS overrides the default list.
- */
+/** Promo management requires a deployment-specific allowlist. */
 export function isPromoLinkAdmin(email: string | null | undefined): boolean {
-  const raw = process.env.PROMO_LINK_ADMIN_EMAILS;
-  const allowed = raw
-    ? raw
-        .split(",")
-        .map((e) => e.trim().toLowerCase())
-        .filter(Boolean)
-    : DEFAULT_PROMO_LINK_ADMINS;
-  return (
-    typeof email === "string" && allowed.includes(email.trim().toLowerCase())
-  );
+  const candidate = email?.trim().toLowerCase();
+  if (!candidate) return false;
+  return (process.env.PROMO_LINK_ADMIN_EMAILS ?? "")
+    .split(",")
+    .some(entry => entry.trim().toLowerCase() === candidate);
 }
 
 /** URL-safe random link token (24 bytes → 32 base64url chars). */

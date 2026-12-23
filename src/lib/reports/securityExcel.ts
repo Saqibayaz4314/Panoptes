@@ -15,7 +15,7 @@ export function buildSecurityXmlSpreadsheet(findings: SecurityFindingDoc[]): str
 
   findings.forEach((f) => {
     const sevStyle = f.severity === "critical" ? "sSevCrit" : f.severity === "high" ? "sSevHigh" : f.severity === "medium" ? "sSevMed" : "sSevLow";
-    
+
     rows += `
     <Row ss:Height="20">
       <Cell ss:StyleID="sDataBold"><Data ss:Type="String">${escapeXml(f.resourceExternalId)}</Data></Cell>
@@ -139,11 +139,11 @@ export function buildSecurityXmlSpreadsheet(findings: SecurityFindingDoc[]): str
    <Column ss:Width="300"/>
    <Column ss:Width="300"/>
    <Column ss:Width="100"/>
-   
+
    <Row ss:Height="30">
     <Cell ss:MergeAcross="7" ss:StyleID="sBanner"><Data ss:Type="String">Panoptes Security Export</Data></Cell>
    </Row>
-   
+
    <Row ss:Height="22">
     <Cell ss:StyleID="sHeader"><Data ss:Type="String">Resource ID</Data></Cell>
     <Cell ss:StyleID="sHeader"><Data ss:Type="String">Provider</Data></Cell>

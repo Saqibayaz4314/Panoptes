@@ -1,0 +1,24 @@
+name: Report a bug
+description: Report a bug for Panoptes
+body:
+  - type: markdown
+    attributes:
+      value: "Use SECURITY.md for security concerns. Exclude credentials, customer records and private logs."
+  - type: textarea
+    id: answer0
+    attributes:
+      label: "Revision, Node version and OS"
+    validations:
+      required: true
+  - type: textarea
+    id: answer1
+    attributes:
+      label: "Reproduction with synthetic inputs"
+    validations:
+      required: true
+  - type: textarea
+    id: answer2
+    attributes:
+      label: "Expected and actual behavior"
+    validations:
+      required: true

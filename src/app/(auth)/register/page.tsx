@@ -276,7 +276,7 @@ function RegisterForm() {
                 ? "Join workspace"
                 : "Create workspace"}
           </Button>
-          
+
           <div className="relative my-4">
             <div className="absolute inset-0 flex items-center">
               <span className="w-full border-t border-border" />
@@ -285,7 +285,7 @@ function RegisterForm() {
               <span className="bg-card px-2 text-muted-foreground">Or</span>
             </div>
           </div>
-          
+
           <Button
             type="button"
             variant="outline"

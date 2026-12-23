@@ -740,7 +740,7 @@ export default function LandingPage({ isAuthenticated = false, userName, scrollT
             </nav>
           </div>
           <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 text-sm text-muted-foreground">
-            <span>&copy; {new Date().getFullYear()} Panoptes. All rights reserved.</span>
+            <span>&copy; {new Date().getFullYear()} Panoptes.</span>
             <div className="flex gap-6">
               <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
               <Link href="/terms" className="hover:text-foreground">Terms</Link>

@@ -1,0 +1,24 @@
+name: Suggest a feature
+description: Suggest a feature for Panoptes
+body:
+  - type: markdown
+    attributes:
+      value: "Use SECURITY.md for security concerns. Exclude credentials, customer records and private logs."
+  - type: textarea
+    id: answer0
+    attributes:
+      label: "Problem and affected users"
+    validations:
+      required: true
+  - type: textarea
+    id: answer1
+    attributes:
+      label: "Proposed behavior and alternatives"
+    validations:
+      required: true
+  - type: textarea
+    id: answer2
+    attributes:
+      label: "Permission and compatibility impact"
+    validations:
+      required: true

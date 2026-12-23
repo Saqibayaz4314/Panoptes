@@ -380,9 +380,9 @@ export const authOptions: NextAuthOptions = {
           const orgName = defaultOrgName(name);
           const base = slugify(orgName);
           const slug = `${base}-${slugSuffix()}`;
-          
+
           const org = await Organization.create({ name: orgName, slug, ownerId: userId });
-          
+
           dbUser = await User.create({
             _id: userId,
             name,

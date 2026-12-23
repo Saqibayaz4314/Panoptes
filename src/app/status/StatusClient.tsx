@@ -75,7 +75,7 @@ export default function StatusClient() {
           {isUp && <CheckCircle2 aria-hidden="true" className="mb-4 h-10 w-10 text-success" />}
           {isDegraded && <AlertTriangle className="mb-4 h-10 w-10 text-warning" />}
           {isOutage && <XCircle className="mb-4 h-10 w-10 text-error" />}
-          
+
           <h1 className="text-2xl font-semibold text-foreground tracking-tight">
             {isUp && "All Systems Operational"}
             {isDegraded && "Partial System Degraded"}
@@ -133,7 +133,7 @@ export default function StatusClient() {
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-semibold text-foreground">{incident.title}</h3>
                   <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                    incident.status === 'resolved' ? 'bg-success-muted text-success' : 
+                    incident.status === 'resolved' ? 'bg-success-muted text-success' :
                     'bg-warning-muted text-warning'
                   }`}>
                     {incident.status}
